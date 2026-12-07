@@ -1,9 +1,9 @@
 ---
 name: implement-design
 description: >-
-  Implements UI from a design by composing components already in the app, and by adding a shadcn
-  component only when its look matches the design. Use when implementing a design, matching a mock
-  or screenshot, building screen chrome, or deciding whether to pull a shadcn component.
+  Implements UI from a design or screenshot by composing components already in the app, and adds a
+  shadcn component only when its look matches the design. Use when implementing a design, matching a
+  mock, building screen chrome, or deciding whether to pull a shadcn component.
 ---
 
 # Implement a design
@@ -44,16 +44,10 @@ is only for the piece that still has no match, such as the inset track around tw
 
 ## Split the design
 
-Each distinct piece of the design is its own component, in its own file. A component file exports one
-component. The screen composes them. One component does not hold markup for unrelated pieces, such
-as a mode control, a status line, and several actions in the same file.
+Each distinct piece of the design is its own component in its own file, following the file and
+placement rules in `CLAUDE.md`. The screen composes them. One component does not hold markup for
+unrelated pieces, such as a mode control, a status line, and several actions in the same file.
 
-## Create header
+## Screen-specific specs
 
-Post and Article are a local `rounded-full bg-muted p-1` track of `Button` `size="lg"`, the same
-height as the action buttons, with 4px of track around them. The active option is
-`variant="default"`. The inactive option is `variant="ghost"`.
-
-Preview and Save draft are `Button` `variant="ghost"` at `h-11`, with an eye only on Preview.
-Save draft has no resting fill. Next is `variant="default"` at `h-11` `rounded-full` with a
-trailing arrow. The type track stays `size="lg"`.
+- Create header: read [`references/create-header.md`](references/create-header.md).
