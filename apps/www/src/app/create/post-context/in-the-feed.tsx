@@ -26,6 +26,7 @@ export function InTheFeed() {
         summary={draftExcerpt(draft)}
         channel={previewChannelLabel(draft.channelId)}
         coverUrl={draft.coverUrl}
+        media={draft.media}
       />
     </section>
   )

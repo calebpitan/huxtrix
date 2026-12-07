@@ -10,6 +10,8 @@ import { DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
 
+import { PostMediaGallery } from './PostMediaGallery'
+
 export interface FeedPreviewCardProps extends HTMLAttributes<HTMLDivElement> {
   author: {
     name: string
@@ -20,6 +22,7 @@ export interface FeedPreviewCardProps extends HTMLAttributes<HTMLDivElement> {
   summary: string
   channel?: string | null
   coverUrl?: string | null
+  media?: string[]
   className?: string
 }
 
@@ -29,6 +32,7 @@ export const FeedPreviewCard = ({
   summary,
   channel,
   coverUrl,
+  media,
   className,
   ...props
 }: FeedPreviewCardProps) => {
@@ -93,7 +97,9 @@ export const FeedPreviewCard = ({
             )
           ) : null}
         </div>
-        {coverUrl ? (
+        {media && media.length > 0 ? (
+          <PostMediaGallery urls={media} alt={title || 'Post'} />
+        ) : coverUrl ? (
           <div className="mt-3 aspect-video overflow-hidden rounded-lg">
             <img src={coverUrl} alt={title || 'Cover'} className="h-full w-full object-cover" />
           </div>

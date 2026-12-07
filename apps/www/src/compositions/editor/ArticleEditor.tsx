@@ -2,7 +2,7 @@
 
 import { ComponentProps, useCallback, useEffect, useMemo, useRef } from 'react'
 
-import { TrailingBlockPlugin, Value } from 'platejs'
+import { KEYS, TrailingBlockPlugin, Value } from 'platejs'
 import { Plate, TPlateEditor, usePlateEditor } from 'platejs/react'
 
 import { AutoformatKit } from '@/components/editor/plugins/autoformat-classic-kit'
@@ -12,6 +12,7 @@ import { BlockSelectionKit } from '@/components/editor/plugins/block-selection-k
 import { CodeBlockKit } from '@/components/editor/plugins/code-block-kit'
 import { DndKit } from '@/components/editor/plugins/dnd-kit'
 import { ExitBreakKit } from '@/components/editor/plugins/exit-break-kit'
+import { ImageKit } from '@/components/editor/plugins/image-kit'
 import { LinkKit } from '@/components/editor/plugins/link-kit'
 import { ListKit } from '@/components/editor/plugins/list-classic-kit'
 import { MathKit } from '@/components/editor/plugins/math-kit'
@@ -48,12 +49,22 @@ function plateValueFromBody(body: string): Value {
   return EMPTY_PLATE_VALUE
 }
 
+function containsImage(node: unknown): boolean {
+  if (Array.isArray(node)) return node.some(containsImage)
+  if (typeof node !== 'object' || node === null) return false
+  if ('type' in node && node.type === KEYS.img) return true
+  if ('children' in node && Array.isArray(node.children)) return containsImage(node.children)
+  return false
+}
+
 function serializePlateBody(value: Value): string {
-  return platePlainText(value).trim().length === 0 ? '' : JSON.stringify(value)
+  if (platePlainText(value).trim().length === 0 && !containsImage(value)) return ''
+  return JSON.stringify(value)
 }
 
 export const ArticleEditorKit = [
   ...BasicNodesKit,
+  ...ImageKit,
   ...LinkKit,
   ...ListKit,
   ...CodeBlockKit,

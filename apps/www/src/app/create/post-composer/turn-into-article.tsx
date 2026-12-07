@@ -5,7 +5,7 @@ import { ArrowRight, FileText } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useTextEditor } from '@/compositions/editor'
 
-import { postParagraphValue, serializePostBody } from './body'
+import { articleBodyFromPost } from './body'
 
 export function TurnIntoArticle() {
   const { draft, updateDraft } = useTextEditor()
@@ -13,7 +13,8 @@ export function TurnIntoArticle() {
   function onConvert() {
     updateDraft({
       type: 'article',
-      body: serializePostBody(postParagraphValue(draft.body)),
+      body: articleBodyFromPost(draft.body, draft.media),
+      media: [],
     })
   }
 
