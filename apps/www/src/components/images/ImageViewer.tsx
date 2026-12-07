@@ -1,33 +1,32 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { type MouseEvent, type PointerEvent, type ReactNode, useEffect, useRef } from 'react'
 
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { createPortal } from 'react-dom'
 
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 
 const swipeThreshold = 48
 
-export function ImageViewer({
-  urls,
-  alt,
-  index,
-  onIndexChange,
-  onClose,
-}: {
+interface ImageViewerProps {
   urls: string[]
   alt: string
   index: number
   onIndexChange: (index: number) => void
   onClose: () => void
-}) {
+}
+
+export function ImageViewer(props: ImageViewerProps) {
+  return createPortal(<ImageViewerDialog {...props} />, document.body)
+}
+
+function ImageViewerDialog({ urls, alt, index, onIndexChange, onClose }: ImageViewerProps) {
   const dialogRef = useRef<HTMLDivElement>(null)
   const origin = useRef<{ x: number; y: number } | null>(null)
   const swiped = useRef(false)
   const current = Math.min(Math.max(index, 0), Math.max(urls.length - 1, 0))
-  const atStart = current <= 0
-  const atEnd = current >= urls.length - 1
 
   useEffect(() => {
     dialogRef.current?.focus()
@@ -41,7 +40,7 @@ export function ImageViewer({
   }, [])
 
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
+    function handleKeyDown(event: KeyboardEvent) {
       if (event.metaKey || event.ctrlKey || event.altKey) return
       if (event.key === 'Escape') {
         event.preventDefault()
@@ -56,15 +55,48 @@ export function ImageViewer({
       else onIndexChange(Math.min(urls.length - 1, current + 1))
     }
 
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
+    window.addEventListener('keydown', handleKeyDown, true)
+    return () => window.removeEventListener('keydown', handleKeyDown, true)
   }, [current, onClose, onIndexChange, urls.length])
 
   function step(next: number) {
     onIndexChange(Math.min(Math.max(next, 0), urls.length - 1))
   }
 
-  return createPortal(
+  function handleClick(event: MouseEvent<HTMLDivElement>) {
+    if (event.target !== event.currentTarget) return
+    if (swiped.current) {
+      swiped.current = false
+      return
+    }
+    onClose()
+  }
+
+  function handlePointerDown(event: PointerEvent<HTMLDivElement>) {
+    if (event.pointerType === 'mouse' && event.button !== 0) return
+    if ((event.target as HTMLElement).closest('button')) return
+    origin.current = { x: event.clientX, y: event.clientY }
+  }
+
+  function handlePointerUp(event: PointerEvent<HTMLDivElement>) {
+    if (!origin.current) return
+    const dx = event.clientX - origin.current.x
+    const dy = event.clientY - origin.current.y
+    origin.current = null
+    if (Math.abs(dx) < swipeThreshold || Math.abs(dx) <= Math.abs(dy)) return
+    swiped.current = true
+    step(dx < 0 ? current + 1 : current - 1)
+  }
+
+  function handlePreviousClick() {
+    step(current - 1)
+  }
+
+  function handleNextClick() {
+    step(current + 1)
+  }
+
+  return (
     <div
       ref={dialogRef}
       role="dialog"
@@ -72,80 +104,89 @@ export function ImageViewer({
       aria-label={alt || 'Image'}
       tabIndex={-1}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 outline-none"
-      onClick={(event) => {
-        if (event.target !== event.currentTarget) return
-        if (swiped.current) {
-          swiped.current = false
-          return
-        }
-        onClose()
-      }}
-      onPointerDown={(event) => {
-        if (event.pointerType === 'mouse' && event.button !== 0) return
-        if ((event.target as HTMLElement).closest('button')) return
-        origin.current = { x: event.clientX, y: event.clientY }
-      }}
-      onPointerUp={(event) => {
-        if (!origin.current) return
-        const dx = event.clientX - origin.current.x
-        const dy = event.clientY - origin.current.y
-        origin.current = null
-        if (Math.abs(dx) < swipeThreshold || Math.abs(dx) <= Math.abs(dy)) return
-        swiped.current = true
-        step(dx < 0 ? current + 1 : current - 1)
-      }}
+      onClick={handleClick}
+      onPointerDown={handlePointerDown}
+      onPointerUp={handlePointerUp}
     >
-      {/* blob: URLs are session previews. next/image does not render them. */}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={urls[current]}
-        alt={alt ? `${alt} ${current + 1}` : ''}
-        draggable={false}
-        className="max-h-[calc(100vh-6rem)] max-w-[calc(100vw-8rem)] object-contain"
-        onClick={(event) => event.stopPropagation()}
-      />
-      <Button
-        type="button"
-        variant="secondary"
-        size="icon"
-        className="absolute left-4 top-1/2 -translate-y-1/2 rounded-full"
-        aria-label="Previous image"
-        disabled={atStart}
-        onClick={(event) => {
-          event.stopPropagation()
-          step(current - 1)
-        }}
+      <ImageViewerPicture src={urls[current]} alt={alt ? `${alt} ${current + 1}` : ''} />
+      <ImageViewerButton
+        label="Previous image"
+        className="left-4 top-1/2 -translate-y-1/2"
+        disabled={current <= 0}
+        onClick={handlePreviousClick}
       >
         <ChevronLeft />
-      </Button>
-      <Button
-        type="button"
-        variant="secondary"
-        size="icon"
-        className="absolute right-4 top-1/2 -translate-y-1/2 rounded-full"
-        aria-label="Next image"
-        disabled={atEnd}
-        onClick={(event) => {
-          event.stopPropagation()
-          step(current + 1)
-        }}
+      </ImageViewerButton>
+      <ImageViewerButton
+        label="Next image"
+        className="right-4 top-1/2 -translate-y-1/2"
+        disabled={current >= urls.length - 1}
+        onClick={handleNextClick}
       >
         <ChevronRight />
-      </Button>
-      <Button
-        type="button"
-        variant="secondary"
-        size="icon"
-        className="absolute right-4 top-4 rounded-full"
-        aria-label="Close"
-        onClick={(event) => {
-          event.stopPropagation()
-          onClose()
-        }}
-      >
+      </ImageViewerButton>
+      <ImageViewerButton label="Close" className="right-4 top-4" onClick={onClose}>
         <X />
-      </Button>
-    </div>,
-    document.body,
+      </ImageViewerButton>
+    </div>
+  )
+}
+
+interface ImageViewerPictureProps {
+  src: string | undefined
+  alt: string
+}
+
+function ImageViewerPicture({ src, alt }: ImageViewerPictureProps) {
+  // A click on the picture is not a click on the backdrop.
+  function handleClick(event: MouseEvent<HTMLImageElement>) {
+    event.stopPropagation()
+  }
+
+  // blob: URLs are session previews. next/image does not render them.
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={src}
+      alt={alt}
+      draggable={false}
+      className="max-h-[calc(100vh-6rem)] max-w-[calc(100vw-8rem)] object-contain"
+      onClick={handleClick}
+    />
+  )
+}
+
+interface ImageViewerButtonProps {
+  label: string
+  className: string
+  disabled?: boolean
+  onClick: () => void
+  children: ReactNode
+}
+
+function ImageViewerButton({
+  label,
+  className,
+  disabled,
+  onClick,
+  children,
+}: ImageViewerButtonProps) {
+  function handleClick(event: MouseEvent<HTMLButtonElement>) {
+    event.stopPropagation()
+    onClick()
+  }
+
+  return (
+    <Button
+      type="button"
+      variant="secondary"
+      size="icon"
+      className={cn('absolute rounded-full', className)}
+      aria-label={label}
+      disabled={disabled}
+      onClick={handleClick}
+    >
+      {children}
+    </Button>
   )
 }

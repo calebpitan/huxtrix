@@ -4,17 +4,14 @@ import { cn } from '@/lib/utils'
 
 const scrollFrom = 4
 
-export function PostMediaGallery({
-  urls,
-  alt,
-  action,
-  className,
-}: {
+interface PostMediaGalleryProps {
   urls: string[]
   alt: string
   action?: (url: string, index: number) => ReactNode
   className?: string
-}) {
+}
+
+export function PostMediaGallery({ urls, alt, action, className }: PostMediaGalleryProps) {
   if (urls.length === 0) return null
 
   const scrolling = urls.length > scrollFrom

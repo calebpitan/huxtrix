@@ -10,7 +10,7 @@ import { articleBodyFromPost } from './body'
 export function TurnIntoArticle() {
   const { draft, updateDraft } = useTextEditor()
 
-  function onConvert() {
+  function handleClick() {
     updateDraft({
       type: 'article',
       body: articleBodyFromPost(draft.body, draft.media),
@@ -23,7 +23,7 @@ export function TurnIntoArticle() {
       type="button"
       variant="outline"
       className="h-auto w-full justify-between whitespace-normal rounded-2xl bg-transparent px-4 py-3 text-left font-normal shadow-none dark:bg-transparent"
-      onClick={onConvert}
+      onClick={handleClick}
     >
       <span className="flex min-w-0 items-center gap-3">
         <span className="bg-foreground/10 flex size-10 shrink-0 items-center justify-center rounded-full">

@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef } from 'react'
+import { type ChangeEvent, useRef } from 'react'
 
 import { ImageIcon } from 'lucide-react'
 
@@ -28,6 +28,15 @@ export function PostImageButton() {
     updateDraft({ media: [...draft.media, ...urls] })
   }
 
+  function handleChange(event: ChangeEvent<HTMLInputElement>) {
+    choose(event.target.files ?? undefined)
+    event.target.value = ''
+  }
+
+  function handleClick() {
+    inputRef.current?.click()
+  }
+
   return (
     <>
       <input
@@ -37,10 +46,7 @@ export function PostImageButton() {
         multiple
         className="sr-only"
         disabled={full}
-        onChange={(event) => {
-          choose(event.target.files ?? undefined)
-          event.target.value = ''
-        }}
+        onChange={handleChange}
       />
       <Button
         type="button"
@@ -49,7 +55,7 @@ export function PostImageButton() {
         className="rounded-full"
         aria-label={full ? 'Image limit reached' : 'Add image'}
         disabled={full}
-        onClick={() => inputRef.current?.click()}
+        onClick={handleClick}
       >
         <ImageIcon />
       </Button>

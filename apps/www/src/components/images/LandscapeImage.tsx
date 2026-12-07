@@ -3,17 +3,22 @@ import { Plus, X } from 'lucide-react'
 import { ImageFrame } from '@/components/images/ImageFrame'
 import { Button } from '@/components/ui/button'
 
-export function LandscapeImage({
-  src,
-  alt,
-  onRemove,
-  onAdd,
-}: {
+interface LandscapeImageProps {
   src: string
   alt: string
   onRemove?: () => void
   onAdd?: () => void
-}) {
+}
+
+export function LandscapeImage({ src, alt, onRemove, onAdd }: LandscapeImageProps) {
+  function handleRemoveClick() {
+    onRemove?.()
+  }
+
+  function handleAddClick() {
+    onAdd?.()
+  }
+
   return (
     <ImageFrame>
       {/* blob: URLs are session previews. next/image does not render them. */}
@@ -31,7 +36,7 @@ export function LandscapeImage({
           size="icon"
           className="bg-background/80 absolute right-2 top-2 z-10 rounded-full"
           aria-label="Remove image"
-          onClick={onRemove}
+          onClick={handleRemoveClick}
         >
           <X />
         </Button>
@@ -43,7 +48,7 @@ export function LandscapeImage({
           size="icon"
           className="bg-background/80 absolute bottom-2 right-2 z-10 rounded-full"
           aria-label="Add images"
-          onClick={onAdd}
+          onClick={handleAddClick}
         >
           <Plus />
         </Button>

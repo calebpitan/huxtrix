@@ -1,6 +1,6 @@
 'use client'
 
-import { ComponentProps, useCallback, useEffect, useMemo, useRef } from 'react'
+import { ChangeEvent, ComponentProps, useCallback, useEffect, useMemo, useRef } from 'react'
 
 import { KEYS, TrailingBlockPlugin, Value } from 'platejs'
 import { Plate, TPlateEditor, usePlateEditor } from 'platejs/react'
@@ -101,6 +101,14 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
     [onChange],
   )
 
+  function handleTitleChange(event: ChangeEvent<HTMLTextAreaElement>) {
+    ctx.updateDraft({ title: event.target.value.replace(/\n/g, '') })
+  }
+
+  function handleSubtitleChange(event: ChangeEvent<HTMLTextAreaElement>) {
+    ctx.updateDraft({ subtitle: event.target.value.replace(/\n/g, '') })
+  }
+
   useEffect(() => {
     const undo = () => {
       document.documentElement.style.overflowY = null!
@@ -119,8 +127,8 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
     <div className={cn('flex h-full min-h-0 flex-col', className)} {...rest}>
       <Plate editor={editor} onChange={handleChange} readOnly={previewing} primary>
         {showToolbar ? (
-          <div className="sticky top-[var(--create-header-height,0px)] z-30 w-full shrink-0 bg-background px-2 pt-3.5 lg:px-8">
-            <PlainEditorToolbar className="w-full justify-between bg-muted/30" />
+          <div className="bg-background sticky top-[var(--create-header-height,0px)] z-30 w-full shrink-0 px-2 pt-3.5 lg:px-8">
+            <PlainEditorToolbar className="bg-muted/30 w-full justify-between" />
           </div>
         ) : null}
         <EditorContainer
@@ -147,9 +155,7 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
                       placeholder="Title"
                       maxLength={192}
                       value={ctx.draft.title}
-                      onChange={(event) =>
-                        ctx.updateDraft({ title: event.target.value.replace(/\n/g, '') })
-                      }
+                      onChange={handleTitleChange}
                     />
                     <TitleEditor
                       id="subtitle-editor"
@@ -157,9 +163,7 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
                       placeholder="Subtitle if you like..."
                       maxLength={128}
                       value={ctx.draft.subtitle}
-                      onChange={(event) =>
-                        ctx.updateDraft({ subtitle: event.target.value.replace(/\n/g, '') })
-                      }
+                      onChange={handleSubtitleChange}
                     />
                   </>
                 )}

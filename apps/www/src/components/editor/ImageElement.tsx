@@ -31,10 +31,27 @@ export function ImageElement(props: PlateElementProps<TImageElement>) {
   }
 
   const editing = !readOnly && run.paths.length > 0
-  const add = () => {
+
+  function handleAdd() {
     const after = run.paths[run.paths.length - 1]
     if (!after) return
     pickImageFiles((files) => insertImagesAfter(editor, after, files))
+  }
+
+  function handleRemove(index: number) {
+    const path = run.paths[index]
+    if (path) removeImage(editor, path)
+  }
+
+  function handleRemoveSingle() {
+    handleRemove(0)
+  }
+
+  function handleMove(from: number, to: number) {
+    const fromPath = run.paths[from]
+    const toPath = run.paths[to]
+    if (!fromPath || !toPath) return
+    moveImage(editor, fromPath, toPath)
   }
 
   return (
@@ -44,39 +61,16 @@ export function ImageElement(props: PlateElementProps<TImageElement>) {
           <ImageGrid
             urls={run.urls}
             alt=""
-            onRemove={
-              editing
-                ? (index) => {
-                    const path = run.paths[index]
-                    if (path) removeImage(editor, path)
-                  }
-                : undefined
-            }
-            onAdd={editing ? add : undefined}
-            onMove={
-              editing
-                ? (from, to) => {
-                    const fromPath = run.paths[from]
-                    const toPath = run.paths[to]
-                    if (!fromPath || !toPath) return
-                    moveImage(editor, fromPath, toPath)
-                  }
-                : undefined
-            }
+            onRemove={editing ? handleRemove : undefined}
+            onAdd={editing ? handleAdd : undefined}
+            onMove={editing ? handleMove : undefined}
           />
         ) : (
           <LandscapeImage
             src={run.urls[0] ?? props.element.url}
             alt=""
-            onRemove={
-              editing
-                ? () => {
-                    const path = run.paths[0]
-                    if (path) removeImage(editor, path)
-                  }
-                : undefined
-            }
-            onAdd={editing ? add : undefined}
+            onRemove={editing ? handleRemoveSingle : undefined}
+            onAdd={editing ? handleAdd : undefined}
           />
         )}
       </div>

@@ -105,7 +105,11 @@ export function useTextEditor() {
   return context
 }
 
-export function TextEditorProvider({ children }: { children: React.ReactNode }) {
+interface TextEditorProviderProps {
+  children: React.ReactNode
+}
+
+export function TextEditorProvider({ children }: TextEditorProviderProps) {
   const controller = useRef<TextEditorController>(new TextEditorController())
   const [draft, setDraft] = useState<Draft>(initialDraft)
   const [mode, setMode] = useState<EditorMode>('edit')
