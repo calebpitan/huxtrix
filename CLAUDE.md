@@ -32,6 +32,7 @@ There is no root test script.
   `feature-implementation` skill.
 - Implement UI from a design with the `implement-design` skill.
 - Open pull requests with the `create-pr` skill.
+- Address review comments on a pull request with the `address-pr-comments` skill.
 
 ## Component files
 
