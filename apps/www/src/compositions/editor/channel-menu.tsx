@@ -73,9 +73,8 @@ export function ChannelMenu({ align = 'start', children }: ChannelMenuProps) {
     if (!next) setSearch('')
   }
 
-  // cmdk passes the item's value, which is the channel id.
-  const handleSelect = (value: string) => {
-    updateDraft({ channelId: value })
+  const handleSelect = (channelId: string) => {
+    updateDraft({ channelId })
     handleOpenChange(false)
   }
 
@@ -98,7 +97,7 @@ export function ChannelMenu({ align = 'start', children }: ChannelMenuProps) {
                     key={choice.id}
                     value={choice.id}
                     className="supports-[backdrop-filter]:data-[selected=true]:bg-primary/20"
-                    onSelect={handleSelect}
+                    onSelect={() => handleSelect(choice.id)}
                   >
                     <Icon />
                     <span className="flex min-w-0 flex-1 flex-col items-start">

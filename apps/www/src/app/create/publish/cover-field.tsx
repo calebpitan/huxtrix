@@ -39,10 +39,6 @@ export function PublishCoverField() {
     setDragging(true)
   }
 
-  const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
-    event.preventDefault()
-  }
-
   const handleDragLeave = () => {
     dragDepth.current -= 1
     if (dragDepth.current <= 0) {
@@ -56,10 +52,6 @@ export function PublishCoverField() {
     dragDepth.current = 0
     setDragging(false)
     choose(event.dataTransfer.files?.[0])
-  }
-
-  const handleBrowseClick = () => {
-    inputRef.current?.click()
   }
 
   return (
@@ -81,7 +73,7 @@ export function PublishCoverField() {
 
       <div
         onDragEnter={handleDragEnter}
-        onDragOver={handleDragOver}
+        onDragOver={(event) => event.preventDefault()}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         className={cn(
@@ -105,7 +97,7 @@ export function PublishCoverField() {
             type="button"
             variant="outline"
             className="rounded-full"
-            onClick={handleBrowseClick}
+            onClick={() => inputRef.current?.click()}
           >
             {coverUrl ? 'Replace' : 'Browse files'}
           </Button>

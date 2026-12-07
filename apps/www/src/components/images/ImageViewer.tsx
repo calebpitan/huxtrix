@@ -88,14 +88,6 @@ function ImageViewerDialog({ urls, alt, index, onIndexChange, onClose }: ImageVi
     step(dx < 0 ? current + 1 : current - 1)
   }
 
-  const handlePreviousClick = () => {
-    step(current - 1)
-  }
-
-  const handleNextClick = () => {
-    step(current + 1)
-  }
-
   return (
     <div
       ref={dialogRef}
@@ -113,7 +105,7 @@ function ImageViewerDialog({ urls, alt, index, onIndexChange, onClose }: ImageVi
         label="Previous image"
         className="left-4 top-1/2 -translate-y-1/2"
         disabled={current <= 0}
-        onClick={handlePreviousClick}
+        onClick={() => step(current - 1)}
       >
         <ChevronLeft />
       </ImageViewerButton>
@@ -121,7 +113,7 @@ function ImageViewerDialog({ urls, alt, index, onIndexChange, onClose }: ImageVi
         label="Next image"
         className="right-4 top-1/2 -translate-y-1/2"
         disabled={current >= urls.length - 1}
-        onClick={handleNextClick}
+        onClick={() => step(current + 1)}
       >
         <ChevronRight />
       </ImageViewerButton>
@@ -138,11 +130,6 @@ interface ImageViewerPictureProps {
 }
 
 function ImageViewerPicture({ src, alt }: ImageViewerPictureProps) {
-  // A click on the picture is not a click on the backdrop.
-  const handleClick = (event: MouseEvent<HTMLImageElement>) => {
-    event.stopPropagation()
-  }
-
   // blob: URLs are session previews. next/image does not render them.
   return (
     // eslint-disable-next-line @next/next/no-img-element
@@ -151,7 +138,7 @@ function ImageViewerPicture({ src, alt }: ImageViewerPictureProps) {
       alt={alt}
       draggable={false}
       className="max-h-[calc(100vh-6rem)] max-w-[calc(100vw-8rem)] object-contain"
-      onClick={handleClick}
+      onClick={(event) => event.stopPropagation()}
     />
   )
 }

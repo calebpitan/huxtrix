@@ -33,10 +33,6 @@ export function ConfirmPostDialog({
 
   const dialogType = ready && breakpoint !== 'base' ? 'float' : 'swipe'
 
-  const handleCancelClick = () => {
-    onOpenChange(false)
-  }
-
   const handleConfirmClick = () => {
     editor.controller.post()
     onOpenChange(false)
@@ -53,7 +49,7 @@ export function ConfirmPostDialog({
       activeDetent={0.5}
     >
       <div className={cn('flex flex-col gap-4 sm:gap-6', { 'mb-5': dialogType === 'swipe' })}>
-        <Button size="lg" variant="secondary" onClick={handleCancelClick}>
+        <Button size="lg" variant="secondary" onClick={() => onOpenChange(false)}>
           Cancel
         </Button>
         <Button size="lg" onClick={handleConfirmClick}>

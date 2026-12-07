@@ -1,12 +1,12 @@
 'use client'
 
-import { type KeyboardEvent, type Ref, useRef } from 'react'
+import { type KeyboardEvent, useRef } from 'react'
 
 import { Check } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { useTextEditor } from '@/compositions/editor'
-import { type ChannelChoice, channelChoices } from '@/compositions/editor/channel-menu'
+import { channelChoices } from '@/compositions/editor/channel-menu'
 
 import { usePublishRequest } from './request'
 
@@ -17,7 +17,7 @@ export function PublishChannelField() {
   const missing = draft.channelId === null
   const showError = attempted && missing
 
-  const handleSelect = (id: string) => {
+  function selectChannel(id: string) {
     updateDraft({ channelId: id })
   }
 
@@ -41,7 +41,7 @@ export function PublishChannelField() {
     const next = channelChoices[nextIndex]
     if (!next) return
     itemRefs.current[next.id]?.focus()
-    handleSelect(next.id)
+    selectChannel(next.id)
   }
 
   return (
@@ -70,16 +70,23 @@ export function PublishChannelField() {
           const tabIndex = draft.channelId === null ? (index === 0 ? 0 : -1) : checked ? 0 : -1
 
           return (
-            <ChannelOption
+            <Button
               key={choice.id}
               ref={(node: HTMLButtonElement | null) => {
                 itemRefs.current[choice.id] = node
               }}
-              choice={choice}
-              checked={checked}
+              type="button"
+              role="radio"
+              aria-checked={checked}
               tabIndex={tabIndex}
-              onSelect={handleSelect}
-            />
+              size="lg"
+              variant={checked ? 'default' : 'outline'}
+              className="rounded-full font-semibold"
+              onClick={() => selectChannel(choice.id)}
+            >
+              {checked ? <Check aria-hidden /> : null}
+              {choice.name}
+            </Button>
           )
         })}
       </div>
@@ -90,36 +97,5 @@ export function PublishChannelField() {
         </p>
       ) : null}
     </section>
-  )
-}
-
-interface ChannelOptionProps {
-  ref: Ref<HTMLButtonElement>
-  choice: ChannelChoice
-  checked: boolean
-  tabIndex: number
-  onSelect: (id: string) => void
-}
-
-function ChannelOption({ ref, choice, checked, tabIndex, onSelect }: ChannelOptionProps) {
-  const handleClick = () => {
-    onSelect(choice.id)
-  }
-
-  return (
-    <Button
-      ref={ref}
-      type="button"
-      role="radio"
-      aria-checked={checked}
-      tabIndex={tabIndex}
-      size="lg"
-      variant={checked ? 'default' : 'outline'}
-      className="rounded-full font-semibold"
-      onClick={handleClick}
-    >
-      {checked ? <Check aria-hidden /> : null}
-      {choice.name}
-    </Button>
   )
 }

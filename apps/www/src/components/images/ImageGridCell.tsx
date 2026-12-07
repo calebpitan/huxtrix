@@ -41,30 +41,6 @@ export function ImageGridCell({
 }: ImageGridCellProps) {
   const compact = size < COMPACT_CELL
 
-  const handleClick = () => {
-    onOpen(index)
-  }
-
-  const handleMouseDown = (event: MouseEvent<HTMLButtonElement>) => {
-    if (!onDragStart) event.preventDefault()
-  }
-
-  const handleDragStart = (event: DragEvent<HTMLButtonElement>) => {
-    onDragStart?.(event, index)
-  }
-
-  const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
-    onDragOver?.(event, index)
-  }
-
-  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
-    onDrop?.(event, index)
-  }
-
-  const handleRemoveMouseDown = (event: MouseEvent<HTMLButtonElement>) => {
-    event.stopPropagation()
-  }
-
   const handleRemoveClick = (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation()
     onRemove?.(index)
@@ -74,18 +50,18 @@ export function ImageGridCell({
     <div
       className={cn('relative', dragging && 'opacity-50', dropTarget && 'ring-ring ring-2')}
       style={{ width: size, height: size }}
-      onDragOver={onDragOver ? handleDragOver : undefined}
-      onDrop={onDrop ? handleDrop : undefined}
+      onDragOver={onDragOver && ((event) => onDragOver(event, index))}
+      onDrop={onDrop && ((event) => onDrop(event, index))}
     >
       <button
         type="button"
         draggable={!!onDragStart}
         className="focus-visible:ring-ring relative size-full min-h-0 min-w-0 overflow-hidden border-0 bg-transparent p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset"
         aria-label={label}
-        onMouseDown={handleMouseDown}
-        onDragStart={onDragStart ? handleDragStart : undefined}
+        onMouseDown={onDragStart ? undefined : (event) => event.preventDefault()}
+        onDragStart={onDragStart && ((event) => onDragStart(event, index))}
         onDragEnd={onDragEnd}
-        onClick={handleClick}
+        onClick={() => onOpen(index)}
       >
         {/* blob: URLs are session previews. next/image does not render them. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -106,7 +82,7 @@ export function ImageGridCell({
             compact ? 'right-0.5 top-0.5 size-6' : 'right-1 top-1',
           )}
           aria-label="Remove image"
-          onMouseDown={handleRemoveMouseDown}
+          onMouseDown={(event) => event.stopPropagation()}
           onClick={handleRemoveClick}
         >
           <X className={compact ? 'size-3.5' : undefined} />

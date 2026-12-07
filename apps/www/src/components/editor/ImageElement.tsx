@@ -43,10 +43,6 @@ export function ImageElement(props: PlateElementProps<TImageElement>) {
     if (path) removeImage(editor, path)
   }
 
-  const handleRemoveSingle = () => {
-    handleRemove(0)
-  }
-
   const handleMove = (from: number, to: number) => {
     const fromPath = run.paths[from]
     const toPath = run.paths[to]
@@ -69,7 +65,7 @@ export function ImageElement(props: PlateElementProps<TImageElement>) {
           <LandscapeImage
             src={run.urls[0] ?? props.element.url}
             alt=""
-            onRemove={editing ? handleRemoveSingle : undefined}
+            onRemove={editing ? () => handleRemove(0) : undefined}
             onAdd={editing ? handleAdd : undefined}
           />
         )}

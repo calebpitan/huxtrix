@@ -29,10 +29,6 @@ export function CoverChip() {
     event.target.value = ''
   }
 
-  const handleCoverClick = () => {
-    inputRef.current?.click()
-  }
-
   const handleRemoveClick = () => {
     revokeBlob(coverUrl)
     updateDraft({ coverUrl: null })
@@ -55,7 +51,7 @@ export function CoverChip() {
           !coverUrl && 'border-dashed',
         )}
         aria-label={coverUrl ? 'Replace cover' : undefined}
-        onClick={handleCoverClick}
+        onClick={() => inputRef.current?.click()}
       >
         {coverUrl ? (
           <img src={coverUrl} alt="" className="h-6 w-10 rounded-full object-cover" />

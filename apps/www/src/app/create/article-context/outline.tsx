@@ -92,7 +92,7 @@ export function ArticleOutline() {
     }
   }
 
-  const handleSelect = (path: number[]) => {
+  function focusHeading(path: number[]) {
     editor.tf.select(path, { edge: 'start' })
     editor.tf.focus()
     const entry = editor.api.node(path)
@@ -111,58 +111,38 @@ export function ArticleOutline() {
         <p className="text-muted-foreground mt-4 text-sm">No headings yet</p>
       ) : (
         <div className="relative mt-3 flex flex-col">
-          <div
-            aria-hidden
-            className="bg-foreground/15 pointer-events-none absolute inset-y-0 left-0 w-0.5"
-          />
-          {headings.map((heading, index) => (
-            <OutlineItem
-              key={heading.path.join('.')}
-              heading={heading}
-              active={index === activeIndex}
-              onSelect={handleSelect}
-            />
-          ))}
+          <div aria-hidden className="bg-foreground/15 pointer-events-none absolute inset-y-0 left-0 w-0.5" />
+          {headings.map((heading, index) => {
+            const active = index === activeIndex
+            const label = heading.text || 'Untitled'
+
+            return (
+              <Button
+                key={heading.path.join('.')}
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-current={active ? 'true' : undefined}
+                className={cn(
+                  'relative w-full min-w-0 justify-start pl-5 text-left font-normal',
+                  active ? 'font-semibold text-foreground' : 'text-muted-foreground',
+                )}
+                onClick={() => focusHeading(heading.path)}
+              >
+                {active ? (
+                  <span
+                    aria-hidden
+                    className="bg-foreground pointer-events-none absolute inset-y-0 left-0 w-0.5"
+                  />
+                ) : null}
+                <span className={cn('min-w-0 truncate', !heading.text && 'text-muted-foreground')}>
+                  {label}
+                </span>
+              </Button>
+            )
+          })}
         </div>
       )}
     </section>
-  )
-}
-
-interface OutlineItemProps {
-  heading: OutlineHeading
-  active: boolean
-  onSelect: (path: number[]) => void
-}
-
-function OutlineItem({ heading, active, onSelect }: OutlineItemProps) {
-  const label = heading.text || 'Untitled'
-
-  const handleClick = () => {
-    onSelect(heading.path)
-  }
-
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="sm"
-      aria-current={active ? 'true' : undefined}
-      className={cn(
-        'relative w-full min-w-0 justify-start pl-5 text-left font-normal',
-        active ? 'text-foreground font-semibold' : 'text-muted-foreground',
-      )}
-      onClick={handleClick}
-    >
-      {active ? (
-        <span
-          aria-hidden
-          className="bg-foreground pointer-events-none absolute inset-y-0 left-0 w-0.5"
-        />
-      ) : null}
-      <span className={cn('min-w-0 truncate', !heading.text && 'text-muted-foreground')}>
-        {label}
-      </span>
-    </Button>
   )
 }

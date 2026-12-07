@@ -14,10 +14,6 @@ export function PublishHeader() {
   const editor = useTextEditor()
   const { requestPublish } = usePublishRequest()
 
-  const handleBackClick = () => {
-    router.push('/create')
-  }
-
   return (
     <header className="bg-background sticky top-0 z-40 hidden w-full shrink-0 px-2 lg:block lg:px-0">
       <div className="flex w-full items-center gap-3 py-2">
@@ -25,7 +21,7 @@ export function PublishHeader() {
           type="button"
           variant="ghost"
           className="rounded-full font-bold"
-          onClick={handleBackClick}
+          onClick={() => router.push('/create')}
         >
           <ArrowLeft aria-hidden />
           Back to editing

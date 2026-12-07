@@ -31,10 +31,7 @@ export const PopularCategoriesSection = ({
   const [joined, setJoined] = useState<Record<string, boolean>>({})
 
   const handleJoinToggle = (name: string) => {
-    setJoined((current) => ({
-      ...current,
-      [name]: !current[name],
-    }))
+    setJoined((current) => ({ ...current, [name]: !current[name] }))
   }
 
   return (
@@ -66,9 +63,8 @@ export const PopularCategoriesSection = ({
                 <span className="text-foreground/50 truncate text-xs">{cat.members}</span>
               </div>
               <JoinButton
-                name={cat.name}
                 joined={isJoined}
-                onToggle={handleJoinToggle}
+                onClick={() => handleJoinToggle(cat.name)}
                 className={layout === 'horizontal' ? 'mt-auto w-full' : 'ms-auto h-7'}
               />
             </div>
@@ -82,24 +78,19 @@ export const PopularCategoriesSection = ({
 PopularCategoriesSection.displayName = 'PopularCategoriesSection'
 
 interface JoinButtonProps {
-  name: string
   joined: boolean
-  onToggle: (name: string) => void
+  onClick: () => void
   className?: string
 }
 
-function JoinButton({ name, joined, onToggle, className }: JoinButtonProps) {
-  const handleClick = () => {
-    onToggle(name)
-  }
-
+function JoinButton({ joined, onClick, className }: JoinButtonProps) {
   return (
     <Button
       type="button"
       variant="ghost"
       size="sm"
       aria-pressed={joined}
-      onClick={handleClick}
+      onClick={onClick}
       className={cn(
         'h-8 rounded-full border bg-transparent px-3 text-xs shadow-none',
         joined

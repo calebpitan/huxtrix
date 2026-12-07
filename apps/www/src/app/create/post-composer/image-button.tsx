@@ -33,10 +33,6 @@ export function PostImageButton() {
     event.target.value = ''
   }
 
-  const handleClick = () => {
-    inputRef.current?.click()
-  }
-
   return (
     <>
       <input
@@ -55,7 +51,7 @@ export function PostImageButton() {
         className="rounded-full"
         aria-label={full ? 'Image limit reached' : 'Add image'}
         disabled={full}
-        onClick={handleClick}
+        onClick={() => inputRef.current?.click()}
       >
         <ImageIcon />
       </Button>
