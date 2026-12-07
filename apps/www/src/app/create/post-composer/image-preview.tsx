@@ -3,38 +3,41 @@
 import { X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import { PostMediaGallery } from '@/compositions/card/PostMediaGallery'
 import { useTextEditor } from '@/compositions/editor'
 
 import { revokeBlob } from './blob'
 
 export function PostImagePreview() {
   const { draft, updateDraft, state } = useTextEditor()
-  const coverUrl = draft.coverUrl
   const editing = state.mode !== 'preview'
-  if (!coverUrl) return null
+  if (draft.media.length === 0) return null
 
-  function clear() {
-    revokeBlob(coverUrl)
-    updateDraft({ coverUrl: null })
+  function remove(url: string) {
+    revokeBlob(url)
+    updateDraft({ media: draft.media.filter((item) => item !== url) })
   }
 
   return (
-    <div className="relative mt-3">
-      {/* blob: URLs are session previews. next/image does not render them. */}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={coverUrl} alt="" className="aspect-video w-full rounded-lg object-cover" />
-      {editing ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="bg-background/80 absolute right-2 top-2 rounded-full"
-          aria-label="Remove image"
-          onClick={clear}
-        >
-          <X />
-        </Button>
-      ) : null}
-    </div>
+    <PostMediaGallery
+      urls={draft.media}
+      alt=""
+      action={
+        editing
+          ? (url) => (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="bg-background/80 absolute right-2 top-2 rounded-full"
+                aria-label="Remove image"
+                onClick={() => remove(url)}
+              >
+                <X />
+              </Button>
+            )
+          : undefined
+      }
+    />
   )
 }

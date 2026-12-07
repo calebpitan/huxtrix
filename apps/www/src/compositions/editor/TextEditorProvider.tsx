@@ -13,6 +13,7 @@ export interface Draft {
   body: string
   channelId: string | null
   tags: string[]
+  media: string[]
   coverUrl: string | null
   visibility: DraftVisibility
   rewardsEnabled: boolean
@@ -61,7 +62,7 @@ class TextEditorController {
 }
 
 function snapshotDraft(draft: Draft): Draft {
-  return { ...draft, tags: [...draft.tags] }
+  return { ...draft, tags: [...draft.tags], media: [...draft.media] }
 }
 
 function draftsEqual(a: Draft, b: Draft) {
@@ -76,7 +77,9 @@ function draftsEqual(a: Draft, b: Draft) {
     a.rewardsEnabled === b.rewardsEnabled &&
     a.scheduledAt === b.scheduledAt &&
     a.tags.length === b.tags.length &&
-    a.tags.every((tag, index) => tag === b.tags[index])
+    a.tags.every((tag, index) => tag === b.tags[index]) &&
+    a.media.length === b.media.length &&
+    a.media.every((url, index) => url === b.media[index])
   )
 }
 
@@ -87,6 +90,7 @@ const initialDraft: Draft = {
   body: '',
   channelId: null,
   tags: [],
+  media: [],
   coverUrl: null,
   visibility: 'everyone',
   rewardsEnabled: true,

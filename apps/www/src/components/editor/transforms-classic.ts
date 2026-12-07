@@ -26,6 +26,8 @@ import {
   PathApi,
 } from 'platejs';
 
+import { insertImageFiles } from '@/components/editor/insert-image';
+
 const ACTION_THREE_COLUMNS = 'action_three_columns';
 
 const insertBlockMap: Record<
@@ -39,11 +41,7 @@ const insertBlockMap: Record<
   [KEYS.codeBlock]: (editor) => insertCodeBlock(editor, { select: true }),
   [KEYS.equation]: (editor) => insertEquation(editor, { select: true }),
   [KEYS.file]: (editor) => insertFilePlaceholder(editor, { select: true }),
-  [KEYS.img]: (editor) =>
-    insertMedia(editor, {
-      select: true,
-      type: KEYS.img,
-    }),
+  [KEYS.img]: (editor) => insertImageFiles(editor),
   [KEYS.mediaEmbed]: (editor) =>
     insertMedia(editor, {
       select: true,

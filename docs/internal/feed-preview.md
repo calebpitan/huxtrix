@@ -11,8 +11,12 @@ short-post aside mounts it. The publish aside mounts it too. See [Publish](publi
 header is a smaller avatar, `author.name`, and, when `channel` is non-empty, that channel. The
 middle dot is drawn only when the name is non-empty too. The title renders only when it has text.
 The excerpt is `summary`, with no lorem paragraph. A title makes that excerpt muted. An empty title,
-as on a short post, makes the excerpt the body text. `coverUrl` is one 16:9 image. An empty cover
-renders no image. The three action buttons use the same classes as the home card and show no counts.
+as on a short post, makes the excerpt the body text. `media`, when it has items, uses
+[`PostMediaGallery`](../../apps/www/src/compositions/card/PostMediaGallery.tsx): one image is full
+width at 4:3, two to four sit in a two-column grid of squares, and five or more scroll sideways.
+That gallery replaces `coverUrl`. `coverUrl` is one 16:9 image, used when `media` is empty or
+absent. An empty cover renders no image. The three action buttons use the same classes as the home
+card and show no counts.
 The footer is `inert`. The overflow menu lists Share, Copy link, and Report, and those items do
 nothing.
 
@@ -41,7 +45,10 @@ The preview card does not read the session. Callers pass `author.name` from `pre
   cover. `FeedPreviewCard` owns the compact card. `PostCard` stays the home card.
 - **The cover is a plain image.** `coverUrl` is a session `blob:` URL. `PostImage` uses
   `next/image`, which does not render those URLs. The preview uses `img`. The feed still uses
-  `PostImage`.
+  `PostImage`. A short-post gallery uses the same `img`, because those URLs are blobs too.
+- **A gallery replaces the cover.** The short-post aside passes `draft.media`. When that list has
+  items, the card shows the gallery and leaves `coverUrl` out. The publish aside passes only
+  `coverUrl`, so an article cover stays one 16:9 image.
 - **Preview actions are inert without `disabled`.** `disabled` fades a button to half opacity. The
   footer uses `inert`, so Works for me, Bookmark, and Reward stay at full color and cannot be
   activated. Counts stay off the preview. The overflow items have no handlers.

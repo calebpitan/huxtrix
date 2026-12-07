@@ -7,17 +7,25 @@ import { ImageIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useTextEditor } from '@/compositions/editor'
 
-import { revokeBlob } from './blob'
+const postMediaLimit = 10
 
 export function PostImageButton() {
   const inputRef = useRef<HTMLInputElement>(null)
   const { draft, updateDraft } = useTextEditor()
-  const coverUrl = draft.coverUrl
+  const full = draft.media.length >= postMediaLimit
 
-  function choose(file: File | undefined) {
-    if (!file?.type.startsWith('image/')) return
-    revokeBlob(coverUrl)
-    updateDraft({ coverUrl: URL.createObjectURL(file) })
+  function choose(files: FileList | undefined) {
+    const room = postMediaLimit - draft.media.length
+    if (!files || room <= 0) return
+
+    const urls: string[] = []
+    for (const file of files) {
+      if (urls.length >= room) break
+      if (!file.type.startsWith('image/')) continue
+      urls.push(URL.createObjectURL(file))
+    }
+    if (urls.length === 0) return
+    updateDraft({ media: [...draft.media, ...urls] })
   }
 
   return (
@@ -26,9 +34,11 @@ export function PostImageButton() {
         ref={inputRef}
         type="file"
         accept="image/*"
+        multiple
         className="sr-only"
+        disabled={full}
         onChange={(event) => {
-          choose(event.target.files?.[0])
+          choose(event.target.files ?? undefined)
           event.target.value = ''
         }}
       />
@@ -37,7 +47,8 @@ export function PostImageButton() {
         variant="ghost"
         size="icon"
         className="rounded-full"
-        aria-label={coverUrl ? 'Replace image' : 'Add image'}
+        aria-label={full ? 'Image limit reached' : 'Add image'}
+        disabled={full}
         onClick={() => inputRef.current?.click()}
       >
         <ImageIcon />

@@ -14,9 +14,11 @@ While you are writing, two chips sit above the title. Each is about 40px tall, a
 
 Add cover picks an image from your computer and shows it on the chip. Choose the image again to replace it, or remove it. Reloading the page clears the image. It is not uploaded.
 
+Pictures you attached on a short post show in the writing after you turn that post into an article. They sit after the paragraph, in one grid. Image in the insert menu also picks pictures from your computer, and you can pick several at once. One picture sits in a 4:3 frame with a light fill behind it, and the whole picture stays visible. Pictures that follow each other share that same frame as squares. The frame stays the same size as you add more, and the squares get smaller, down to a small limit. Past that, the frame scrolls. While you are writing, each picture has a remove button, and the frame has a button to add more from your computer. Those join the same group. In a grid, drag a square onto another to change their order. Click a square to open it. A drag does not open it. Swipe, the arrow keys, or the arrows on either side move through the pictures in that group. Escape, the dark area, or Close dismisses it. A paragraph between pictures shows each one in its own frame. Reloading the page clears them. They are not uploaded.
+
 An empty line reads “Type / to insert a heading, image, code block…”. Typing / opens the insert menu. A code block is a rounded panel with the language and a copy icon in its top corner. Copy copies the code.
 
-Preview hides the chips and shows the title, the subtitle, and the writing.
+Preview hides the chips and shows the title, the subtitle, and the writing. Pictures stay in the same frames, and a square still opens. The remove, add, and drag controls hide.
 
 On a wide window, a header sits at the top of that column.
 
@@ -46,7 +48,8 @@ Leaving the page with writing in the body asks you to save a draft or discard it
 - On a wide window, the mode choice and the actions sit on the edges of the column header. The format pill sits just inside those edges and stays under the header while the writing scrolls. The writing sits further in.
 - Preview is the same column. Edit brings the format pill back. Post hides the pill.
 - Next opens the publish page. Post asks first and stays on Create.
+- One picture stays in a 4:3 frame. Pictures that follow each other share one square grid of that same size. Clicking a square opens that picture. While you are writing, you can remove a picture, add more into that group, and drag squares to reorder them. Preview hides those controls.
 
 ## Limits
 
-Save draft and Post do not store the article. The cover image is not stored either. Choosing Post opens the short post composer. This side panel is replaced by the short post panel on a wide window. The publish page is described in [Publish](publish.md). Nothing is saved on its own. Drafts are not listed. On a narrow window the panel is hidden.
+Save draft and Post do not store the article. The cover image is not stored either. Pictures in the writing are not stored either. Choosing Post opens the short post composer. This side panel is replaced by the short post panel on a wide window. The publish page is described in [Publish](publish.md). Nothing is saved on its own. Drafts are not listed. On a narrow window the panel is hidden.

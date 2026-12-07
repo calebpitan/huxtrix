@@ -1,4 +1,4 @@
-import { type Descendant, KEYS, type TElement, type Value } from 'platejs'
+import { type Descendant, KEYS, type TElement, type TImageElement, type Value } from 'platejs'
 
 import { platePlainText } from '@/compositions/editor/draft-text'
 
@@ -51,6 +51,18 @@ export function postParagraphValue(body: string): Value {
   }
 
   return first ?? EMPTY_POST_VALUE
+}
+
+export function articleBodyFromPost(body: string, media: string[]): string {
+  const paragraph = postParagraphValue(body)[0]
+  const images: TImageElement[] = media.map((url) => ({
+    type: KEYS.img,
+    url,
+    children: [{ text: '' }],
+  }))
+  const value: Value = [paragraph, ...images]
+  if (platePlainText(value).trim().length === 0 && images.length === 0) return ''
+  return JSON.stringify(value)
 }
 
 export function serializePostBody(value: Value): string {

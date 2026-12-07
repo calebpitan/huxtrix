@@ -18,6 +18,7 @@ import {
 } from 'platejs/react'
 import { useSelected } from 'platejs/react'
 
+import { isTrailingImage } from '@/components/editor/image-run'
 import { useForkRef } from '@/hooks/use-fork-ref'
 import { cn } from '@/lib/utils'
 
@@ -31,6 +32,7 @@ export const BlockDraggable: RenderNodeWrapper = (props) => {
 
   const enabled = React.useMemo(() => {
     if (editor.dom.readOnly) return false
+    if (isTrailingImage(editor, element, path)) return false
 
     if (path.length === 1 && !isType(editor, element, UNDRAGGABLE_KEYS)) {
       return true
