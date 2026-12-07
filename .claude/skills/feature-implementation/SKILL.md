@@ -11,6 +11,9 @@ description: >-
 
 Ship the documentation in the same change as the code. Leave nothing for a follow-up.
 
+When the work comes from an issue, read it first with [write-issue](../write-issue/SKILL.md). The
+issue's architecture decisions become the Decisions section of the internal doc.
+
 ## When this applies
 
 A new doc, or an update to the existing one, is required when the change alters how a feature

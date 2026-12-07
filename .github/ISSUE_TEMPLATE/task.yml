@@ -1,0 +1,59 @@
+name: Task
+description:
+  Technical work with no behavior change, such as a refactor, chore, dependency upgrade, or tooling.
+title: 'chore: '
+labels: ['task', 'triage']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this for work a person using the app never notices. If behavior changes, file a
+        Feature or a Bug instead.
+
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What changes, and why now.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - create (editor, post composer, publish)
+        - feed and home
+        - profile
+        - auth
+        - api and tRPC
+        - datasource and migrations
+        - logger
+        - tooling, build, and CI
+        - docs
+    validations:
+      required: true
+
+  - type: textarea
+    id: approach
+    attributes:
+      label: Approach
+      description:
+        The plan in outline. Packages and files affected, and any migration of existing code.
+
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      placeholder: |
+        - [ ] `yarn typecheck` and `yarn lint` pass
+        - [ ]
+    validations:
+      required: true
+
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: Dependencies and risks

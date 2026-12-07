@@ -33,6 +33,8 @@ There is no root test script.
 - Implement UI from a design with the `implement-design` skill.
 - Write components with the `react-components` skill: props as an interface, and event handlers as
   named `handle*` const arrow functions.
+- File and read tickets with the `write-issue` skill. GitHub Issues is the tracker; see
+  `docs/internal/issue-tracking.md`.
 - Open pull requests with the `create-pr` skill.
 - Address review comments on a pull request with the `address-pr-comments` skill.
 

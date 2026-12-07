@@ -1,0 +1,144 @@
+name: Bug
+description: Something in Huxtrix behaves differently from what it should.
+title: 'bug: '
+labels: ['bug', 'triage']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A bug ticket is done when someone who has never seen the bug can reproduce it from this
+        page alone. Drag screenshots and screen recordings straight into any text box.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: One or two sentences. What is broken, and for whom.
+      placeholder: Publishing an article with a gallery drops every image after the first.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Where the bug shows up. Triage turns this into an `area:` label.
+      options:
+        - create (editor, post composer, publish)
+        - feed and home
+        - profile
+        - auth
+        - api and tRPC
+        - datasource and migrations
+        - logger
+        - tooling, build, and CI
+        - docs
+        - not sure
+    validations:
+      required: true
+
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      description: Triage sets the `priority:` label from this.
+      options:
+        - Blocker. Data is lost, the app crashes, or there is no workaround for a core flow
+        - Major. A core flow is broken, but a workaround exists
+        - Minor. Something is wrong outside a core flow
+        - Cosmetic. Visual or copy only
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Start from a known state (signed in or out, which page, which account data).
+      placeholder: |
+        1. Sign in as an author with no drafts
+        2. Go to /create and switch to Article
+        3. Insert a gallery with three images
+        4. Publish
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Screenshots and recordings
+      description: Drag images or videos here. Annotate what to look at when it is not obvious.
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and errors
+      description: Browser console, network responses, or server logs. Pasted as-is.
+      render: shell
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Fill in what applies.
+      value: |
+        - URL:
+        - Commit or deployment:
+        - Browser and version:
+        - OS and device:
+        - Viewport (desktop, tablet, mobile):
+    validations:
+      required: true
+
+  - type: dropdown
+    id: frequency
+    attributes:
+      label: How often
+      options:
+        - Every time
+        - Sometimes
+        - Once, cannot reproduce again
+    validations:
+      required: true
+
+  - type: input
+    id: regression
+    attributes:
+      label: Last known working
+      description: A commit, PR, or date where this worked, if it is a regression.
+      placeholder: '#21, or d084801'
+
+  - type: textarea
+    id: workaround
+    attributes:
+      label: Workaround
+      description: How to get past it today, if there is a way.
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Suspected cause
+      description: Optional. Files, recent changes, or a hypothesis. Mark guesses as guesses.
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before filing
+      options:
+        - label: I searched open and closed issues for a duplicate.
+          required: true
+        - label: I reproduced this on the latest `main` or the current deployment.

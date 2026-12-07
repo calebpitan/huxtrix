@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: How issues are tracked
+    url: https://github.com/calebpitan/huxtrix/blob/main/docs/internal/issue-tracking.md
+    about: Labels, triage, and what makes a ticket ready.
