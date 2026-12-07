@@ -7,6 +7,9 @@ import { X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
+// Under this cell size the 36px icon button covers too much of the picture.
+const COMPACT_CELL = 120
+
 export function ImageGridCell({
   url,
   label,
@@ -32,6 +35,8 @@ export function ImageGridCell({
   onDrop?: (event: DragEvent<HTMLDivElement>) => void
   onDragEnd?: () => void
 }) {
+  const compact = size < COMPACT_CELL
+
   return (
     <div
       className={cn('relative', dragging && 'opacity-50', dropTarget && 'ring-ring ring-2')}
@@ -63,7 +68,10 @@ export function ImageGridCell({
           type="button"
           variant="ghost"
           size="icon"
-          className="bg-background/80 absolute right-1 top-1 rounded-full"
+          className={cn(
+            'bg-background/80 absolute rounded-full',
+            compact ? 'right-0.5 top-0.5 size-6' : 'right-1 top-1',
+          )}
           aria-label="Remove image"
           onMouseDown={(event) => event.stopPropagation()}
           onClick={(event) => {
@@ -71,7 +79,7 @@ export function ImageGridCell({
             onRemove()
           }}
         >
-          <X />
+          <X className={compact ? 'size-3.5' : undefined} />
         </Button>
       )}
     </div>

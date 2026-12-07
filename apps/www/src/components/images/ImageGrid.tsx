@@ -121,6 +121,12 @@ export function ImageGrid({
                     : undefined
                 }
                 onDragEnd={() => {
+                  // A cancelled drag, or a drop back on the same cell, does not re-render the
+                  // grid, and no click follows a native drag. Clear the flag after any click the
+                  // drop itself may still dispatch, so the next real click opens the viewer.
+                  setTimeout(() => {
+                    suppressClick.current = false
+                  }, 0)
                   dragFrom.current = null
                   setDragging(null)
                   setOver(null)
