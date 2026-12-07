@@ -4,7 +4,7 @@
   "scripts": {
     "build": "yarn g:build",
     "brl": "yarn g:brl",
-    "dev": "turbo --filter \"./apps/**\" dev",
+    "dev": "turbo dev",
     "format": "prettier --write \"**/*.{ts,tsx,md}\"",
     "g:brl": "turbo --filter \"./packages/**\" brl",
     "g:build": "turbo --filter \"./packages/**\" build",
