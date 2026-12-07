@@ -5,22 +5,19 @@ Feature documentation lives in [docs](docs/README.md).
 
 ## Getting Started
 
-First, run the development server:
+Copy `.env.example` to `.env.local` and set `DATABASE_URL` to the Supabase Postgres connection
+string. Then, from the repo root, run:
 
 ```bash
-npm run dev
-# or
 yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+This builds the workspace packages (`packages/*`) once, then starts every `dev` task in the Turbo
+TUI: `tsc --watch` for each package and `next dev` for `apps/www`. Each task has its own log pane;
+use the arrow keys to switch between them and `q` (or `Ctrl+C`) to stop everything.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the
-file.
+Open [http://localhost:3000](http://localhost:3000) with your browser to see the result. Changes to
+`apps/www` and to the packages reload automatically.
 
 This project uses
 [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to

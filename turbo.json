@@ -1,7 +1,7 @@
 {
   "$schema": "https://turborepo.com/schema.json",
   "globalEnv": ["NODE_ENV", "LOG_LEVEL", "LOG_SERVICE", "DATABASE_URL", "SERVER_EMAIL_ADDRESS", "BASE_URL", "VERCEL", "VERCEL_URL"],
-  "ui": "stream",
+  "ui": "tui",
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
@@ -29,6 +29,7 @@
       "cache": false
     },
     "dev": {
+      "dependsOn": ["^build"],
       "cache": false,
       "persistent": true
     }
