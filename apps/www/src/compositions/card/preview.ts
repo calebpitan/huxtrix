@@ -48,7 +48,8 @@ export function previewAuthorInitials(user?: Record<Names, string | null> | null
   const lastName = user?.lastName?.trim() ?? ''
   if (firstName && lastName) return `${firstName[0]}${lastName[0]}`.toUpperCase()
 
-  const single = firstName || lastName || user?.username?.trim() || ''
+  const username = user?.username?.trim() ?? ''
+  const single = [firstName, lastName, username].find((name) => name.length > 0) ?? ''
   return single.slice(0, 2).toUpperCase()
 }
 

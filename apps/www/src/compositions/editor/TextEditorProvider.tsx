@@ -6,7 +6,7 @@ export type DraftType = 'post' | 'article'
 export type DraftVisibility = 'everyone' | 'channel'
 export type EditorMode = 'edit' | 'preview'
 
-export type Draft = {
+export interface Draft {
   type: DraftType
   title: string
   subtitle: string
