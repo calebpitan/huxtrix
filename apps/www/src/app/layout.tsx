@@ -20,7 +20,9 @@ export const viewport: Viewport = {
   interactiveWidget: 'resizes-content',
 }
 
-type RootLayoutProps = Readonly<{ children: React.ReactNode }>
+interface RootLayoutProps {
+  readonly children: React.ReactNode
+}
 
 export default function Root({ children }: RootLayoutProps) {
   return (

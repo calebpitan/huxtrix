@@ -30,6 +30,13 @@ export const PopularCategoriesSection = ({
   const { className: listClassName, ...listProps } = ListProps
   const [joined, setJoined] = useState<Record<string, boolean>>({})
 
+  const handleJoinToggle = (name: string) => {
+    setJoined((current) => ({
+      ...current,
+      [name]: !current[name],
+    }))
+  }
+
   return (
     <section
       data-component="popular-categories-section"
@@ -50,11 +57,6 @@ export const PopularCategoriesSection = ({
       >
         {categories.map((cat) => {
           const isJoined = joined[cat.name] ?? false
-          const toggleJoined = () =>
-            setJoined((current) => ({
-              ...current,
-              [cat.name]: !current[cat.name],
-            }))
 
           return (
             <div key={cat.name} className={categoryVariants({ component: 'item', layout })}>
@@ -64,8 +66,9 @@ export const PopularCategoriesSection = ({
                 <span className="text-foreground/50 truncate text-xs">{cat.members}</span>
               </div>
               <JoinButton
+                name={cat.name}
                 joined={isJoined}
-                onClick={toggleJoined}
+                onToggle={handleJoinToggle}
                 className={layout === 'horizontal' ? 'mt-auto w-full' : 'ms-auto h-7'}
               />
             </div>
@@ -78,22 +81,25 @@ export const PopularCategoriesSection = ({
 
 PopularCategoriesSection.displayName = 'PopularCategoriesSection'
 
-function JoinButton({
-  joined,
-  onClick,
-  className,
-}: {
+interface JoinButtonProps {
+  name: string
   joined: boolean
-  onClick: () => void
+  onToggle: (name: string) => void
   className?: string
-}) {
+}
+
+function JoinButton({ name, joined, onToggle, className }: JoinButtonProps) {
+  const handleClick = () => {
+    onToggle(name)
+  }
+
   return (
     <Button
       type="button"
       variant="ghost"
       size="sm"
       aria-pressed={joined}
-      onClick={onClick}
+      onClick={handleClick}
       className={cn(
         'h-8 rounded-full border bg-transparent px-3 text-xs shadow-none',
         joined
@@ -139,12 +145,12 @@ const categoryVariants = cva('', {
       component: 'item',
       layout: 'horizontal',
       className:
-        'flex w-[calc((100%-0.75rem)/2.15)] shrink-0 snap-start flex-col gap-3 rounded-2xl bg-muted/50 p-3 sm:w-[calc((100%-1.5rem)/3.15)]',
+        'bg-muted/50 flex w-[calc((100%-0.75rem)/2.15)] shrink-0 snap-start flex-col gap-3 rounded-2xl p-3 sm:w-[calc((100%-1.5rem)/3.15)]',
     },
     {
       component: 'icon',
       layout: 'vertical',
-      className: 'bg-muted size-9 text-base transition-colors group-hover:bg-background',
+      className: 'bg-muted group-hover:bg-background size-9 text-base transition-colors',
     },
     {
       component: 'icon',

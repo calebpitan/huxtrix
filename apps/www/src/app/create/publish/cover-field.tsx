@@ -1,6 +1,6 @@
 'use client'
 
-import { type DragEvent, useRef, useState } from 'react'
+import { type ChangeEvent, type DragEvent, useRef, useState } from 'react'
 
 import { ImageIcon, X } from 'lucide-react'
 
@@ -23,16 +23,43 @@ export function PublishCoverField() {
     updateDraft({ coverUrl: URL.createObjectURL(file) })
   }
 
-  function clear() {
+  const handleRemoveClick = () => {
     revokeBlob(coverUrl)
     updateDraft({ coverUrl: null })
   }
 
-  function onDrop(event: DragEvent<HTMLDivElement>) {
+  const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
+    choose(event.target.files?.[0])
+    event.target.value = ''
+  }
+
+  const handleDragEnter = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    dragDepth.current += 1
+    setDragging(true)
+  }
+
+  const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault()
+  }
+
+  const handleDragLeave = () => {
+    dragDepth.current -= 1
+    if (dragDepth.current <= 0) {
+      dragDepth.current = 0
+      setDragging(false)
+    }
+  }
+
+  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault()
     dragDepth.current = 0
     setDragging(false)
     choose(event.dataTransfer.files?.[0])
+  }
+
+  const handleBrowseClick = () => {
+    inputRef.current?.click()
   }
 
   return (
@@ -49,27 +76,14 @@ export function PublishCoverField() {
         type="file"
         accept="image/*"
         className="sr-only"
-        onChange={(event) => {
-          choose(event.target.files?.[0])
-          event.target.value = ''
-        }}
+        onChange={handleChange}
       />
 
       <div
-        onDragEnter={(event) => {
-          event.preventDefault()
-          dragDepth.current += 1
-          setDragging(true)
-        }}
-        onDragOver={(event) => event.preventDefault()}
-        onDragLeave={() => {
-          dragDepth.current -= 1
-          if (dragDepth.current <= 0) {
-            dragDepth.current = 0
-            setDragging(false)
-          }
-        }}
-        onDrop={onDrop}
+        onDragEnter={handleDragEnter}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
         className={cn(
           'flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed px-6 py-10 text-center',
           dragging && 'border-foreground',
@@ -91,7 +105,7 @@ export function PublishCoverField() {
             type="button"
             variant="outline"
             className="rounded-full"
-            onClick={() => inputRef.current?.click()}
+            onClick={handleBrowseClick}
           >
             {coverUrl ? 'Replace' : 'Browse files'}
           </Button>
@@ -102,7 +116,7 @@ export function PublishCoverField() {
               size="icon"
               className="rounded-full"
               aria-label="Remove cover"
-              onClick={clear}
+              onClick={handleRemoveClick}
             >
               <X />
             </Button>

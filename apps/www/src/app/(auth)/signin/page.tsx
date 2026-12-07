@@ -2,7 +2,9 @@ import { Metadata } from 'next'
 
 import { SignIn } from '@/compositions/auth'
 
-type SignInPageProps = Readonly<{ searchParams: Promise<{ error?: string; identifier?: string }> }>
+interface SignInPageProps {
+  readonly searchParams: Promise<{ error?: string; identifier?: string }>
+}
 
 export const metadata: Metadata = {
   title: 'Sign in to your account — Huxtrix',

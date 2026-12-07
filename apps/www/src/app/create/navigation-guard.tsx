@@ -40,18 +40,18 @@ export function CreateNavigationGuard() {
     setIsPresented(guard.active)
   }
 
-  function handleOpenChange(open: boolean) {
+  const handleOpenChange = (open: boolean) => {
     guard.reject()
     setIsPresented(open)
   }
 
-  function handleSaveDraft() {
+  const handleSaveDraftClick = () => {
     editor.controller.save()
     setIsPresented(false)
     guard.accept()
   }
 
-  function handleDiscard() {
+  const handleDiscardClick = () => {
     setIsPresented(false)
     guard.accept()
   }
@@ -67,10 +67,10 @@ export function CreateNavigationGuard() {
       activeDetent={0.5}
     >
       <div className={cn('flex flex-col gap-4 sm:gap-6', { 'mb-5': dialogType === 'swipe' })}>
-        <Button size="lg" variant="secondary" onClick={handleSaveDraft}>
+        <Button size="lg" variant="secondary" onClick={handleSaveDraftClick}>
           Save draft
         </Button>
-        <Button className="text-red-500" size="lg" variant="secondary" onClick={handleDiscard}>
+        <Button className="text-red-500" size="lg" variant="secondary" onClick={handleDiscardClick}>
           Discard
         </Button>
       </div>

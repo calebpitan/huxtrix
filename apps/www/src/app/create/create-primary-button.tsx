@@ -16,13 +16,21 @@ export function CreatePrimaryButton() {
   const [postOpen, setPostOpen] = useState(false)
   const isArticle = editor.draft.type === 'article'
 
+  const handleNextClick = () => {
+    router.push('/create/publish')
+  }
+
+  const handlePostClick = () => {
+    setPostOpen(true)
+  }
+
   if (isArticle) {
     return (
       <Button
         type="button"
         size="lg"
         className="h-11 rounded-full px-7 font-bold has-[>svg]:px-7"
-        onClick={() => router.push('/create/publish')}
+        onClick={handleNextClick}
       >
         Next
         <ArrowRight strokeWidth={2.5} aria-hidden />
@@ -36,7 +44,7 @@ export function CreatePrimaryButton() {
         type="button"
         size="lg"
         className="h-11 rounded-full px-7 font-bold"
-        onClick={() => setPostOpen(true)}
+        onClick={handlePostClick}
       >
         Post
       </Button>

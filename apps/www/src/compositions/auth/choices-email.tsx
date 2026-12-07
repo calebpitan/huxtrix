@@ -9,7 +9,10 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { emailSignInAction } from '@/lib/actions/auth'
 
-export type ContinueWithEmailProps = Readonly<{ message: string; redirectTo: string }>
+export interface ContinueWithEmailProps {
+  readonly message: string
+  readonly redirectTo: string
+}
 
 export function ContinueWithEmail({ message, redirectTo }: ContinueWithEmailProps) {
   const emailId = useId()

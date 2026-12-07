@@ -8,19 +8,21 @@ import { useTextEditor } from '@/compositions/editor'
 import { useCurrentBreakpoint } from '@/hooks/use-breakpoint'
 import { cn } from '@/lib/utils'
 
+interface ConfirmPostDialogProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  title?: string
+  description?: string
+  confirmLabel?: string
+}
+
 export function ConfirmPostDialog({
   open,
   onOpenChange,
   title = 'Post this?',
   description = 'Cancel leaves the draft as it is.',
   confirmLabel = 'Post',
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  title?: string
-  description?: string
-  confirmLabel?: string
-}) {
+}: ConfirmPostDialogProps) {
   const editor = useTextEditor()
   const breakpoint = useCurrentBreakpoint()
   const [ready, setReady] = useState(false)
@@ -31,7 +33,11 @@ export function ConfirmPostDialog({
 
   const dialogType = ready && breakpoint !== 'base' ? 'float' : 'swipe'
 
-  function confirm() {
+  const handleCancelClick = () => {
+    onOpenChange(false)
+  }
+
+  const handleConfirmClick = () => {
     editor.controller.post()
     onOpenChange(false)
   }
@@ -47,10 +53,10 @@ export function ConfirmPostDialog({
       activeDetent={0.5}
     >
       <div className={cn('flex flex-col gap-4 sm:gap-6', { 'mb-5': dialogType === 'swipe' })}>
-        <Button size="lg" variant="secondary" onClick={() => onOpenChange(false)}>
+        <Button size="lg" variant="secondary" onClick={handleCancelClick}>
           Cancel
         </Button>
-        <Button size="lg" onClick={confirm}>
+        <Button size="lg" onClick={handleConfirmClick}>
           {confirmLabel}
         </Button>
       </div>

@@ -2,6 +2,10 @@
 
 import { PlateController } from 'platejs/react'
 
-export function CreatePlateController({ children }: { children: React.ReactNode }) {
+interface CreatePlateControllerProps {
+  children: React.ReactNode
+}
+
+export function CreatePlateController({ children }: CreatePlateControllerProps) {
   return <PlateController>{children}</PlateController>
 }

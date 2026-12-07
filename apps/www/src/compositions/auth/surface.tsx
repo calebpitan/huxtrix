@@ -2,8 +2,13 @@ import { ReactNode } from 'react'
 
 import { VariantProps, cva } from 'class-variance-authority'
 
-type SurfaceProps = Readonly<{ children: ReactNode } & VariantProps<typeof surfaceVariants>>
-type BackdropProps = Readonly<{ children: ReactNode }>
+interface SurfaceProps extends VariantProps<typeof surfaceVariants> {
+  readonly children: ReactNode
+}
+
+interface BackdropProps {
+  readonly children: ReactNode
+}
 
 const surfaceVariants = cva(
   'bg-background/40 dark:bg-muted/40 w-lg border-border max-w-full border',

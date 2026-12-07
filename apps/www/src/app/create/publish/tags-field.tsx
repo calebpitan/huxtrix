@@ -1,6 +1,6 @@
 'use client'
 
-import { type KeyboardEvent, useLayoutEffect, useRef, useState } from 'react'
+import { type KeyboardEvent, type MouseEvent, useLayoutEffect, useRef, useState } from 'react'
 
 import { Command as CommandPrimitive } from 'cmdk'
 import { X } from 'lucide-react'
@@ -61,7 +61,7 @@ export function PublishTagsField() {
     setQuery('')
   }
 
-  function removeTag(tag: string) {
+  const handleRemove = (tag: string) => {
     setOverLimit(false)
     updateDraft({ tags: draft.tags.filter((item) => item !== tag) })
   }
@@ -70,7 +70,7 @@ export function PublishTagsField() {
     inputRef.current?.setAttribute('aria-expanded', open ? 'true' : 'false')
   }, [open])
 
-  function onQueryChange(next: string) {
+  const handleValueChange = (next: string) => {
     const splitAt = next.search(/\s/)
     if (splitAt === -1) {
       setQuery(next)
@@ -81,11 +81,25 @@ export function PublishTagsField() {
     setQuery(next.slice(splitAt).trim())
   }
 
-  function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key !== ' ') return
     event.preventDefault()
     event.stopPropagation()
     addTag(query)
+  }
+
+  const handleFieldClick = () => {
+    inputRef.current?.focus()
+  }
+
+  // Keep focus in the input while a suggestion is clicked.
+  const handleListMouseDown = (event: MouseEvent<HTMLDivElement>) => {
+    event.preventDefault()
+  }
+
+  // cmdk passes the item's value, which is the tag, or the trimmed query for "Create".
+  const handleSelect = (value: string) => {
+    addTag(value)
   }
 
   return (
@@ -104,28 +118,16 @@ export function PublishTagsField() {
             'border-input relative flex min-h-11 flex-wrap items-center gap-2 rounded-full border px-2 py-1.5',
             overLimit && 'border-destructive',
           )}
-          onClick={() => inputRef.current?.focus()}
+          onClick={handleFieldClick}
         >
           {draft.tags.map((tag) => (
-            <span key={tag} className="bg-muted inline-flex items-center rounded-full ps-3 text-sm">
-              {tag}
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="rounded-full"
-                aria-label={`Remove ${tag}`}
-                onClick={() => removeTag(tag)}
-              >
-                <X className="size-3" />
-              </Button>
-            </span>
+            <TagChip key={tag} tag={tag} onRemove={handleRemove} />
           ))}
           <CommandPrimitive.Input
             ref={inputRef}
             value={query}
-            onValueChange={onQueryChange}
-            onKeyDown={onKeyDown}
+            onValueChange={handleValueChange}
+            onKeyDown={handleKeyDown}
             placeholder="Add a tag"
             aria-label="Add a tag"
             role="combobox"
@@ -142,15 +144,15 @@ export function PublishTagsField() {
           <CommandList
             id="publish-tag-list"
             className="bg-popover absolute left-0 top-full z-50 mt-2 w-full rounded-md border shadow-md"
-            onMouseDown={(event) => event.preventDefault()}
+            onMouseDown={handleListMouseDown}
           >
             {matches.map((tag) => (
-              <CommandItem key={tag} value={tag} onSelect={() => addTag(tag)}>
+              <CommandItem key={tag} value={tag} onSelect={handleSelect}>
                 {tag}
               </CommandItem>
             ))}
             {showCreate ? (
-              <CommandItem value={trimmed} onSelect={() => addTag(trimmed)}>
+              <CommandItem value={trimmed} onSelect={handleSelect}>
                 Create &quot;{trimmed}&quot;
               </CommandItem>
             ) : null}
@@ -164,5 +166,32 @@ export function PublishTagsField() {
         </p>
       ) : null}
     </section>
+  )
+}
+
+interface TagChipProps {
+  tag: string
+  onRemove: (tag: string) => void
+}
+
+function TagChip({ tag, onRemove }: TagChipProps) {
+  const handleRemoveClick = () => {
+    onRemove(tag)
+  }
+
+  return (
+    <span className="bg-muted inline-flex items-center rounded-full ps-3 text-sm">
+      {tag}
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="rounded-full"
+        aria-label={`Remove ${tag}`}
+        onClick={handleRemoveClick}
+      >
+        <X className="size-3" />
+      </Button>
+    </span>
   )
 }

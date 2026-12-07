@@ -14,6 +14,8 @@ import { highlights } from '@/compositions/data/highlight'
 import { HighlightPreview } from '@/compositions/highlight/HighlightPreview'
 import { cn } from '@/lib/utils'
 
+type Highlight = (typeof highlights)[number]
+
 export interface HighlightSectionProps extends HTMLAttributes<HTMLElement> {
   ContentProps?: HTMLAttributes<HTMLDivElement>
 }
@@ -35,7 +37,12 @@ export function HighlightSection({
   ...props
 }: HighlightSectionProps) {
   const [open, setOpen] = useState(false)
-  const [active, setActive] = useState<(typeof highlights)[0] | null>(null)
+  const [active, setActive] = useState<Highlight | null>(null)
+
+  const handleSelect = (highlight: Highlight) => {
+    setActive(highlight)
+    setOpen(true)
+  }
   const { className: contentClassName, ...contentProps } = ContentProps
 
   const { data: session } = useSession({ required: true })
@@ -55,17 +62,7 @@ export function HighlightSection({
     >
       <div className={cn(variants({ component: 'content' }), contentClassName)} {...contentProps}>
         {highlights.map((h) => (
-          <HighlightPreview
-            className="snap-both"
-            key={h.id}
-            src={h.src}
-            type={h.type as 'image' | 'video'}
-            label={h.label}
-            onClick={() => {
-              setActive(h)
-              setOpen(true)
-            }}
-          />
+          <HighlightItem key={h.id} highlight={h} onSelect={handleSelect} />
         ))}
       </div>
 
@@ -103,5 +100,26 @@ export function HighlightSection({
         </DialogContent>
       </Dialog>
     </section>
+  )
+}
+
+interface HighlightItemProps {
+  highlight: Highlight
+  onSelect: (highlight: Highlight) => void
+}
+
+function HighlightItem({ highlight, onSelect }: HighlightItemProps) {
+  const handleClick = () => {
+    onSelect(highlight)
+  }
+
+  return (
+    <HighlightPreview
+      className="snap-both"
+      src={highlight.src}
+      type={highlight.type as 'image' | 'video'}
+      label={highlight.label}
+      onClick={handleClick}
+    />
   )
 }

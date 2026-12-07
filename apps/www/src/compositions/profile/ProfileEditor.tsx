@@ -1,6 +1,6 @@
 'use client'
 
-import { ComponentProps, useEffect, useMemo, useState } from 'react'
+import { ComponentProps, FormEvent, useEffect, useMemo, useState } from 'react'
 
 import { zodResolver } from '@hookform/resolvers/zod'
 
@@ -157,6 +157,16 @@ export function ProfileEditor({
     setHasChanges(false)
   }
 
+  const handleFormSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    void form.handleSubmit(handleSubmit)(event)
+  }
+
+  const handleResetClick = () => {
+    form.reset(initialFormData)
+    setHasChanges(false)
+  }
+
   return (
     <div className={className} {...props}>
       <Card>
@@ -166,13 +176,7 @@ export function ProfileEditor({
         </CardHeader>
         <CardContent>
           <Form {...form}>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                void form.handleSubmit(handleSubmit)(e)
-              }}
-              className="space-y-6"
-            >
+            <form onSubmit={handleFormSubmit} className="space-y-6">
               {/* Basic Information Section */}
               <div className="space-y-4">
                 <h3 className="text-lg font-medium">Basic Information</h3>
@@ -298,10 +302,7 @@ export function ProfileEditor({
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => {
-                    form.reset(initialFormData)
-                    setHasChanges(false)
-                  }}
+                  onClick={handleResetClick}
                   disabled={!hasChanges || isLoading}
                 >
                   Reset

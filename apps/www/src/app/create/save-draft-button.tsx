@@ -6,7 +6,7 @@ import { useTextEditor } from '@/compositions/editor'
 export function SaveDraftButton() {
   const editor = useTextEditor()
 
-  function saveDraft() {
+  const handleClick = () => {
     editor.controller.save()
     editor.markSaved()
   }
@@ -17,7 +17,7 @@ export function SaveDraftButton() {
       variant="ghost"
       size="lg"
       className="h-11 rounded-full px-6 font-bold"
-      onClick={saveDraft}
+      onClick={handleClick}
     >
       Save draft
     </Button>

@@ -9,6 +9,12 @@ export function TitleEditor({
   defaultValue,
   ...rest
 }: Omit<React.ComponentProps<'textarea'>, 'rows'>) {
+  const handleBeforeInput = (e: React.InputEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent.data === '\n') {
+      e.preventDefault()
+    }
+  }
+
   return (
     <div
       data-component="title-editor"
@@ -25,11 +31,7 @@ export function TitleEditor({
         rows={1}
         defaultValue={defaultValue}
         value={value}
-        onBeforeInput={(e) => {
-          if ((e.nativeEvent).data === '\n') {
-            e.preventDefault()
-          }
-        }}
+        onBeforeInput={handleBeforeInput}
         {...rest}
       >
         {children}

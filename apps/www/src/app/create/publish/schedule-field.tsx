@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { type ChangeEvent, useState } from 'react'
 
 import { Clock } from 'lucide-react'
 
@@ -49,7 +49,7 @@ export function PublishScheduleField() {
     updateDraft({ scheduledAt: scheduled.toISOString() })
   }
 
-  function onOpenChange(next: boolean) {
+  const handleOpenChange = (next: boolean) => {
     setOpen(next)
     if (!next) return
     if (!draft.scheduledAt) {
@@ -62,7 +62,18 @@ export function PublishScheduleField() {
     setTime(timeValue(scheduled))
   }
 
-  function clear() {
+  const handleSelect = (next: Date | undefined) => {
+    setDate(next)
+    write(next, time)
+  }
+
+  const handleTimeChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const nextTime = event.target.value
+    setTime(nextTime)
+    write(date, nextTime)
+  }
+
+  const handleClearClick = () => {
     setDate(undefined)
     setTime('')
     updateDraft({ scheduledAt: null })
@@ -76,33 +87,22 @@ export function PublishScheduleField() {
         draft.scheduledAt ? formatScheduled(draft.scheduledAt) : 'Or pick a date and time'
       }
     >
-      <Popover open={open} onOpenChange={onOpenChange}>
+      <Popover open={open} onOpenChange={handleOpenChange}>
         <PopoverTrigger asChild>
           <Button type="button" variant="outline" className="rounded-full">
             Schedule
           </Button>
         </PopoverTrigger>
         <PopoverContent align="end" className="w-auto p-0">
-          <Calendar
-            mode="single"
-            selected={date}
-            onSelect={(next) => {
-              setDate(next)
-              write(next, time)
-            }}
-          />
+          <Calendar mode="single" selected={date} onSelect={handleSelect} />
           <div className="flex items-center gap-2 border-t p-3">
-            <Input
-              type="time"
-              aria-label="Time"
-              value={time}
-              onChange={(event) => {
-                const nextTime = event.target.value
-                setTime(nextTime)
-                write(date, nextTime)
-              }}
-            />
-            <Button type="button" variant="ghost" className="rounded-full" onClick={clear}>
+            <Input type="time" aria-label="Time" value={time} onChange={handleTimeChange} />
+            <Button
+              type="button"
+              variant="ghost"
+              className="rounded-full"
+              onClick={handleClearClick}
+            >
               Clear
             </Button>
           </div>

@@ -1,12 +1,12 @@
 'use client'
 
-import { type KeyboardEvent, useRef } from 'react'
+import { type KeyboardEvent, type Ref, useRef } from 'react'
 
 import { Check } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { useTextEditor } from '@/compositions/editor'
-import { channelChoices } from '@/compositions/editor/channel-menu'
+import { type ChannelChoice, channelChoices } from '@/compositions/editor/channel-menu'
 
 import { usePublishRequest } from './request'
 
@@ -17,11 +17,11 @@ export function PublishChannelField() {
   const missing = draft.channelId === null
   const showError = attempted && missing
 
-  function selectChannel(id: string) {
+  const handleSelect = (id: string) => {
     updateDraft({ channelId: id })
   }
 
-  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const delta =
       event.key === 'ArrowRight' || event.key === 'ArrowDown'
         ? 1
@@ -41,7 +41,7 @@ export function PublishChannelField() {
     const next = channelChoices[nextIndex]
     if (!next) return
     itemRefs.current[next.id]?.focus()
-    selectChannel(next.id)
+    handleSelect(next.id)
   }
 
   return (
@@ -63,30 +63,23 @@ export function PublishChannelField() {
           showError ? 'publish-channel-help publish-channel-error' : 'publish-channel-help'
         }
         className="flex flex-wrap gap-2"
-        onKeyDown={onKeyDown}
+        onKeyDown={handleKeyDown}
       >
         {channelChoices.map((choice, index) => {
           const checked = draft.channelId === choice.id
           const tabIndex = draft.channelId === null ? (index === 0 ? 0 : -1) : checked ? 0 : -1
 
           return (
-            <Button
+            <ChannelOption
               key={choice.id}
               ref={(node: HTMLButtonElement | null) => {
                 itemRefs.current[choice.id] = node
               }}
-              type="button"
-              role="radio"
-              aria-checked={checked}
+              choice={choice}
+              checked={checked}
               tabIndex={tabIndex}
-              size="lg"
-              variant={checked ? 'default' : 'outline'}
-              className="rounded-full font-semibold"
-              onClick={() => selectChannel(choice.id)}
-            >
-              {checked ? <Check aria-hidden /> : null}
-              {choice.name}
-            </Button>
+              onSelect={handleSelect}
+            />
           )
         })}
       </div>
@@ -97,5 +90,36 @@ export function PublishChannelField() {
         </p>
       ) : null}
     </section>
+  )
+}
+
+interface ChannelOptionProps {
+  ref: Ref<HTMLButtonElement>
+  choice: ChannelChoice
+  checked: boolean
+  tabIndex: number
+  onSelect: (id: string) => void
+}
+
+function ChannelOption({ ref, choice, checked, tabIndex, onSelect }: ChannelOptionProps) {
+  const handleClick = () => {
+    onSelect(choice.id)
+  }
+
+  return (
+    <Button
+      ref={ref}
+      type="button"
+      role="radio"
+      aria-checked={checked}
+      tabIndex={tabIndex}
+      size="lg"
+      variant={checked ? 'default' : 'outline'}
+      className="rounded-full font-semibold"
+      onClick={handleClick}
+    >
+      {checked ? <Check aria-hidden /> : null}
+      {choice.name}
+    </Button>
   )
 }

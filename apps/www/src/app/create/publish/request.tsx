@@ -21,7 +21,11 @@ export function usePublishRequest() {
   return context
 }
 
-export function PublishRequestProvider({ children }: { children: React.ReactNode }) {
+interface PublishRequestProviderProps {
+  children: React.ReactNode
+}
+
+export function PublishRequestProvider({ children }: PublishRequestProviderProps) {
   const editor = useTextEditor()
   const [attempted, setAttempted] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)

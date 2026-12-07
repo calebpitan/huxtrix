@@ -19,6 +19,10 @@ export function PostCreator() {
     console.log('Saving draft of content: %s', editor.draftRef.current.body)
   }, [editor.draftRef])
 
+  const handleChange = (value: string) => {
+    editor.setContent(value)
+  }
+
   editor.controller.handle('post', makePost)
   editor.controller.handle('save', saveDraft)
 
@@ -29,7 +33,7 @@ export function PostCreator() {
         {editor.draft.type === 'post' ? (
           <PostComposer />
         ) : (
-          <ArticleEditor onChange={(value) => editor.setContent(value)} />
+          <ArticleEditor onChange={handleChange} />
         )}
       </div>
     </div>

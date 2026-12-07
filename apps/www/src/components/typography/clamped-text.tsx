@@ -91,6 +91,10 @@ export function ClampedText({
     return () => window.removeEventListener('resize', checkClamped)
   }, [children])
 
+  const handleToggleClick = () => {
+    setIsExpanded(!isExpanded)
+  }
+
   return (
     <span className={cn(variants({ component: 'root' }), className)}>
       <span
@@ -111,7 +115,7 @@ export function ClampedText({
           variant="link"
           size="sm"
           className={variants({ component: 'button', alignment })}
-          onClick={() => setIsExpanded(!isExpanded)}
+          onClick={handleToggleClick}
         >
           {isExpanded ? 'less' : 'more'}
         </Button>
