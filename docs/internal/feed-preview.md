@@ -16,9 +16,8 @@ as on a short post, makes the excerpt the body text. `media`, when it has items,
 width at 4:3, two to four sit in a two-column grid of squares, and five or more scroll sideways.
 That gallery replaces `coverUrl`. `coverUrl` is one 16:9 image, used when `media` is empty or
 absent. An empty cover renders no image. The three action buttons use the same classes as the home
-card and show no counts.
-The footer is `inert`. The overflow menu lists Share, Copy link, and Report, and those items do
-nothing.
+card and show no counts. The footer is `inert`. The overflow menu lists Share, Copy link, and
+Report, and those items do nothing.
 
 [`PostCard`](../../apps/www/src/compositions/card/Post.tsx) is only the home feed card: full-bleed,
 the lorem paragraph after `summary`, and `media` through
@@ -33,10 +32,14 @@ alongside the card:
   text of the first Plate `p` that has text, using `platePlainText` from
   [`draft-text.ts`](../../apps/www/src/compositions/editor/draft-text.ts).
 - `previewAuthorName` returns the trimmed first name, then the trimmed username, then `''`.
-- `previewAuthorInitials` returns the first letter of the first name and the first letter of the last name. When one of those is missing, it returns the first two characters of the remaining name, then of the username.
+- `previewAuthorInitials` returns the first letter of the first name and the first letter of the
+  last name. When one of those is missing, it returns the first two characters of the remaining
+  name, then of the username.
 - `previewChannelLabel` returns `null` when `channelId` is null, and the id otherwise.
 
-The preview card does not read the session. Callers pass `author.name` from `previewAuthorName`. An empty avatar uses `author.initials` when the caller passes it, and otherwise the first two characters of `author.name`.
+The preview card does not read the session. Callers pass `author.name` from `previewAuthorName`. An
+empty avatar uses `author.initials` when the caller passes it, and otherwise the first two
+characters of `author.name`.
 
 ## Decisions
 
@@ -62,6 +65,6 @@ The preview card does not read the session. Callers pass `author.name` from `pre
 
 ## Limits
 
-The card is mounted in the short-post aside and on the publish step. Nothing here removes the
-lorem paragraph from the home feed. The overflow menu does not share, copy, report, or open a post.
-Counts are not live.
+The card is mounted in the short-post aside and on the publish step. Nothing here removes the lorem
+paragraph from the home feed. The overflow menu does not share, copy, report, or open a post. Counts
+are not live.

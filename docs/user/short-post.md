@@ -6,17 +6,33 @@ Write a short post and publish it from Create, or turn it into an article when i
 
 ## Behavior
 
-On a wide window, choose Post in the header. Save draft and Post stay. The word count and Preview leave the header. The writing column becomes a card with your name, your picture, a channel, and the post. Without a picture, the avatar shows the first letter of your first name and the first letter of your last name.
+On a wide window, choose Post in the header. Save draft and Post stay. The word count and Preview
+leave the header. The writing column becomes a card with your name, your picture, a channel, and the
+post. Without a picture, the avatar shows the first letter of your first name and the first letter
+of your last name.
 
-The channel control is the same list as on an article. Until you pick one, it reads “Choose a channel”.
+The channel control is the same list as on an article. Until you pick one, it reads “Choose a
+channel”.
 
-The post is one paragraph. Pressing Enter starts a new line in that paragraph. You can mark text as code, add a link, or attach pictures from your computer. You can pick several at once, and you can add more later, up to 10. Each picture shows on the card and in the feed preview. One picture is wide. Two, three, or four sit in a grid. Five or more slide sideways, and the next one stays partly in view. You can remove a picture while you are editing. Reloading the page clears them. They are not uploaded.
+The post is one paragraph. Pressing Enter starts a new line in that paragraph. You can mark text as
+code, add a link, or attach pictures from your computer. You can pick several at once, and you can
+add more later, up to 10. Each picture shows on the card and in the feed preview. One picture is
+wide. Two, three, or four sit in a grid. Five or more slide sideways, and the next one stays partly
+in view. You can remove a picture while you are editing. Reloading the page clears them. They are
+not uploaded.
 
-A ring beside the text counts toward 280. An emoji counts as one. A web address counts in full. Past 280 the ring and the count change color. Post still asks “Post this?”. Confirming posts and leaves you on Create. Cancel leaves the draft as it is.
+A ring beside the text counts toward 280. An emoji counts as one. A web address counts in full. Past
+280 the ring and the count change color. Post still asks “Post this?”. Confirming posts and leaves
+you on Create. Cancel leaves the draft as it is.
 
-Under the card, “Going long? Turn this into an article” opens the article editor. The post is the first paragraph, and the pictures follow it in the writing as one grid. The channel stays, and any title, subtitle, or cover you already had stays too. The pictures leave the post gallery.
+Under the card, “Going long? Turn this into an article” opens the article editor. The post is the
+first paragraph, and the pictures follow it in the writing as one grid. The channel stays, and any
+title, subtitle, or cover you already had stays too. The pictures leave the post gallery.
 
-On a wide window the right side shows how the post will look in the feed, then Posting to and the channel guidelines. Preview on that panel shows the post as it reads, and the button changes to Edit. The pictures stay. The image, code, and link controls hide while you are previewing. Posting to and the guidelines match the article panel.
+On a wide window the right side shows how the post will look in the feed, then Posting to and the
+channel guidelines. Preview on that panel shows the post as it reads, and the button changes to
+Edit. The pictures stay. The image, code, and link controls hide while you are previewing. Posting
+to and the guidelines match the article panel.
 
 On a narrow window the right side is hidden. The card stays. The top bar is Cancel and Post.
 
@@ -24,9 +40,14 @@ On a narrow window the right side is hidden. The card stays. The top bar is Canc
 
 - Post asks first and stays on Create.
 - The count is what you see, including a full web address. Past 280 you can still post.
-- A post holds up to 10 pictures. One is wide, two to four sit in a grid, and five or more slide sideways.
-- Turning the post into an article keeps the channel, the title, the subtitle, and the cover. The pictures become one grid in the article.
+- A post holds up to 10 pictures. One is wide, two to four sit in a grid, and five or more slide
+  sideways.
+- Turning the post into an article keeps the channel, the title, the subtitle, and the cover. The
+  pictures become one grid in the article.
 
 ## Limits
 
-Save draft and Post do not store the post. The pictures are not stored either. A post holds at most 10. The post cannot hold a heading or a code block until you turn it into an article. Switching back to Post and changing the text drops the pictures that moved into the article. On a narrow window there is no feed preview and no Preview button. Nothing is saved on its own.
+Save draft and Post do not store the post. The pictures are not stored either. A post holds at
+most 10. The post cannot hold a heading or a code block until you turn it into an article. Switching
+back to Post and changing the text drops the pictures that moved into the article. On a narrow
+window there is no feed preview and no Preview button. Nothing is saved on its own.
