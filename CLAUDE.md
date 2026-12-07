@@ -32,7 +32,7 @@ There is no root test script.
   `feature-implementation` skill.
 - Implement UI from a design with the `implement-design` skill.
 - Write components with the `react-components` skill: props as an interface, and event handlers as
-  named `handle*` functions.
+  named `handle*` const arrow functions.
 - Open pull requests with the `create-pr` skill.
 - Address review comments on a pull request with the `address-pr-comments` skill.
 

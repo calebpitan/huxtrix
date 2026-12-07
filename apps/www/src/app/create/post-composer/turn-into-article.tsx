@@ -10,7 +10,7 @@ import { articleBodyFromPost } from './body'
 export function TurnIntoArticle() {
   const { draft, updateDraft } = useTextEditor()
 
-  function handleClick() {
+  const handleClick = () => {
     updateDraft({
       type: 'article',
       body: articleBodyFromPost(draft.body, draft.media),

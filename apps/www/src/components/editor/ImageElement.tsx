@@ -32,22 +32,22 @@ export function ImageElement(props: PlateElementProps<TImageElement>) {
 
   const editing = !readOnly && run.paths.length > 0
 
-  function handleAdd() {
+  const handleAdd = () => {
     const after = run.paths[run.paths.length - 1]
     if (!after) return
     pickImageFiles((files) => insertImagesAfter(editor, after, files))
   }
 
-  function handleRemove(index: number) {
+  const handleRemove = (index: number) => {
     const path = run.paths[index]
     if (path) removeImage(editor, path)
   }
 
-  function handleRemoveSingle() {
+  const handleRemoveSingle = () => {
     handleRemove(0)
   }
 
-  function handleMove(from: number, to: number) {
+  const handleMove = (from: number, to: number) => {
     const fromPath = run.paths[from]
     const toPath = run.paths[to]
     if (!fromPath || !toPath) return

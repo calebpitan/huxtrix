@@ -2,8 +2,8 @@
 name: react-components
 description: >-
   Code conventions for React components in huxtrix: props declared as an interface, and event
-  handlers declared as named handle* functions instead of inline arrows. Use when writing, changing,
-  or reviewing a component in apps/www.
+  handlers declared as named handle* const arrow functions instead of inline arrows. Use when
+  writing, changing, or reviewing a component in apps/www.
 ---
 
 # React components
@@ -32,10 +32,15 @@ export function ImageGridCell({ url, onOpen }: { url: string; onOpen: (index: nu
 Export the interface only when another module uses it. A props interface that extends element props
 uses `extends`, as in `interface ArticleEditorProps extends ComponentProps<'div'>`.
 
-## Event handlers are named functions
+## Event handlers are named const arrow functions
 
-Declare every event handler as a named function in the component body, then pass it by name. Do not
-write an arrow function in JSX, even a one-line one.
+Declare every event handler in the component body as a `const` holding an arrow function, then pass
+it by name. Do not write an arrow function in JSX, even a one-line one.
+
+Use `const`, not a `function` declaration. A handler then has the same shape whether or not it is
+wrapped in `useCallback`, and it cannot be called above the line that declares it, so a component
+reads top to bottom: state, derived values, handlers, JSX. Components and helpers that are not
+handlers, such as `step` or `choose`, stay `function` declarations.
 
 Name it `handle` plus the event it handles: the prop it is passed to, without `on`. `onClick` gets
 `handleClick`, `onRemove` gets `handleRemove`, `onDragStart` gets `handleDragStart`. When one
@@ -44,7 +49,7 @@ component has two handlers for the same event, put the target between: `handleTi
 
 ```tsx
 // Do
-function handleRemove(index: number) {
+const handleRemove = (index: number) => {
   const path = run.paths[index]
   if (path) removeImage(editor, path)
 }
@@ -61,8 +66,8 @@ closed over the item in a `.map`. The child passes its own index back: `onOpen(i
 Wrap a handler in `useCallback` only when it is a dependency of an effect or memo, or is passed to a
 child that is memoized. The `handle` name still applies.
 
-A render prop, such as `action={(url) => <Button />}`, is not an event handler. Declare it as a
-named function too, `renderAction`, or make the markup its own component.
+A render prop, such as `action={(url) => <Button />}`, is not an event handler. Declare it the same
+way, `const renderAction = (url: string) => …`, or make the markup its own component.
 
 ## Split large markup
 

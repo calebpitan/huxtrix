@@ -28,12 +28,12 @@ export function PostImageButton() {
     updateDraft({ media: [...draft.media, ...urls] })
   }
 
-  function handleChange(event: ChangeEvent<HTMLInputElement>) {
+  const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
     choose(event.target.files ?? undefined)
     event.target.value = ''
   }
 
-  function handleClick() {
+  const handleClick = () => {
     inputRef.current?.click()
   }
 

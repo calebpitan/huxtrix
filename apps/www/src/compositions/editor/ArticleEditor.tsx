@@ -101,11 +101,11 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
     [onChange],
   )
 
-  function handleTitleChange(event: ChangeEvent<HTMLTextAreaElement>) {
+  const handleTitleChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
     ctx.updateDraft({ title: event.target.value.replace(/\n/g, '') })
   }
 
-  function handleSubtitleChange(event: ChangeEvent<HTMLTextAreaElement>) {
+  const handleSubtitleChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
     ctx.updateDraft({ subtitle: event.target.value.replace(/\n/g, '') })
   }
 

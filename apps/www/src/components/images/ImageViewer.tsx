@@ -40,7 +40,7 @@ function ImageViewerDialog({ urls, alt, index, onIndexChange, onClose }: ImageVi
   }, [])
 
   useEffect(() => {
-    function handleKeyDown(event: KeyboardEvent) {
+    const handleKeyDown = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return
       if (event.key === 'Escape') {
         event.preventDefault()
@@ -63,7 +63,7 @@ function ImageViewerDialog({ urls, alt, index, onIndexChange, onClose }: ImageVi
     onIndexChange(Math.min(Math.max(next, 0), urls.length - 1))
   }
 
-  function handleClick(event: MouseEvent<HTMLDivElement>) {
+  const handleClick = (event: MouseEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) return
     if (swiped.current) {
       swiped.current = false
@@ -72,13 +72,13 @@ function ImageViewerDialog({ urls, alt, index, onIndexChange, onClose }: ImageVi
     onClose()
   }
 
-  function handlePointerDown(event: PointerEvent<HTMLDivElement>) {
+  const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'mouse' && event.button !== 0) return
     if ((event.target as HTMLElement).closest('button')) return
     origin.current = { x: event.clientX, y: event.clientY }
   }
 
-  function handlePointerUp(event: PointerEvent<HTMLDivElement>) {
+  const handlePointerUp = (event: PointerEvent<HTMLDivElement>) => {
     if (!origin.current) return
     const dx = event.clientX - origin.current.x
     const dy = event.clientY - origin.current.y
@@ -88,11 +88,11 @@ function ImageViewerDialog({ urls, alt, index, onIndexChange, onClose }: ImageVi
     step(dx < 0 ? current + 1 : current - 1)
   }
 
-  function handlePreviousClick() {
+  const handlePreviousClick = () => {
     step(current - 1)
   }
 
-  function handleNextClick() {
+  const handleNextClick = () => {
     step(current + 1)
   }
 
@@ -139,7 +139,7 @@ interface ImageViewerPictureProps {
 
 function ImageViewerPicture({ src, alt }: ImageViewerPictureProps) {
   // A click on the picture is not a click on the backdrop.
-  function handleClick(event: MouseEvent<HTMLImageElement>) {
+  const handleClick = (event: MouseEvent<HTMLImageElement>) => {
     event.stopPropagation()
   }
 
@@ -171,7 +171,7 @@ function ImageViewerButton({
   onClick,
   children,
 }: ImageViewerButtonProps) {
-  function handleClick(event: MouseEvent<HTMLButtonElement>) {
+  const handleClick = (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation()
     onClick()
   }

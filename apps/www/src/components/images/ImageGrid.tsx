@@ -48,7 +48,7 @@ export function ImageGrid({ urls, alt, onRemove, onAdd, onMove }: ImageGridProps
       ? imageGridLayout(box.width, box.height, urls.length)
       : null
 
-  function handleOpen(cell: number) {
+  const handleOpen = (cell: number) => {
     if (suppressClick.current) {
       suppressClick.current = false
       return
@@ -56,7 +56,7 @@ export function ImageGrid({ urls, alt, onRemove, onAdd, onMove }: ImageGridProps
     setIndex(cell)
   }
 
-  function handleDragStart(event: DragEvent<HTMLButtonElement>, cell: number) {
+  const handleDragStart = (event: DragEvent<HTMLButtonElement>, cell: number) => {
     event.stopPropagation()
     event.dataTransfer.effectAllowed = 'move'
     event.dataTransfer.setData('text/plain', String(cell))
@@ -65,13 +65,13 @@ export function ImageGrid({ urls, alt, onRemove, onAdd, onMove }: ImageGridProps
     setDragging(cell)
   }
 
-  function handleDragOver(event: DragEvent<HTMLDivElement>, cell: number) {
+  const handleDragOver = (event: DragEvent<HTMLDivElement>, cell: number) => {
     event.preventDefault()
     event.stopPropagation()
     setOver(cell)
   }
 
-  function handleDrop(event: DragEvent<HTMLDivElement>, cell: number) {
+  const handleDrop = (event: DragEvent<HTMLDivElement>, cell: number) => {
     event.preventDefault()
     event.stopPropagation()
     const from = dragFrom.current
@@ -82,7 +82,7 @@ export function ImageGrid({ urls, alt, onRemove, onAdd, onMove }: ImageGridProps
     onMove?.(from, cell)
   }
 
-  function handleDragEnd() {
+  const handleDragEnd = () => {
     // A cancelled drag, or a drop back on the same cell, does not re-render the grid, and no
     // click follows a native drag. Clear the flag after any click the drop itself may still
     // dispatch, so the next real click opens the viewer.

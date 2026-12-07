@@ -41,31 +41,31 @@ export function ImageGridCell({
 }: ImageGridCellProps) {
   const compact = size < COMPACT_CELL
 
-  function handleClick() {
+  const handleClick = () => {
     onOpen(index)
   }
 
-  function handleMouseDown(event: MouseEvent<HTMLButtonElement>) {
+  const handleMouseDown = (event: MouseEvent<HTMLButtonElement>) => {
     if (!onDragStart) event.preventDefault()
   }
 
-  function handleDragStart(event: DragEvent<HTMLButtonElement>) {
+  const handleDragStart = (event: DragEvent<HTMLButtonElement>) => {
     onDragStart?.(event, index)
   }
 
-  function handleDragOver(event: DragEvent<HTMLDivElement>) {
+  const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
     onDragOver?.(event, index)
   }
 
-  function handleDrop(event: DragEvent<HTMLDivElement>) {
+  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
     onDrop?.(event, index)
   }
 
-  function handleRemoveMouseDown(event: MouseEvent<HTMLButtonElement>) {
+  const handleRemoveMouseDown = (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation()
   }
 
-  function handleRemoveClick(event: MouseEvent<HTMLButtonElement>) {
+  const handleRemoveClick = (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation()
     onRemove?.(index)
   }

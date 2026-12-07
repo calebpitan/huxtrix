@@ -13,12 +13,12 @@ export function PostImagePreview() {
   const editing = state.mode !== 'preview'
   if (draft.media.length === 0) return null
 
-  function handleRemove(url: string) {
+  const handleRemove = (url: string) => {
     revokeBlob(url)
     updateDraft({ media: draft.media.filter((item) => item !== url) })
   }
 
-  function renderAction(url: string) {
+  const renderAction = (url: string) => {
     return <RemoveImageButton url={url} onRemove={handleRemove} />
   }
 
@@ -31,7 +31,7 @@ interface RemoveImageButtonProps {
 }
 
 function RemoveImageButton({ url, onRemove }: RemoveImageButtonProps) {
-  function handleClick() {
+  const handleClick = () => {
     onRemove(url)
   }
 

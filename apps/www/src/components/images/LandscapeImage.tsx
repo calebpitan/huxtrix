@@ -11,11 +11,11 @@ interface LandscapeImageProps {
 }
 
 export function LandscapeImage({ src, alt, onRemove, onAdd }: LandscapeImageProps) {
-  function handleRemoveClick() {
+  const handleRemoveClick = () => {
     onRemove?.()
   }
 
-  function handleAddClick() {
+  const handleAddClick = () => {
     onAdd?.()
   }
 
