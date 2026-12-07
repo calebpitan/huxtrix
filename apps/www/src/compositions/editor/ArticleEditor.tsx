@@ -1,8 +1,8 @@
 'use client'
 
-import { ComponentProps, useCallback, useEffect, useMemo, useRef } from 'react'
+import { ChangeEvent, ComponentProps, useCallback, useEffect, useMemo, useRef } from 'react'
 
-import { TrailingBlockPlugin, Value } from 'platejs'
+import { KEYS, TrailingBlockPlugin, Value } from 'platejs'
 import { Plate, TPlateEditor, usePlateEditor } from 'platejs/react'
 
 import { AutoformatKit } from '@/components/editor/plugins/autoformat-classic-kit'
@@ -12,6 +12,7 @@ import { BlockSelectionKit } from '@/components/editor/plugins/block-selection-k
 import { CodeBlockKit } from '@/components/editor/plugins/code-block-kit'
 import { DndKit } from '@/components/editor/plugins/dnd-kit'
 import { ExitBreakKit } from '@/components/editor/plugins/exit-break-kit'
+import { ImageKit } from '@/components/editor/plugins/image-kit'
 import { LinkKit } from '@/components/editor/plugins/link-kit'
 import { ListKit } from '@/components/editor/plugins/list-classic-kit'
 import { MathKit } from '@/components/editor/plugins/math-kit'
@@ -48,12 +49,22 @@ function plateValueFromBody(body: string): Value {
   return EMPTY_PLATE_VALUE
 }
 
+function containsImage(node: unknown): boolean {
+  if (Array.isArray(node)) return node.some(containsImage)
+  if (typeof node !== 'object' || node === null) return false
+  if ('type' in node && node.type === KEYS.img) return true
+  if ('children' in node && Array.isArray(node.children)) return containsImage(node.children)
+  return false
+}
+
 function serializePlateBody(value: Value): string {
-  return platePlainText(value).trim().length === 0 ? '' : JSON.stringify(value)
+  if (platePlainText(value).trim().length === 0 && !containsImage(value)) return ''
+  return JSON.stringify(value)
 }
 
 export const ArticleEditorKit = [
   ...BasicNodesKit,
+  ...ImageKit,
   ...LinkKit,
   ...ListKit,
   ...CodeBlockKit,
@@ -90,6 +101,14 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
     [onChange],
   )
 
+  const handleTitleChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
+    ctx.updateDraft({ title: event.target.value.replace(/\n/g, '') })
+  }
+
+  const handleSubtitleChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
+    ctx.updateDraft({ subtitle: event.target.value.replace(/\n/g, '') })
+  }
+
   useEffect(() => {
     const undo = () => {
       document.documentElement.style.overflowY = null!
@@ -108,8 +127,8 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
     <div className={cn('flex h-full min-h-0 flex-col', className)} {...rest}>
       <Plate editor={editor} onChange={handleChange} readOnly={previewing} primary>
         {showToolbar ? (
-          <div className="sticky top-[var(--create-header-height,0px)] z-30 w-full shrink-0 bg-background px-2 pt-3.5 lg:px-8">
-            <PlainEditorToolbar className="w-full justify-between bg-muted/30" />
+          <div className="bg-background sticky top-[var(--create-header-height,0px)] z-30 w-full shrink-0 px-2 pt-3.5 lg:px-8">
+            <PlainEditorToolbar className="bg-muted/30 w-full justify-between" />
           </div>
         ) : null}
         <EditorContainer
@@ -136,9 +155,7 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
                       placeholder="Title"
                       maxLength={192}
                       value={ctx.draft.title}
-                      onChange={(event) =>
-                        ctx.updateDraft({ title: event.target.value.replace(/\n/g, '') })
-                      }
+                      onChange={handleTitleChange}
                     />
                     <TitleEditor
                       id="subtitle-editor"
@@ -146,9 +163,7 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
                       placeholder="Subtitle if you like..."
                       maxLength={128}
                       value={ctx.draft.subtitle}
-                      onChange={(event) =>
-                        ctx.updateDraft({ subtitle: event.target.value.replace(/\n/g, '') })
-                      }
+                      onChange={handleSubtitleChange}
                     />
                   </>
                 )}

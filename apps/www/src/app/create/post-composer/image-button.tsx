@@ -1,23 +1,40 @@
 'use client'
 
-import { useRef } from 'react'
+import { type ChangeEvent, useRef } from 'react'
 
 import { ImageIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { useTextEditor } from '@/compositions/editor'
 
-import { revokeBlob } from './blob'
+const postMediaLimit = 10
 
 export function PostImageButton() {
   const inputRef = useRef<HTMLInputElement>(null)
   const { draft, updateDraft } = useTextEditor()
-  const coverUrl = draft.coverUrl
+  const full = draft.media.length >= postMediaLimit
 
-  function choose(file: File | undefined) {
-    if (!file?.type.startsWith('image/')) return
-    revokeBlob(coverUrl)
-    updateDraft({ coverUrl: URL.createObjectURL(file) })
+  function choose(files: FileList | undefined) {
+    const room = postMediaLimit - draft.media.length
+    if (!files || room <= 0) return
+
+    const urls: string[] = []
+    for (const file of files) {
+      if (urls.length >= room) break
+      if (!file.type.startsWith('image/')) continue
+      urls.push(URL.createObjectURL(file))
+    }
+    if (urls.length === 0) return
+    updateDraft({ media: [...draft.media, ...urls] })
+  }
+
+  const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
+    choose(event.target.files ?? undefined)
+    event.target.value = ''
+  }
+
+  const handleClick = () => {
+    inputRef.current?.click()
   }
 
   return (
@@ -26,19 +43,19 @@ export function PostImageButton() {
         ref={inputRef}
         type="file"
         accept="image/*"
+        multiple
         className="sr-only"
-        onChange={(event) => {
-          choose(event.target.files?.[0])
-          event.target.value = ''
-        }}
+        disabled={full}
+        onChange={handleChange}
       />
       <Button
         type="button"
         variant="ghost"
         size="icon"
         className="rounded-full"
-        aria-label={coverUrl ? 'Replace image' : 'Add image'}
-        onClick={() => inputRef.current?.click()}
+        aria-label={full ? 'Image limit reached' : 'Add image'}
+        disabled={full}
+        onClick={handleClick}
       >
         <ImageIcon />
       </Button>

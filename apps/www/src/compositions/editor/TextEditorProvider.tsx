@@ -6,13 +6,14 @@ export type DraftType = 'post' | 'article'
 export type DraftVisibility = 'everyone' | 'channel'
 export type EditorMode = 'edit' | 'preview'
 
-export type Draft = {
+export interface Draft {
   type: DraftType
   title: string
   subtitle: string
   body: string
   channelId: string | null
   tags: string[]
+  media: string[]
   coverUrl: string | null
   visibility: DraftVisibility
   rewardsEnabled: boolean
@@ -61,7 +62,7 @@ class TextEditorController {
 }
 
 function snapshotDraft(draft: Draft): Draft {
-  return { ...draft, tags: [...draft.tags] }
+  return { ...draft, tags: [...draft.tags], media: [...draft.media] }
 }
 
 function draftsEqual(a: Draft, b: Draft) {
@@ -76,7 +77,9 @@ function draftsEqual(a: Draft, b: Draft) {
     a.rewardsEnabled === b.rewardsEnabled &&
     a.scheduledAt === b.scheduledAt &&
     a.tags.length === b.tags.length &&
-    a.tags.every((tag, index) => tag === b.tags[index])
+    a.tags.every((tag, index) => tag === b.tags[index]) &&
+    a.media.length === b.media.length &&
+    a.media.every((url, index) => url === b.media[index])
   )
 }
 
@@ -87,6 +90,7 @@ const initialDraft: Draft = {
   body: '',
   channelId: null,
   tags: [],
+  media: [],
   coverUrl: null,
   visibility: 'everyone',
   rewardsEnabled: true,
@@ -101,7 +105,11 @@ export function useTextEditor() {
   return context
 }
 
-export function TextEditorProvider({ children }: { children: React.ReactNode }) {
+interface TextEditorProviderProps {
+  children: React.ReactNode
+}
+
+export function TextEditorProvider({ children }: TextEditorProviderProps) {
   const controller = useRef<TextEditorController>(new TextEditorController())
   const [draft, setDraft] = useState<Draft>(initialDraft)
   const [mode, setMode] = useState<EditorMode>('edit')
