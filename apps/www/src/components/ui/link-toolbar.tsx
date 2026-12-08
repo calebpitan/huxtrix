@@ -139,25 +139,13 @@ export function LinkFloatingToolbar({ state }: { state?: LinkFloatingToolbarStat
     </div>
   )
 
-  // @platejs/link 49 inlines a csstype snapshot older than the one @types/react 19.3 uses, so its
-  // style objects no longer match React.CSSProperties. Drop these casts with the Plate 53 upgrade.
   return (
     <>
-      <div
-        ref={insertRef}
-        className={popoverVariants()}
-        {...insertProps}
-        style={insertProps.style as React.CSSProperties}
-      >
+      <div ref={insertRef} className={popoverVariants()} {...insertProps}>
         {input}
       </div>
 
-      <div
-        ref={editRef}
-        className={popoverVariants()}
-        {...editProps}
-        style={editProps.style as React.CSSProperties}
-      >
+      <div ref={editRef} className={popoverVariants()} {...editProps}>
         {editContent}
       </div>
     </>

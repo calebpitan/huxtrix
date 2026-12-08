@@ -3,8 +3,9 @@ import * as React from 'react'
 import { getEquationHtml } from '@platejs/math'
 
 import { RadicalIcon } from 'lucide-react'
-import type { SlateElementProps, TEquationElement } from 'platejs'
-import { SlateElement } from 'platejs'
+import type { TEquationElement } from 'platejs'
+import type { SlateElementProps } from 'platejs/static'
+import { SlateElement } from 'platejs/static'
 
 import { cn } from '@/lib/utils'
 

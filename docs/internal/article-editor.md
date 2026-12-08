@@ -172,6 +172,15 @@ non-empty. Routes under `/create` stay inside the draft, so `/create/publish` do
 - **Insert image picks a file.** Plate’s `insertMedia` opens `window.prompt` for a URL. The insert
   menu’s Image item opens a file picker instead. Each file is a session `blob:` URL on its own `img`
   node. Nothing is uploaded. A refresh drops the URL with the rest of the draft.
+- **Markdown shortcuts live on each plugin.** Plate 53 retired `@platejs/autoformat`. Headings,
+  quotes, rules, marks, lists, code blocks, and links register `inputRules` on their own plugins in
+  `components/editor/plugins/`. `AutoformatKit` keeps only the text substitutions: arrows,
+  fractions, legal marks, smart quotes, and math symbols. The substitutions stay off inside a code
+  block. Typing `[text](url)` makes a link, and a URL becomes a link on paste, space, or Enter. The
+  equation shortcuts (`$…$` and `$$`) are not registered, so a price written with `$` stays text.
+- **A quote holds blocks.** A blockquote stores paragraphs as its children, not text. Plate
+  normalizes an older flat quote when the body loads, so a saved draft opens without a migration.
+  Turning a block into a quote wraps it. A block already inside a quote is left as it is.
 - **Adjacent images share one frame.** The nodes stay separate, so a paragraph between pictures
   splits them into two frames, and removing one picture leaves the rest. The frame is 4:3,
   `bg-muted/40`, and it does not grow. One picture is `object-contain`, so a portrait picture

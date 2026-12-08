@@ -1,6 +1,11 @@
 'use client';
 
 import {
+  BulletedListRules,
+  OrderedListRules,
+  TaskListRules,
+} from '@platejs/list-classic';
+import {
   BulletedListPlugin,
   ListItemPlugin,
   ListPlugin,
@@ -16,7 +21,16 @@ import {
 } from '@/components/ui/list-classic-node';
 
 export const ListKit = [
-  ListPlugin,
+  ListPlugin.configure({
+    inputRules: [
+      BulletedListRules.markdown({ variant: '-' }),
+      BulletedListRules.markdown({ variant: '*' }),
+      OrderedListRules.markdown({ variant: '.' }),
+      OrderedListRules.markdown({ variant: ')' }),
+      TaskListRules.markdown({ checked: false }),
+      TaskListRules.markdown({ checked: true }),
+    ],
+  }),
   BulletedListPlugin.configure({
     node: { component: BulletedListElement },
     shortcuts: { toggle: { keys: 'mod+alt+5' } },
