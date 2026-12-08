@@ -22,9 +22,9 @@
     "typecheck": "yarn p:typecheck"
   },
   "dependencies": {
-    "@auth/drizzle-adapter": "^1.10.0",
+    "@auth/drizzle-adapter": "^1.11.3",
     "@hux/datasource": "workspace:^",
-    "next-auth": "^5.0.0-beta.29"
+    "next-auth": "5.0.0-beta.32"
   },
   "devDependencies": {
     "@hux/eslint": "workspace:^"

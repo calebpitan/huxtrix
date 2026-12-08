@@ -43,7 +43,7 @@ export const createContext = Effect.gen(function* () {
       ...contextInner,
       info: opts.info,
       req: opts.req,
-      res: { headers: opts.resHeaders } as Record<'headers', Headers>,
+      res: { headers: opts.resHeaders },
       runtime: opts.runtime,
       session,
     }
@@ -58,7 +58,7 @@ export const createContextInner = Effect.gen(function* () {
       db: database,
       info: opts.info,
       req: opts.req,
-      res: { headers: opts.resHeaders } as Record<'headers', Headers | undefined>,
+      res: { headers: opts.resHeaders },
       session: opts.session,
       runtime: opts.runtime,
     })

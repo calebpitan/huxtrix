@@ -22,7 +22,7 @@ function toFieldErrors<T extends Record<string, unknown>>(
 ) {
   return Object.fromEntries(
     Object.entries(a).map(([k, v]) => {
-      return [k as keyof T, v?.errors] as const
+      return [k, v?.errors] as const
     }),
   ) as Partial<Record<keyof T, string[]>>
 }

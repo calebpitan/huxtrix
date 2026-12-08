@@ -5,7 +5,8 @@
 A blogging, micro-blogging, journaling, and media space, providing a way for authors, media experts,
 and anyone to form a community and earn a few bucks for their compeling work.
 
-Yarn 4 monorepo (`yarn@4.6.0`), Node `>=22.14.0` (see `.nvmrc`), built with Turbo.
+Yarn 4 monorepo (`yarn@4.6.0`), Node `>=26.0.0` (see `.nvmrc`), built with Turbo. Node 25 and later
+no longer bundle corepack: run `npm i -g corepack && corepack enable` once per Node install.
 
 - `apps/www`: Next.js app (React, tRPC, Plate editor)
 - `apps/api`: placeholder, no code yet

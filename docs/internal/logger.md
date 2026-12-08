@@ -130,8 +130,9 @@ below 22, or 22 with minor below 14, throws:
 
 `@hux/logger requires Node.js >= 22.14.0 for util.getCallSites. Current: <version>`
 
-The repo `engines.node` field and `.nvmrc` are `>=22.14.0` and `22.14.0`. That version is the one
-where `util.getCallSites` accepts `{ sourceMap: true }`.
+The repo `engines.node` field and `.nvmrc` are `>=26.0.0` and `26.14.0`, which is above this floor.
+22.14.0 stays the logger's own minimum because it is the version where `util.getCallSites` accepts
+`{ sourceMap: true }`.
 
 The same import calls `process.setSourceMapsEnabled(true)`. That flag is process-wide. It is what
 lets `getCallSites` apply source maps to TypeScript frames. The host app does not have to turn the
