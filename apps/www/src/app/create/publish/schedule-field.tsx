@@ -73,7 +73,7 @@ export function PublishScheduleField() {
     write(date, nextTime)
   }
 
-  const handleClearClick = () => {
+  const handleClearSchedule = () => {
     setDate(undefined)
     setTime('')
     updateDraft({ scheduledAt: null })
@@ -101,7 +101,7 @@ export function PublishScheduleField() {
               type="button"
               variant="ghost"
               className="rounded-full"
-              onClick={handleClearClick}
+              onClick={handleClearSchedule}
             >
               Clear
             </Button>

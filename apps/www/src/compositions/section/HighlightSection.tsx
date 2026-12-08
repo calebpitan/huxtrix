@@ -47,11 +47,6 @@ export function HighlightSection({
 
   console.log(userQuery.data)
 
-  const handleHighlightClick = (highlight: (typeof highlights)[number]) => {
-    setActive(highlight)
-    setOpen(true)
-  }
-
   return (
     <section
       data-component="highlight-section"
@@ -66,7 +61,10 @@ export function HighlightSection({
             src={h.src}
             type={h.type as 'image' | 'video'}
             label={h.label}
-            onClick={() => handleHighlightClick(h)}
+            onClick={() => {
+              setActive(h)
+              setOpen(true)
+            }}
           />
         ))}
       </div>

@@ -30,10 +30,6 @@ export const PopularCategoriesSection = ({
   const { className: listClassName, ...listProps } = ListProps
   const [joined, setJoined] = useState<Record<string, boolean>>({})
 
-  const handleJoinToggle = (name: string) => {
-    setJoined((current) => ({ ...current, [name]: !current[name] }))
-  }
-
   return (
     <section
       data-component="popular-categories-section"
@@ -54,6 +50,11 @@ export const PopularCategoriesSection = ({
       >
         {categories.map((cat) => {
           const isJoined = joined[cat.name] ?? false
+          const handleJoinToggle = () =>
+            setJoined((current) => ({
+              ...current,
+              [cat.name]: !current[cat.name],
+            }))
 
           return (
             <div key={cat.name} className={categoryVariants({ component: 'item', layout })}>
@@ -64,7 +65,7 @@ export const PopularCategoriesSection = ({
               </div>
               <JoinButton
                 joined={isJoined}
-                onClick={() => handleJoinToggle(cat.name)}
+                onClick={handleJoinToggle}
                 className={layout === 'horizontal' ? 'mt-auto w-full' : 'ms-auto h-7'}
               />
             </div>

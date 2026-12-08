@@ -2,8 +2,8 @@
 name: react-components
 description: >-
   Code conventions for React components in huxtrix: props declared as an interface, and event
-  handlers longer than one line declared as named handle* const arrow functions. Use when writing,
-  changing, or reviewing a component in apps/www.
+  handlers that are more than a short inline call declared as named handle* const arrow functions,
+  named for what they do. Use when writing, changing, or reviewing a component in apps/www.
 ---
 
 # React components
@@ -38,52 +38,49 @@ variants, an indexed or mapped type, or a plain alias of another type with nothi
 
 ## Event handlers
 
-A handler of one short statement may stay inline as an arrow function:
-`onClick={() => setOpen(true)}`, `onClick={() => onSelect(item.id)}`. That includes a call that
-passes a `.map` item to a named handler.
+Use judgment, not a line count, to decide between an inline arrow and a named handler. Length is the
+first thing to look at, not the rule.
 
-Any longer handler, with more than one statement, a branch, or a body that does not fit on one line,
-is a named `const` holding an arrow function in the component body, passed by name.
+Keep it inline when it reads well in the JSX: one call, or two short statements such as
+`setActive(item)` and `setOpen(true)` on a list item. A handler that needs the item of a `.map` can
+also be a `const` declared inside the `.map` callback and passed by name.
+
+Make it a named handler in the component body when the logic is substantive enough to hide the
+markup, when more than one element or event uses it, or when it carries business logic worth a name:
+saving, posting, previewing.
+
+Do not declare a handler and then wrap it in another inline arrow only to pass an argument. Declare
+it where the argument is in scope, or keep the whole thing inline.
 
 Use `const`, not a `function` declaration. A handler then has the same shape whether or not it is
 wrapped in `useCallback`, and it cannot be called above the line that declares it, so a component
 reads top to bottom: state, derived values, handlers, JSX. Components and helpers that are not
 handlers, such as `step` or `choose`, stay `function` declarations.
 
-Name a named handler `handle` plus the event it handles: the prop it is passed to, without `on`.
-`onClick` gets `handleClick`, `onRemove` gets `handleRemove`, `onDragStart` gets `handleDragStart`.
-When one component has two handlers for the same event, put the target between: `handleTitleChange`
-and `handleSubtitleChange`, `handlePreviousClick` and `handleNextClick`. Do not name a local handler
-`onX`; that name belongs to props.
+### Naming
+
+Name a handler `handle` plus what it does: `handleSaveDraft`, `handlePreview`, `handleConvert`,
+`handleRemoveCover`, `handleJoinToggle`. A reader learns the action from the name, not the DOM
+event. Use the event name only when the handler is the event plumbing itself and has no better name:
+`handleKeyDown` for arrow-key navigation, `handleOpenChange`, `handleDragOver`.
+
+Do not name a local handler `onX`; that name belongs to props.
 
 ```tsx
 // Do
-const handleRemove = (index: number) => {
-  const path = run.paths[index]
-  if (path) removeImage(editor, path)
+const handleSaveDraft = () => {
+  editor.controller.save()
+  editor.markSaved()
 }
 
-return (
-  <>
-    <ImageGrid onRemove={editing ? handleRemove : undefined} />
-    <Button onClick={() => setOpen(true)}>Open</Button>
-  </>
-)
+return <Button onClick={handleSaveDraft}>Save draft</Button>
 
-// Don't
-return (
-  <ImageGrid
-    onRemove={(index) => {
-      const path = run.paths[index]
-      if (path) removeImage(editor, path)
-    }}
-  />
-)
+// Don't: the name says the event, not the action
+const handleClick = () => {
+  editor.controller.save()
+  editor.markSaved()
+}
 ```
-
-For a list, keep the per-item call inline and the logic in one named handler:
-`onClick={() => handleHighlightClick(highlight)}`. Do not make a component for each item only to
-avoid that arrow.
 
 Wrap a handler in `useCallback` only when it is a dependency of an effect or memo, or is passed to a
 child that is memoized. The `handle` name still applies.

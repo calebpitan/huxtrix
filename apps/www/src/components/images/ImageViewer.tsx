@@ -63,7 +63,7 @@ function ImageViewerDialog({ urls, alt, index, onIndexChange, onClose }: ImageVi
     onIndexChange(Math.min(Math.max(next, 0), urls.length - 1))
   }
 
-  const handleClick = (event: MouseEvent<HTMLDivElement>) => {
+  const handleBackdropClick = (event: MouseEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) return
     if (swiped.current) {
       swiped.current = false
@@ -96,7 +96,7 @@ function ImageViewerDialog({ urls, alt, index, onIndexChange, onClose }: ImageVi
       aria-label={alt || 'Image'}
       tabIndex={-1}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 outline-none"
-      onClick={handleClick}
+      onClick={handleBackdropClick}
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
     >

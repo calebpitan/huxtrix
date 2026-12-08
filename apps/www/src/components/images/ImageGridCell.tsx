@@ -41,7 +41,7 @@ export function ImageGridCell({
 }: ImageGridCellProps) {
   const compact = size < COMPACT_CELL
 
-  const handleRemoveClick = (event: MouseEvent<HTMLButtonElement>) => {
+  const handleRemove = (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation()
     onRemove?.(index)
   }
@@ -83,7 +83,7 @@ export function ImageGridCell({
           )}
           aria-label="Remove image"
           onMouseDown={(event) => event.stopPropagation()}
-          onClick={handleRemoveClick}
+          onClick={handleRemove}
         >
           <X className={compact ? 'size-3.5' : undefined} />
         </Button>

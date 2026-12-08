@@ -29,7 +29,7 @@ export function CoverChip() {
     event.target.value = ''
   }
 
-  const handleRemoveClick = () => {
+  const handleRemoveCover = () => {
     revokeBlob(coverUrl)
     updateDraft({ coverUrl: null })
   }
@@ -63,7 +63,7 @@ export function CoverChip() {
         )}
       </Button>
       {coverUrl ? (
-        <Button variant="ghost" size="icon" aria-label="Remove cover" onClick={handleRemoveClick}>
+        <Button variant="ghost" size="icon" aria-label="Remove cover" onClick={handleRemoveCover}>
           <X />
         </Button>
       ) : null}

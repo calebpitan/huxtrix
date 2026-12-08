@@ -162,7 +162,7 @@ export function ProfileEditor({
     void form.handleSubmit(handleSubmit)(event)
   }
 
-  const handleResetClick = () => {
+  const handleReset = () => {
     form.reset(initialFormData)
     setHasChanges(false)
   }
@@ -302,7 +302,7 @@ export function ProfileEditor({
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={handleResetClick}
+                  onClick={handleReset}
                   disabled={!hasChanges || isLoading}
                 >
                   Reset

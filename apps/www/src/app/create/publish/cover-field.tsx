@@ -23,7 +23,7 @@ export function PublishCoverField() {
     updateDraft({ coverUrl: URL.createObjectURL(file) })
   }
 
-  const handleRemoveClick = () => {
+  const handleRemoveCover = () => {
     revokeBlob(coverUrl)
     updateDraft({ coverUrl: null })
   }
@@ -108,7 +108,7 @@ export function PublishCoverField() {
               size="icon"
               className="rounded-full"
               aria-label="Remove cover"
-              onClick={handleRemoveClick}
+              onClick={handleRemoveCover}
             >
               <X />
             </Button>
