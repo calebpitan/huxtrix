@@ -25,7 +25,11 @@ export function PlainEditor({ placeholder, ...rest }: PlainEditorProps) {
   return <Editor placeholder={placeholder} spellCheck="false" {...rest} />
 }
 
-function ToolbarCluster({ children }: { children: React.ReactNode }) {
+interface ToolbarClusterProps {
+  children: React.ReactNode
+}
+
+function ToolbarCluster({ children }: ToolbarClusterProps) {
   return <div className="flex shrink-0 items-center gap-0.5">{children}</div>
 }
 
@@ -34,16 +38,13 @@ export function PlainEditorToolbar({
   ...rest
 }: React.ComponentProps<typeof FixedToolbar>) {
   const separator = (
-    <Separator
-      orientation="vertical"
-      className="mx-2 data-[orientation=vertical]:h-5"
-    />
+    <Separator orientation="vertical" className="mx-2 data-[orientation=vertical]:h-5" />
   )
 
   return (
     <FixedToolbar
       className={cn(
-        'static w-fit max-w-full min-w-0 justify-start gap-0 overflow-x-auto rounded-full border border-border bg-background px-2.5 py-1.5 shadow-none backdrop-blur-none supports-backdrop-blur:bg-background',
+        'border-border bg-background supports-backdrop-blur:bg-background static w-fit min-w-0 max-w-full justify-start gap-0 overflow-x-auto rounded-full border px-2.5 py-1.5 shadow-none backdrop-blur-none',
         '[&_button]:aria-checked:bg-primary/10 [&_button]:aria-checked:text-primary',
         '[&_button_>_span]:data-[state=on]:bg-primary/10 [&_button_>_span]:data-[state=on]:text-primary',
         '[&_button_>_span]:data-[state=open]:bg-primary/10 [&_button_>_span]:data-[state=open]:text-primary',

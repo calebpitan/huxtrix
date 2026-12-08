@@ -40,7 +40,11 @@ const PostComposerKit = [
   singleParagraphPlugin,
 ]
 
-export function PostComposerPlate({ children }: { children: ReactNode }) {
+interface PostComposerPlateProps {
+  children: ReactNode
+}
+
+export function PostComposerPlate({ children }: PostComposerPlateProps) {
   const { draft, setContent, state } = useTextEditor()
   const initialValue = useRef(postParagraphValue(draft.body))
   const baseline = useRef(serializePostBody(initialValue.current))

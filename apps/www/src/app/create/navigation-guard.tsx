@@ -40,18 +40,18 @@ export function CreateNavigationGuard() {
     setIsPresented(guard.active)
   }
 
-  function handleOpenChange(open: boolean) {
+  const handleOpenChange = (open: boolean) => {
     guard.reject()
     setIsPresented(open)
   }
 
-  function handleSaveDraft() {
+  const handleSaveDraft = () => {
     editor.controller.save()
     setIsPresented(false)
     guard.accept()
   }
 
-  function handleDiscard() {
+  const handleDiscard = () => {
     setIsPresented(false)
     guard.accept()
   }

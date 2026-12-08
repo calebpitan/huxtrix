@@ -24,7 +24,7 @@ export function DraftTypeToggle() {
     editor.updateDraft({ type })
   }
 
-  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const index = draftTypes.findIndex((option) => option.value === draft.type)
     const next =
       event.key === 'ArrowRight' || event.key === 'ArrowDown'
@@ -44,8 +44,8 @@ export function DraftTypeToggle() {
     <div
       role="radiogroup"
       aria-label="Draft type"
-      className="bg-muted/40 inline-flex shrink-0 items-center border-1 rounded-full p-1"
-      onKeyDown={onKeyDown}
+      className="bg-muted/40 border-1 inline-flex shrink-0 items-center rounded-full p-1"
+      onKeyDown={handleKeyDown}
     >
       {draftTypes.map((option) => {
         const checked = draft.type === option.value

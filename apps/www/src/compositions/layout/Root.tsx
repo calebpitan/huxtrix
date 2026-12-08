@@ -14,10 +14,10 @@ import { getUrl } from '@/lib/trpc/server'
 import { trpc } from '@/lib/trpc/server'
 import { evaluate } from '@/lib/utils'
 
-type RootLayoutProps = Readonly<{
-  children: React.ReactNode
-  shouldForceUserUpdate?: boolean
-}>
+interface RootLayoutProps {
+  readonly children: React.ReactNode
+  readonly shouldForceUserUpdate?: boolean
+}
 
 export async function RootLayout({ children }: RootLayoutProps) {
   const queryClient = getQueryClient()

@@ -24,7 +24,7 @@ export function PublishVisibilityField() {
     updateDraft({ visibility })
   }
 
-  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const index = options.findIndex((option) => option.value === draft.visibility)
     const next =
       event.key === 'ArrowRight' || event.key === 'ArrowDown'
@@ -46,7 +46,7 @@ export function PublishVisibilityField() {
         role="radiogroup"
         aria-label="Visibility"
         className="bg-muted/70 inline-flex shrink-0 items-center rounded-full p-1"
-        onKeyDown={onKeyDown}
+        onKeyDown={handleKeyDown}
       >
         {options.map((option) => {
           const checked = draft.visibility === option.value

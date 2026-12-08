@@ -31,8 +31,9 @@ There is no root test script.
 - Every feature change ships its documentation in the same change. Follow the
   `feature-implementation` skill.
 - Implement UI from a design with the `implement-design` skill.
-- Write components with the `react-components` skill: props as an interface, and event handlers as
-  named `handle*` const arrow functions.
+- Write components with the `react-components` skill: props as an interface, and event handlers
+  that are more than a short inline call as named `handle*` const arrow functions, named for what
+  they do.
 - File and read tickets with the `write-issue` skill. GitHub Issues is the tracker; see
   `docs/internal/issue-tracking.md`.
 - Open pull requests with the `create-pr` skill.

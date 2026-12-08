@@ -9,13 +9,19 @@ export function PublishPreviewButton() {
   const router = useRouter()
   const { state, toggleMode } = useTextEditor()
 
-  function preview() {
+  const handlePreview = () => {
     if (state.mode !== 'preview') toggleMode()
     router.push('/create')
   }
 
   return (
-    <Button type="button" variant="outline" size="sm" className="rounded-full" onClick={preview}>
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className="rounded-full"
+      onClick={handlePreview}
+    >
       Preview
     </Button>
   )

@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef } from 'react'
+import { type ChangeEvent, useRef } from 'react'
 
 import { ImageIcon, X } from 'lucide-react'
 
@@ -24,7 +24,12 @@ export function CoverChip() {
     updateDraft({ coverUrl: URL.createObjectURL(file) })
   }
 
-  function clear() {
+  const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
+    choose(event.target.files?.[0])
+    event.target.value = ''
+  }
+
+  const handleRemoveCover = () => {
     revokeBlob(coverUrl)
     updateDraft({ coverUrl: null })
   }
@@ -36,10 +41,7 @@ export function CoverChip() {
         type="file"
         accept="image/*"
         className="sr-only"
-        onChange={(event) => {
-          choose(event.target.files?.[0])
-          event.target.value = ''
-        }}
+        onChange={handleChange}
       />
       <Button
         variant="outline"
@@ -61,7 +63,7 @@ export function CoverChip() {
         )}
       </Button>
       {coverUrl ? (
-        <Button variant="ghost" size="icon" aria-label="Remove cover" onClick={clear}>
+        <Button variant="ghost" size="icon" aria-label="Remove cover" onClick={handleRemoveCover}>
           <X />
         </Button>
       ) : null}

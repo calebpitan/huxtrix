@@ -11,14 +11,6 @@ interface LandscapeImageProps {
 }
 
 export function LandscapeImage({ src, alt, onRemove, onAdd }: LandscapeImageProps) {
-  const handleRemoveClick = () => {
-    onRemove?.()
-  }
-
-  const handleAddClick = () => {
-    onAdd?.()
-  }
-
   return (
     <ImageFrame>
       {/* blob: URLs are session previews. next/image does not render them. */}
@@ -36,7 +28,7 @@ export function LandscapeImage({ src, alt, onRemove, onAdd }: LandscapeImageProp
           size="icon"
           className="bg-background/80 absolute right-2 top-2 z-10 rounded-full"
           aria-label="Remove image"
-          onClick={handleRemoveClick}
+          onClick={onRemove}
         >
           <X />
         </Button>
@@ -48,7 +40,7 @@ export function LandscapeImage({ src, alt, onRemove, onAdd }: LandscapeImageProp
           size="icon"
           className="bg-background/80 absolute bottom-2 right-2 z-10 rounded-full"
           aria-label="Add images"
-          onClick={handleAddClick}
+          onClick={onAdd}
         >
           <Plus />
         </Button>

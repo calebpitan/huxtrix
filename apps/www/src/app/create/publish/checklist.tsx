@@ -6,7 +6,11 @@ import { useTextEditor } from '@/compositions/editor'
 import { channelChoice } from '@/compositions/editor/channel-menu'
 import { cn } from '@/lib/utils'
 
-function ChecklistMark({ done }: { done: boolean }) {
+interface ChecklistMarkProps {
+  done: boolean
+}
+
+function ChecklistMark({ done }: ChecklistMarkProps) {
   if (done) {
     return (
       <span
@@ -27,7 +31,11 @@ function tagLabel(count: number) {
   return `${count} tags added`
 }
 
-export function PublishChecklist({ className }: { className?: string }) {
+interface PublishChecklistProps {
+  className?: string
+}
+
+export function PublishChecklist({ className }: PublishChecklistProps) {
   const { draft } = useTextEditor()
   const channel = channelChoice(draft.channelId)
   const rows = [

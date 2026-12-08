@@ -1,16 +1,18 @@
 import type { LucideIcon } from 'lucide-react'
 
+interface PublishOptionRowProps {
+  icon: LucideIcon
+  title: string
+  description: string
+  children: React.ReactNode
+}
+
 export function PublishOptionRow({
   icon: Icon,
   title,
   description,
   children,
-}: {
-  icon: LucideIcon
-  title: string
-  description: string
-  children: React.ReactNode
-}) {
+}: PublishOptionRowProps) {
   return (
     <div className="flex items-center justify-between gap-4 border-b py-4">
       <div className="flex min-w-0 items-start gap-3">

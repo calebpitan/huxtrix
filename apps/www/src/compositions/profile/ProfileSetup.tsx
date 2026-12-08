@@ -13,7 +13,11 @@ import { ProfileSetupForm } from './ProfileSetupForm'
 
 type User = Parameters<ComponentProps<typeof ProfileSetupForm>['onSave']>[0] & { id: string }
 
-export function ProfileSetup(props: Readonly<{ user: User }>) {
+interface ProfileSetupProps {
+  readonly user: User
+}
+
+export function ProfileSetup(props: ProfileSetupProps) {
   const trpc = useTRPC()
   const mounted = useMounted()
   const [open, setOpen] = useState(true)

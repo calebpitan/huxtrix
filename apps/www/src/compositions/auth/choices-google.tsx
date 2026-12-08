@@ -2,7 +2,9 @@ import { Button } from '@/components/ui/button'
 import { signIn } from '@/lib/auth/server'
 import Google from '@/public/icons/google.svg'
 
-export type ContinueWithGoogleProps = Readonly<{ redirectTo: string }>
+export interface ContinueWithGoogleProps {
+  readonly redirectTo: string
+}
 
 export function ContinueWithGoogle({ redirectTo }: ContinueWithGoogleProps) {
   return (

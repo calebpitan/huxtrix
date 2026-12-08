@@ -32,7 +32,7 @@ export function LinkPrompt({ data, onConfirm, ...props }: LinkPromptProps) {
     defaultValues: { text, url, og },
   })
 
-  function onSubmit(values: z.infer<typeof formSchema>) {
+  const handleSubmit = (values: z.infer<typeof formSchema>) => {
     onConfirm(values)
   }
 
@@ -40,7 +40,7 @@ export function LinkPrompt({ data, onConfirm, ...props }: LinkPromptProps) {
     <div {...props}>
       <Form {...form}>
         {/* eslint-disable-next-line @typescript-eslint/no-misused-promises */}
-        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+        <form onSubmit={form.handleSubmit(handleSubmit)} className="space-y-6">
           <FormField
             control={form.control}
             name="text"

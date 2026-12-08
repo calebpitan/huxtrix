@@ -70,7 +70,7 @@ export function PublishTagsField() {
     inputRef.current?.setAttribute('aria-expanded', open ? 'true' : 'false')
   }, [open])
 
-  function onQueryChange(next: string) {
+  const handleValueChange = (next: string) => {
     const splitAt = next.search(/\s/)
     if (splitAt === -1) {
       setQuery(next)
@@ -81,7 +81,7 @@ export function PublishTagsField() {
     setQuery(next.slice(splitAt).trim())
   }
 
-  function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key !== ' ') return
     event.preventDefault()
     event.stopPropagation()
@@ -124,8 +124,8 @@ export function PublishTagsField() {
           <CommandPrimitive.Input
             ref={inputRef}
             value={query}
-            onValueChange={onQueryChange}
-            onKeyDown={onKeyDown}
+            onValueChange={handleValueChange}
+            onKeyDown={handleKeyDown}
             placeholder="Add a tag"
             aria-label="Add a tag"
             role="combobox"

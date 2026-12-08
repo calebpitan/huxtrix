@@ -21,7 +21,7 @@ export function PublishChannelField() {
     updateDraft({ channelId: id })
   }
 
-  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const delta =
       event.key === 'ArrowRight' || event.key === 'ArrowDown'
         ? 1
@@ -63,7 +63,7 @@ export function PublishChannelField() {
           showError ? 'publish-channel-help publish-channel-error' : 'publish-channel-help'
         }
         className="flex flex-wrap gap-2"
-        onKeyDown={onKeyDown}
+        onKeyDown={handleKeyDown}
       >
         {channelChoices.map((choice, index) => {
           const checked = draft.channelId === choice.id

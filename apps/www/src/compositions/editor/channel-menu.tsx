@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState, type ReactNode } from 'react'
+import { type ReactNode, useMemo, useState } from 'react'
 
 import {
   Check,
@@ -52,13 +52,12 @@ export function channelChoice(id: string | null) {
   return channelChoices.find((choice) => choice.id === id)
 }
 
-export function ChannelMenu({
-  align = 'start',
-  children,
-}: {
+interface ChannelMenuProps {
   align?: 'start' | 'center' | 'end'
   children: ReactNode | ((open: boolean) => ReactNode)
-}) {
+}
+
+export function ChannelMenu({ align = 'start', children }: ChannelMenuProps) {
   const { draft, updateDraft } = useTextEditor()
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
@@ -69,15 +68,20 @@ export function ChannelMenu({
     return channelChoices.filter((choice) => choice.name.toLowerCase().includes(query))
   }, [search])
 
-  function onOpenChange(next: boolean) {
+  const handleOpenChange = (next: boolean) => {
     setOpen(next)
     if (!next) setSearch('')
+  }
+
+  const handleSelect = (channelId: string) => {
+    updateDraft({ channelId })
+    handleOpenChange(false)
   }
 
   const trigger = typeof children === 'function' ? children(open) : children
 
   return (
-    <Popover open={open} onOpenChange={onOpenChange}>
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       <PopoverContent align={align} className="w-72 p-0">
         <Command className="bg-transparent" shouldFilter={false}>
@@ -93,10 +97,7 @@ export function ChannelMenu({
                     key={choice.id}
                     value={choice.id}
                     className="supports-[backdrop-filter]:data-[selected=true]:bg-primary/20"
-                    onSelect={() => {
-                      updateDraft({ channelId: choice.id })
-                      onOpenChange(false)
-                    }}
+                    onSelect={() => handleSelect(choice.id)}
                   >
                     <Icon />
                     <span className="flex min-w-0 flex-1 flex-col items-start">

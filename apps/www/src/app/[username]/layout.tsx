@@ -1,6 +1,8 @@
 import { Fragment } from 'react'
 
-type ProfileLayoutProps = Readonly<{ children: React.ReactNode }>
+interface ProfileLayoutProps {
+  readonly children: React.ReactNode
+}
 
 export default function ProfileLayout({ children }: ProfileLayoutProps) {
   return <Fragment>{children}</Fragment>
