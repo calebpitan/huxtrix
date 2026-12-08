@@ -1,5 +1,6 @@
 'use client'
 
+import { BlockquoteRules, HeadingRules, HorizontalRuleRules } from '@platejs/basic-nodes'
 import {
   BlockquotePlugin,
   H1Plugin,
@@ -18,6 +19,7 @@ import { ParagraphElement } from '@/components/ui/paragraph-node'
 export const BasicBlocksKit = [
   ParagraphPlugin.withComponent(ParagraphElement),
   H1Plugin.configure({
+    inputRules: [HeadingRules.markdown()],
     node: {
       component: H2Element,
     },
@@ -27,6 +29,7 @@ export const BasicBlocksKit = [
     shortcuts: { toggle: { keys: 'mod+alt+1' } },
   }),
   H2Plugin.configure({
+    inputRules: [HeadingRules.markdown()],
     node: {
       component: H3Element,
     },
@@ -36,6 +39,7 @@ export const BasicBlocksKit = [
     shortcuts: { toggle: { keys: 'mod+alt+2' } },
   }),
   H3Plugin.configure({
+    inputRules: [HeadingRules.markdown()],
     node: {
       component: H4Element,
     },
@@ -45,8 +49,17 @@ export const BasicBlocksKit = [
     shortcuts: { toggle: { keys: 'mod+alt+3' } },
   }),
   BlockquotePlugin.configure({
+    inputRules: [BlockquoteRules.markdown()],
     node: { component: BlockquoteElement },
     shortcuts: { toggle: { keys: 'mod+shift+period' } },
   }),
-  HorizontalRulePlugin.withComponent(HrElement),
+  HorizontalRulePlugin.configure({
+    inputRules: [
+      HorizontalRuleRules.markdown({ variant: '-' }),
+      HorizontalRuleRules.markdown({ variant: '_' }),
+    ],
+    node: {
+      component: HrElement,
+    },
+  }),
 ]

@@ -29,6 +29,19 @@ import { insertImageFiles } from '@/components/editor/insert-image';
 
 const ACTION_THREE_COLUMNS = 'action_three_columns';
 
+const createBlockquote = (editor: PlateEditor) => ({
+  children: [editor.api.create.block({ type: KEYS.p })],
+  type: KEYS.blockquote,
+});
+
+const selectBlockquoteStart = (editor: PlateEditor, path: Path) => {
+  const start = editor.api.start(path.concat([0]));
+
+  if (start) {
+    editor.tf.select(start);
+  }
+};
+
 const insertList = (editor: PlateEditor, type: string) => {
   editor.tf.insertNodes(
     editor.api.create.block({
@@ -80,15 +93,38 @@ export const insertBlock = (editor: PlateEditor, type: string) => {
     const block = editor.api.block();
 
     if (!block) return;
+
+    const [currentNode, path] = block;
+    const isCurrentBlockEmpty = editor.api.isEmpty(currentNode);
+    const isSameBlockType = type === getBlockType(currentNode);
+
+    if (type === KEYS.blockquote) {
+      const insertPath = PathApi.next(path);
+
+      editor.tf.insertNodes(createBlockquote(editor), { at: insertPath });
+
+      if (!isSameBlockType && isCurrentBlockEmpty) {
+        editor.getApi(SuggestionPlugin).suggestion.withoutSuggestions(() => {
+          editor.tf.removeNodes({ at: path });
+        });
+      }
+
+      selectBlockquoteStart(
+        editor,
+        isCurrentBlockEmpty && !isSameBlockType ? path : insertPath
+      );
+
+      return;
+    }
     if (type in insertBlockMap) {
       insertBlockMap[type](editor, type);
     } else {
       editor.tf.insertNodes(editor.api.create.block({ type }), {
-        at: PathApi.next(block[1]),
+        at: PathApi.next(path),
         select: true,
       });
     }
-    if (getBlockType(block[0]) !== type) {
+    if (!isSameBlockType) {
       editor.getApi(SuggestionPlugin).suggestion.withoutSuggestions(() => {
         editor.tf.removeNodes({ previousEmptyBlock: true });
       });
@@ -135,6 +171,21 @@ export const setBlockType = (
   { at }: { at?: Path } = {}
 ) => {
   editor.tf.withoutNormalizing(() => {
+    if (type === KEYS.blockquote) {
+      const target = at ?? editor.selection;
+
+      if (!target || editor.api.some({ at: target, match: { type } })) {
+        return;
+      }
+
+      editor.tf.toggleBlock(type, {
+        ...(at ? { at } : {}),
+        wrap: true,
+      });
+
+      return;
+    }
+
     const setEntry = (entry: NodeEntry<TElement>) => {
       const [node, path] = entry;
 

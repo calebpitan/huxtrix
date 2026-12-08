@@ -1995,7 +1995,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@floating-ui/core@npm:^1.7.1, @floating-ui/core@npm:^1.7.2":
+"@floating-ui/core@npm:^1.6.7, @floating-ui/core@npm:^1.8.0":
+  version: 1.8.0
+  resolution: "@floating-ui/core@npm:1.8.0"
+  dependencies:
+    "@floating-ui/utils": "npm:^0.2.12"
+  checksum: 10c0/cece958f6fab0f8cd7740cd57988c4f8bc5356dca39dd4c093433d44c91952c3a02c7a54d93d7ed6c078b6544d531a29f66621d2839c8bfbb4467dca6aed7df0
+  languageName: node
+  linkType: hard
+
+"@floating-ui/core@npm:^1.7.2":
   version: 1.7.2
   resolution: "@floating-ui/core@npm:1.7.2"
   dependencies:
@@ -2014,7 +2023,17 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@floating-ui/react-dom@npm:^2.0.0, @floating-ui/react-dom@npm:^2.1.4":
+"@floating-ui/dom@npm:^1.8.0":
+  version: 1.8.0
+  resolution: "@floating-ui/dom@npm:1.8.0"
+  dependencies:
+    "@floating-ui/core": "npm:^1.8.0"
+    "@floating-ui/utils": "npm:^0.2.12"
+  checksum: 10c0/c32b2de7a596b69cfffa909c7028825e14f6319be1b45da529f8943c89fe16b75a49c214e800c87ded3f172353d3b99163d50072f11410488e756961b7b629cc
+  languageName: node
+  linkType: hard
+
+"@floating-ui/react-dom@npm:^2.0.0":
   version: 2.1.4
   resolution: "@floating-ui/react-dom@npm:2.1.4"
   dependencies:
@@ -2026,17 +2045,29 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@floating-ui/react@npm:^0.27.12":
-  version: 0.27.13
-  resolution: "@floating-ui/react@npm:0.27.13"
+"@floating-ui/react-dom@npm:^2.1.2":
+  version: 2.1.9
+  resolution: "@floating-ui/react-dom@npm:2.1.9"
   dependencies:
-    "@floating-ui/react-dom": "npm:^2.1.4"
-    "@floating-ui/utils": "npm:^0.2.10"
+    "@floating-ui/dom": "npm:^1.8.0"
+  peerDependencies:
+    react: ">=16.8.0"
+    react-dom: ">=16.8.0"
+  checksum: 10c0/9fa9851069738cb9591a1ab2da16e257f193eae5fd2d6d48ad0b1e73f3c049929b6805c5ad43d4af3c1da63c60b215b0ee4651a1fe5caeb80e66d9d423744348
+  languageName: node
+  linkType: hard
+
+"@floating-ui/react@npm:^0.26.23":
+  version: 0.26.28
+  resolution: "@floating-ui/react@npm:0.26.28"
+  dependencies:
+    "@floating-ui/react-dom": "npm:^2.1.2"
+    "@floating-ui/utils": "npm:^0.2.8"
     tabbable: "npm:^6.0.0"
   peerDependencies:
-    react: ">=17.0.0"
-    react-dom: ">=17.0.0"
-  checksum: 10c0/4f5dd45829e4c62f447718d07bcf88a2388efb78dd91e38a6f34091feecfa4044ff7b43357192cdad4acbfc3898b932527c2a320913c5f492bae998f34f9f57d
+    react: ">=16.8.0"
+    react-dom: ">=16.8.0"
+  checksum: 10c0/a42df129e1e976fe8ba3f4c8efdda265a0196c1b66b83f2b9b27423d08dcc765406f893aeff9d830e70e3f14a9d4c490867eb4c32983317cbaa33863b0fae6f6
   languageName: node
   linkType: hard
 
@@ -2044,6 +2075,13 @@ __metadata:
   version: 0.2.10
   resolution: "@floating-ui/utils@npm:0.2.10"
   checksum: 10c0/e9bc2a1730ede1ee25843937e911ab6e846a733a4488623cd353f94721b05ec2c9ec6437613a2ac9379a94c2fd40c797a2ba6fa1df2716f5ce4aa6ddb1cf9ea4
+  languageName: node
+  linkType: hard
+
+"@floating-ui/utils@npm:^0.2.12, @floating-ui/utils@npm:^0.2.8":
+  version: 0.2.12
+  resolution: "@floating-ui/utils@npm:0.2.12"
+  checksum: 10c0/bb910b90d56991a62011afaf5f8e0c4b7fb6dab69403f4dd17fbd6eb25560b28d533dff9791f270b4f459852e9006a1077b5d73cbedb5e34d9424afc6a828314
   languageName: node
   linkType: hard
 
@@ -2198,30 +2236,30 @@ __metadata:
     "@hux/logger": "workspace:^"
     "@hux/trpc": "workspace:^"
     "@hux/tsconfig": "workspace:^"
-    "@platejs/ai": "npm:^49.0.7"
-    "@platejs/autoformat": "npm:^49.0.0"
-    "@platejs/basic-nodes": "npm:^49.0.0"
-    "@platejs/callout": "npm:^49.0.0"
-    "@platejs/code-block": "npm:^49.0.0"
-    "@platejs/combobox": "npm:^49.0.0"
-    "@platejs/comment": "npm:^49.0.0"
-    "@platejs/date": "npm:^49.0.2"
-    "@platejs/dnd": "npm:^49.0.7"
-    "@platejs/emoji": "npm:^49.0.0"
-    "@platejs/floating": "npm:^49.0.0"
-    "@platejs/indent": "npm:^49.0.0"
-    "@platejs/layout": "npm:^49.0.0"
-    "@platejs/link": "npm:^49.1.1"
-    "@platejs/list": "npm:^49.0.0"
-    "@platejs/list-classic": "npm:^49.1.0"
-    "@platejs/math": "npm:^49.0.0"
-    "@platejs/media": "npm:^49.0.0"
-    "@platejs/mention": "npm:^49.0.0"
-    "@platejs/selection": "npm:^49.0.7"
-    "@platejs/slash-command": "npm:^49.0.0"
-    "@platejs/suggestion": "npm:^49.0.0"
-    "@platejs/table": "npm:^49.0.19"
-    "@platejs/toc": "npm:^49.0.0"
+    "@platejs/ai": "npm:^53.5.8"
+    "@platejs/autoformat": "npm:^53.0.0"
+    "@platejs/basic-nodes": "npm:^53.0.0"
+    "@platejs/callout": "npm:^53.0.0"
+    "@platejs/code-block": "npm:^53.0.0"
+    "@platejs/combobox": "npm:^53.0.0"
+    "@platejs/comment": "npm:^53.0.0"
+    "@platejs/date": "npm:^53.0.0"
+    "@platejs/dnd": "npm:^53.3.8"
+    "@platejs/emoji": "npm:^53.1.7"
+    "@platejs/floating": "npm:^53.0.0"
+    "@platejs/indent": "npm:^53.0.0"
+    "@platejs/layout": "npm:^53.0.0"
+    "@platejs/link": "npm:^53.3.5"
+    "@platejs/list": "npm:^53.3.13"
+    "@platejs/list-classic": "npm:^53.0.0"
+    "@platejs/math": "npm:^53.3.12"
+    "@platejs/media": "npm:^53.1.4"
+    "@platejs/mention": "npm:^53.0.0"
+    "@platejs/selection": "npm:^53.5.8"
+    "@platejs/slash-command": "npm:^53.0.0"
+    "@platejs/suggestion": "npm:^53.2.3"
+    "@platejs/table": "npm:^53.0.9"
+    "@platejs/toc": "npm:^53.0.0"
     "@radix-ui/react-aspect-ratio": "npm:^1.1.6"
     "@radix-ui/react-avatar": "npm:^1.1.10"
     "@radix-ui/react-checkbox": "npm:^1.3.2"
@@ -2252,7 +2290,7 @@ __metadata:
     next: "npm:^16.5.1"
     next-navigation-guard: "npm:^0.2.0"
     next-themes: "npm:^0.4.6"
-    platejs: "npm:^49.0.19"
+    platejs: "npm:^53.5.8"
     radix-ui: "npm:^1.8.1"
     react: "npm:^19.3.1"
     react-day-picker: "npm:^9.7.0"
@@ -2891,413 +2929,469 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@platejs/ai@npm:^49.0.7":
-  version: 49.1.9
-  resolution: "@platejs/ai@npm:49.1.9"
+"@platejs/ai@npm:^53.5.8":
+  version: 53.5.8
+  resolution: "@platejs/ai@npm:53.5.8"
   dependencies:
-    "@platejs/markdown": "npm:49.1.9"
-    "@platejs/selection": "npm:49.0.15"
+    "@platejs/markdown": "npm:^53.5.3"
+    "@platejs/selection": "npm:^53.5.8"
+    "@platejs/suggestion": "npm:^53.2.3"
+    "@platejs/table": "npm:^53.0.9"
+    fastest-levenshtein: "npm:1.0.16"
     lodash: "npm:^4.17.21"
+    react-compiler-runtime: "npm:^1.0.0"
   peerDependencies:
-    platejs: ">=49.0.15"
+    "@ai-sdk/react": ^4.0.0
+    ai: ^7.0.0
+    platejs: ">=53.5.8"
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/089e11beb857a8ec041cbf50b39764190eaffa5d35e8837ad8e6bd8b0254c3653a0feee3869c324da03cfe1f970ca188371fa51ab6db89b44437834c7fbefb13
+  peerDependenciesMeta:
+    "@ai-sdk/react":
+      optional: true
+    ai:
+      optional: true
+  checksum: 10c0/8d06d067137e0621ce413a7a46e09814e6dbdcfe624bae178a61d08f2d0505700cc4365b8d2ec59114e68351b3414124db629f2c08382fc59122e81384dae616
   languageName: node
   linkType: hard
 
-"@platejs/autoformat@npm:^49.0.0":
-  version: 49.0.0
-  resolution: "@platejs/autoformat@npm:49.0.0"
+"@platejs/autoformat@npm:^53.0.0":
+  version: 53.0.0
+  resolution: "@platejs/autoformat@npm:53.0.0"
+  peerDependencies:
+    platejs: ">=53.0.0"
+  checksum: 10c0/04e533c7b72c408731638f10104039467cb77c87ddcb2eb30176eb55bba5d17390418c970b1d3051ebac294a3f689da3cc00121197c69056af45ddb39971d435
+  languageName: node
+  linkType: hard
+
+"@platejs/basic-nodes@npm:^53.0.0":
+  version: 53.0.0
+  resolution: "@platejs/basic-nodes@npm:53.0.0"
+  dependencies:
+    react-compiler-runtime: "npm:^1.0.0"
+  peerDependencies:
+    platejs: ">=53.0.0"
+    react: ">=18.0.0"
+    react-dom: ">=18.0.0"
+  checksum: 10c0/c01a0cb014600b93edfc15025ad4648a98fd3b3d493466e0bc7a106862b64abbb43f5ef1df0845d11fc76102de5eb50b555cd06a4ed0e2e25e693a5ea8df5f32
+  languageName: node
+  linkType: hard
+
+"@platejs/callout@npm:^53.0.0":
+  version: 53.0.0
+  resolution: "@platejs/callout@npm:53.0.0"
+  dependencies:
+    react-compiler-runtime: "npm:^1.0.0"
+  peerDependencies:
+    platejs: ">=53.0.0"
+    react: ">=18.0.0"
+    react-dom: ">=18.0.0"
+  checksum: 10c0/d8af7db1bbf43dec94165ac25c021c89b01cabef4d426645f2cad4190fef67009dfae241a927608341b383b9883e9e106bc3b37e764552c29a3da1c15c38969b
+  languageName: node
+  linkType: hard
+
+"@platejs/code-block@npm:^53.0.0":
+  version: 53.0.0
+  resolution: "@platejs/code-block@npm:53.0.0"
+  dependencies:
+    react-compiler-runtime: "npm:^1.0.0"
+  peerDependencies:
+    platejs: ">=53.0.0"
+    react: ">=18.0.0"
+    react-dom: ">=18.0.0"
+  checksum: 10c0/bf069f73b435cdcdac94b920698c94e4f8e5d4872c43a81c6f2422c71b3f7f7f4206ec5b5165f7c22c07435d836975c864d5ad8e0e80c37b678bcbd86df601c2
+  languageName: node
+  linkType: hard
+
+"@platejs/combobox@npm:53.0.0, @platejs/combobox@npm:^53.0.0":
+  version: 53.0.0
+  resolution: "@platejs/combobox@npm:53.0.0"
+  dependencies:
+    react-compiler-runtime: "npm:^1.0.0"
+  peerDependencies:
+    platejs: ">=53.0.0"
+    react: ">=18.0.0"
+    react-dom: ">=18.0.0"
+  checksum: 10c0/3718bb2e8ff8121b566a2c6b9229ecf1c55c4a143622449555242aa7abdd6e4b6461c1aa69558b8dd2fb741af6fc9b0b8ab8d852036ab14cc4fecc4e49a47ed4
+  languageName: node
+  linkType: hard
+
+"@platejs/comment@npm:^53.0.0":
+  version: 53.0.0
+  resolution: "@platejs/comment@npm:53.0.0"
   dependencies:
     lodash: "npm:^4.17.21"
+    react-compiler-runtime: "npm:^1.0.0"
   peerDependencies:
-    platejs: ">=49.0.0"
+    platejs: ">=53.0.0"
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/4c555d722556ac42c139a80dc39ca68d6501eb521b655669e122815d583075c8c94513fee01a70cb41c88a55136b6734c679ac228eacd8c423a997530390eb46
+  checksum: 10c0/1eb82b6ad59432e712ddec26fb63d8c6adc0912cc1d59e6510fd176d5aa5f12d78d4bef2182921bd3431d353abdcc4f444ffec118c45711e020fa9d6520202d3
   languageName: node
   linkType: hard
 
-"@platejs/basic-nodes@npm:^49.0.0":
-  version: 49.0.0
-  resolution: "@platejs/basic-nodes@npm:49.0.0"
-  peerDependencies:
-    platejs: ">=49.0.0"
-    react: ">=18.0.0"
-    react-dom: ">=18.0.0"
-  checksum: 10c0/87b82d384212927b74029e1274a537b0a62d1733dba0d699a33a26482d11a1960623e0069dc41bc379a4178c96ed5d6e33d0127e4b714e5ea80d2d18c72cb1ff
-  languageName: node
-  linkType: hard
-
-"@platejs/callout@npm:^49.0.0":
-  version: 49.0.0
-  resolution: "@platejs/callout@npm:49.0.0"
-  peerDependencies:
-    platejs: ">=49.0.0"
-    react: ">=18.0.0"
-    react-dom: ">=18.0.0"
-  checksum: 10c0/8777d1950643030ba54375002b664cbb3129e55fb1ea0bf10977e3e90d6ece6499d1d7e436976ee97cfe7e4b0561685adf20a1dce5033e9cb95935a5b2640efd
-  languageName: node
-  linkType: hard
-
-"@platejs/code-block@npm:^49.0.0":
-  version: 49.0.0
-  resolution: "@platejs/code-block@npm:49.0.0"
-  peerDependencies:
-    platejs: ">=49.0.0"
-    react: ">=18.0.0"
-    react-dom: ">=18.0.0"
-  checksum: 10c0/6e352bdd13120a8e76aef8774907908239464662edd9904c9f0ddd0032cdfeb6812edc963f2caa7ab87d1eddb91f010812d6cacfab3651d0386bc242845e3dfa
-  languageName: node
-  linkType: hard
-
-"@platejs/combobox@npm:49.0.0, @platejs/combobox@npm:^49.0.0":
-  version: 49.0.0
-  resolution: "@platejs/combobox@npm:49.0.0"
-  peerDependencies:
-    platejs: ">=49.0.0"
-    react: ">=18.0.0"
-    react-dom: ">=18.0.0"
-  checksum: 10c0/fd1d6329577108eb876f093105bcefd16cc26b410e6c4c09facb1340356310bafaf2fc6ec2160e4867fd304cddba629cef0975bb3beb7a82bfb029dce11f5762
-  languageName: node
-  linkType: hard
-
-"@platejs/comment@npm:^49.0.0":
-  version: 49.0.0
-  resolution: "@platejs/comment@npm:49.0.0"
+"@platejs/core@npm:^53.5.8":
+  version: 53.5.8
+  resolution: "@platejs/core@npm:53.5.8"
   dependencies:
-    lodash: "npm:^4.17.21"
-  peerDependencies:
-    platejs: ">=49.0.0"
-    react: ">=18.0.0"
-    react-dom: ">=18.0.0"
-  checksum: 10c0/2f6065ee368c6b62f71fa4ef3594ccfc16bc625d68cf9fafa55dd3d6f0fd0b88d7f2912b14195ec71995291a73d52f0b42f19fbc872fb4db6ddad7ef40515b53
-  languageName: node
-  linkType: hard
-
-"@platejs/core@npm:49.1.5":
-  version: 49.1.5
-  resolution: "@platejs/core@npm:49.1.5"
-  dependencies:
-    "@platejs/slate": "npm:49.0.2"
-    "@udecode/react-hotkeys": "npm:37.0.0"
-    "@udecode/react-utils": "npm:49.0.15"
-    "@udecode/utils": "npm:47.2.7"
+    "@platejs/slate": "npm:53.5.8"
+    "@udecode/react-hotkeys": "npm:52.0.11"
+    "@udecode/react-utils": "npm:52.3.4"
+    "@udecode/utils": "npm:52.3.4"
     clsx: "npm:^2.1.1"
-    html-entities: "npm:^2.6.0"
     is-hotkey: "npm:^0.2.0"
     jotai: "npm:~2.8.4"
     jotai-optics: "npm:0.4.0"
-    jotai-x: "npm:2.3.3"
+    jotai-x: "npm:2.3.4"
     lodash: "npm:^4.17.21"
     nanoid: "npm:^5.1.5"
     optics-ts: "npm:2.4.1"
-    slate-hyperscript: "npm:0.100.0"
-    slate-react: "npm:0.117.1"
+    react-compiler-runtime: "npm:^1.0.0"
+    slate: "npm:0.147.7"
+    slate-dom: "npm:0.147.3"
+    slate-hyperscript: "npm:0.138.3"
+    slate-react: "npm:0.147.7"
     use-deep-compare: "npm:^1.3.0"
     zustand: "npm:^5.0.5"
-    zustand-x: "npm:6.1.0"
+    zustand-x: "npm:6.2.1"
   peerDependencies:
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/b80a40875f1167256959c333a53a64edf7c657ca56d3df7a4fb7671cbdc4fae04b7d4b3d820e97033ced8bd84ec5c818a31ebb8e0805201e3ca4ec976ff32bbb
+  checksum: 10c0/64551ba34545b1413ca8237df4c740a9fe02d5942b97ca85a4cec36bbd7e6294eac6d23739927146f14afb80bbe94ea7b9e3b3309de8986b19a0bc0d4ff0e06a
   languageName: node
   linkType: hard
 
-"@platejs/date@npm:^49.0.2":
-  version: 49.0.2
-  resolution: "@platejs/date@npm:49.0.2"
+"@platejs/date@npm:53.0.0, @platejs/date@npm:^53.0.0":
+  version: 53.0.0
+  resolution: "@platejs/date@npm:53.0.0"
+  dependencies:
+    react-compiler-runtime: "npm:^1.0.0"
   peerDependencies:
-    platejs: ">=49.0.2"
+    platejs: ">=53.0.0"
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/fc1400687a04707ee7668101feca4538ae7e960a2eadd0f36e7381720f1e8441370f3e07f263aa50382012910968af09812e3018df86d85caf18241da620d515
+  checksum: 10c0/1142b1ee5fbce9a7c57b745a683f30572f0e25fa7c8b361eaf1c8063eb529c3a036933a00352a72785d1e27585168560366e5e12d99c95f895f8418735126462
   languageName: node
   linkType: hard
 
-"@platejs/diff@npm:49.0.0":
-  version: 49.0.0
-  resolution: "@platejs/diff@npm:49.0.0"
+"@platejs/diff@npm:^53.0.0":
+  version: 53.0.0
+  resolution: "@platejs/diff@npm:53.0.0"
   dependencies:
     diff-match-patch-ts: "npm:^0.6.0"
     lodash: "npm:^4.17.21"
+    react-compiler-runtime: "npm:^1.0.0"
   peerDependencies:
-    platejs: ">=49.0.0"
+    platejs: ">=53.0.0"
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/31d2c8bb04bdb7a99e06f4c907c8c5512468d1ba1bdcc615d86659038667c2c56cea231b8f169586aacf087389251a23a4f7e17a5c6791f43ba3f0b5b9b377b8
+  checksum: 10c0/fe648d8bb3fc2a4899896289a094b2d6933ccc6d96ce22c026075484ab318ae984d4bc262535e1fa2a065a24b5e435c9cf9105b33e78c86b21b53a66bf23027f
   languageName: node
   linkType: hard
 
-"@platejs/dnd@npm:^49.0.7":
-  version: 49.1.7
-  resolution: "@platejs/dnd@npm:49.1.7"
+"@platejs/dnd@npm:^53.3.8":
+  version: 53.3.8
+  resolution: "@platejs/dnd@npm:53.3.8"
   dependencies:
     lodash: "npm:^4.17.21"
     raf: "npm:^3.4.1"
+    react-compiler-runtime: "npm:^1.0.0"
   peerDependencies:
-    platejs: ">=49.1.5"
+    platejs: ">=53.0.0"
     react: ">=18.0.0"
     react-dnd: ">=14.0.0"
     react-dnd-html5-backend: ">=14.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/3f30236aa14a97c4a6848b6aed5273da8bedbb9b30e421b63f456c6cd800a4b1b333ff1e460dd959d22c759fb6b0fe939ee2414c3ebd996f2bea3185393b1378
+  checksum: 10c0/401c9b12390c8c8a41c40db3f69ba69bc3339f566223dfad77826541ca553765b2bd3311d11011b2e81411026d30e7ac1139e9d85caa83b04c008d79490f394f
   languageName: node
   linkType: hard
 
-"@platejs/emoji@npm:^49.0.0":
-  version: 49.0.0
-  resolution: "@platejs/emoji@npm:49.0.0"
+"@platejs/emoji@npm:^53.1.7":
+  version: 53.1.7
+  resolution: "@platejs/emoji@npm:53.1.7"
   dependencies:
-    "@platejs/combobox": "npm:49.0.0"
+    "@platejs/combobox": "npm:53.0.0"
+    react-compiler-runtime: "npm:^1.0.0"
   peerDependencies:
     "@emoji-mart/data": ">=1.2.0"
-    platejs: ">=49.0.0"
+    platejs: ">=53.0.0"
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/7df010df64dde825e4409ef6e76a0ed1983f93384c098dbc23012ca3e3f38a096aa6f12c9807439466a605e912b8d0d387a180ec8dcaf4856243bf3ac2899489
+  checksum: 10c0/25070fc6f57583c68aa9fdb7da42707fb038fdf800abc30f126eda9856294a89fe42ebcee3078ee24f871911eef20dddd26635157f57ef07703389287c024cb2
   languageName: node
   linkType: hard
 
-"@platejs/floating@npm:49.0.0, @platejs/floating@npm:^49.0.0":
-  version: 49.0.0
-  resolution: "@platejs/floating@npm:49.0.0"
+"@platejs/floating@npm:^53.0.0":
+  version: 53.0.0
+  resolution: "@platejs/floating@npm:53.0.0"
   dependencies:
-    "@floating-ui/core": "npm:^1.7.1"
-    "@floating-ui/react": "npm:^0.27.12"
+    "@floating-ui/core": "npm:^1.6.7"
+    "@floating-ui/react": "npm:^0.26.23"
+    react-compiler-runtime: "npm:^1.0.0"
   peerDependencies:
-    platejs: ">=49.0.0"
+    platejs: ">=53.0.0"
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/9bd7631be9be47c0c79858528b089ff60cd3805b886e7b6bfcfad24b609d4a432ef4ec3bc3b6ec696a69c176156a842c5efdf929d3f34ec9f5fbe290aea86829
+  checksum: 10c0/7c613919d0c8195c22c50b816ff1ef4b1e30c746645ae7a7090f94370b208d06eba8aa634e17f1f8ad1e82df97210b71efe7c1937d438c7bf901f3140bb3ec0b
   languageName: node
   linkType: hard
 
-"@platejs/indent@npm:49.0.0, @platejs/indent@npm:^49.0.0":
-  version: 49.0.0
-  resolution: "@platejs/indent@npm:49.0.0"
-  peerDependencies:
-    platejs: ">=49.0.0"
-    react: ">=18.0.0"
-    react-dom: ">=18.0.0"
-  checksum: 10c0/f80fcfcae9feb9782f0114598fac20a0e6804aba44333a35f65935d26192d9df60f4eb3790ca1cdd4e19dc2601e175554a869e876ec66e84577770f84ff02135
-  languageName: node
-  linkType: hard
-
-"@platejs/layout@npm:^49.0.0":
-  version: 49.0.0
-  resolution: "@platejs/layout@npm:49.0.0"
-  peerDependencies:
-    platejs: ">=49.0.0"
-    react: ">=18.0.0"
-    react-dom: ">=18.0.0"
-  checksum: 10c0/b4ea1d19ebd3c36bced61f2fc3ff9616974028bde41fe919b297d4138aecd7a081e11ae09f0d01d4a068a7bb0e1387b84d260e18499f0235c7e9579548c97c95
-  languageName: node
-  linkType: hard
-
-"@platejs/link@npm:^49.1.1":
-  version: 49.1.1
-  resolution: "@platejs/link@npm:49.1.1"
+"@platejs/indent@npm:^53.0.0":
+  version: 53.0.0
+  resolution: "@platejs/indent@npm:53.0.0"
   dependencies:
-    "@platejs/floating": "npm:49.0.0"
+    react-compiler-runtime: "npm:^1.0.0"
   peerDependencies:
-    platejs: ">=49.0.19"
+    platejs: ">=53.0.0"
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/5e2dcfd31751d7089d44f99c4e65f67f4776e38affbdd40425f24763aecd909a0759eb66b160031b2f769c1e72d83e83cf27628c2ff7c82f30b56daa3c64ddf0
+  checksum: 10c0/ae9b09d2f13fbfbdf2923bc139c4a7ac7930c284cb4df83248abad6864551efce99fc859a04a30149ca9d0ae84ae3b47f843822c4756de9627ff64bc21896e09
   languageName: node
   linkType: hard
 
-"@platejs/list-classic@npm:^49.1.0":
-  version: 49.1.0
-  resolution: "@platejs/list-classic@npm:49.1.0"
+"@platejs/layout@npm:^53.0.0":
+  version: 53.0.0
+  resolution: "@platejs/layout@npm:53.0.0"
+  dependencies:
+    react-compiler-runtime: "npm:^1.0.0"
+  peerDependencies:
+    platejs: ">=53.0.0"
+    react: ">=18.0.0"
+    react-dom: ">=18.0.0"
+  checksum: 10c0/7af2c63590db12797eee4a31af5bf81b3246eb97cef3d2e29ccfaa1f7f0a66ea267bfbf785343c8f9379fca3f95418dca5b4292813a364fb2f8e1ef0e0341bd8
+  languageName: node
+  linkType: hard
+
+"@platejs/link@npm:^53.3.5":
+  version: 53.3.5
+  resolution: "@platejs/link@npm:53.3.5"
+  dependencies:
+    "@platejs/floating": "npm:^53.0.0"
+    react-compiler-runtime: "npm:^1.0.0"
+  peerDependencies:
+    platejs: ">=53.3.5"
+    react: ">=18.0.0"
+    react-dom: ">=18.0.0"
+  checksum: 10c0/954f42ad6715549f6f3bf0c9433271472cd793b22cbca107b0b6825256a59dc1e9d0f50254c310d3fd7924bc4ed0ba52a942758b68035d29abb0368aede1e445
+  languageName: node
+  linkType: hard
+
+"@platejs/list-classic@npm:^53.0.0":
+  version: 53.0.0
+  resolution: "@platejs/list-classic@npm:53.0.0"
   dependencies:
     lodash: "npm:^4.17.21"
+    react-compiler-runtime: "npm:^1.0.0"
   peerDependencies:
-    platejs: ">=49.0.19"
+    platejs: ">=53.0.0"
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/33dd28c13f51929bdb7d21c65a8ce808844162ee12588893a23d52cd8f0b7d69bb1120739228933981d72e40ab29a9f52751e956ccf1102cb8b1295c7cd068df
+  checksum: 10c0/0752713850ca2257e9e01956e9db1f4a36733a4e15a0f18c21ddda647c7c13547694b0903aac85b7fa7b4d34f1e556ca823c604b8fff93ec414fd1bf51761b86
   languageName: node
   linkType: hard
 
-"@platejs/list@npm:^49.0.0":
-  version: 49.0.0
-  resolution: "@platejs/list@npm:49.0.0"
+"@platejs/list@npm:^53.3.13":
+  version: 53.3.13
+  resolution: "@platejs/list@npm:53.3.13"
   dependencies:
-    "@platejs/indent": "npm:49.0.0"
+    "@platejs/indent": "npm:^53.0.0"
     clsx: "npm:^2.1.1"
+    lodash: "npm:^4.17.23"
+    react-compiler-runtime: "npm:^1.0.0"
   peerDependencies:
-    platejs: ">=49.0.0"
+    platejs: ">=53.0.0"
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/20d7c34e016eae896aa9225ecac04fbed225ffdfbe9bb90a35fbb35060947f57d363707644de01068cd07eb92e1d8ebda8a7647c15a42c3616511ca3836c32d4
+  checksum: 10c0/283fa35e3c10cffb566ffc414a50e2352defe6a19d4b1579f0cd958bc2c493ea27f5f16f8827f4c2f467ddc443ba5a0cfc29a549ddef6f4e7a1d9c6516639920
   languageName: node
   linkType: hard
 
-"@platejs/markdown@npm:49.1.9":
-  version: 49.1.9
-  resolution: "@platejs/markdown@npm:49.1.9"
+"@platejs/markdown@npm:^53.5.3":
+  version: 53.5.3
+  resolution: "@platejs/markdown@npm:53.5.3"
   dependencies:
+    "@platejs/date": "npm:53.0.0"
+    acorn: "npm:^8.16.0"
+    acorn-jsx: "npm:^5.3.2"
+    lodash: "npm:^4.17.23"
     marked: "npm:^15.0.12"
     mdast-util-math: "npm:3.0.0"
     mdast-util-mdx: "npm:3.0.0"
+    micromark: "npm:^4.0.2"
+    micromark-core-commonmark: "npm:^2.0.3"
+    micromark-extension-mdxjs: "npm:^3.0.0"
+    micromark-util-character: "npm:^2.1.1"
+    micromark-util-events-to-acorn: "npm:^2.0.3"
+    micromark-util-types: "npm:^2.0.2"
+    react-compiler-runtime: "npm:^1.0.0"
     remark-mdx: "npm:^3.1.0"
     remark-parse: "npm:^11.0.0"
     remark-stringify: "npm:^11.0.0"
     ts-essentials: "npm:10.1.0"
     unified: "npm:^11.0.5"
+    unist-util-visit: "npm:5.0.0"
   peerDependencies:
-    platejs: ">=49.1.5"
+    platejs: ">=53.3.18"
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/b38ed4783d3e92ff778a00c5102c7a91fb2ca188bb6339c9425749d01c378b0505570f5c869e48fa65c7885267e159d1fbc4df1d98618811ef99fa92f470fb63
+  checksum: 10c0/83d8eb465e7193cde9db06280a2cf6f45fc651a85ab409ce992243a26a8ed7f343582b35683e0de62a44d30d64356959944136491e27119e90526e8f8bf1ef7f
   languageName: node
   linkType: hard
 
-"@platejs/math@npm:^49.0.0":
-  version: 49.0.0
-  resolution: "@platejs/math@npm:49.0.0"
+"@platejs/math@npm:^53.3.12":
+  version: 53.3.12
+  resolution: "@platejs/math@npm:53.3.12"
   dependencies:
     katex: "npm:0.16.22"
+    react-compiler-runtime: "npm:^1.0.0"
   peerDependencies:
-    platejs: ">=49.0.0"
+    platejs: ">=53.0.0"
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/b8c1e621274780d9844579ace69532213ef6bddd73a49ea2e25e4e4654a7508e5a590bdf139f112081b932bb1cbfc259b351839469b8a2e8712f3847bfbb9118
+  checksum: 10c0/e5f14f33cf08a617807119f3d7db6dab3e03c365072754c82494a9d3bbf2f52e0f3ed783ceba4d2d655e1da61405dfee40c19feb0e206c5db2e3d9e52ca6f657
   languageName: node
   linkType: hard
 
-"@platejs/media@npm:^49.0.0":
-  version: 49.0.0
-  resolution: "@platejs/media@npm:49.0.0"
+"@platejs/media@npm:^53.1.4":
+  version: 53.1.4
+  resolution: "@platejs/media@npm:53.1.4"
   dependencies:
-    js-video-url-parser: "npm:^0.5.1"
+    react-compiler-runtime: "npm:^1.0.0"
   peerDependencies:
-    platejs: ">=49.0.0"
+    platejs: ">=53.0.0"
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/2976d4eece1d3a0075fad44152971af03f9ebbec0204dd6c1f38903bb75aa9296b2ec1acc15e20ee7c9af8ac86a56adcd565990ddc3dfb910f2412eb5fc71cba
+  checksum: 10c0/c61fa863f9a93791405000e9c291a0ebfd9cb9d2c8bfaea9206180e0fd141179d134e85d0f10829ef510f0b185e232067ff63e22690ab92237f0f78dd68af877
   languageName: node
   linkType: hard
 
-"@platejs/mention@npm:^49.0.0":
-  version: 49.0.0
-  resolution: "@platejs/mention@npm:49.0.0"
+"@platejs/mention@npm:^53.0.0":
+  version: 53.0.0
+  resolution: "@platejs/mention@npm:53.0.0"
   dependencies:
-    "@platejs/combobox": "npm:49.0.0"
+    "@platejs/combobox": "npm:53.0.0"
+    react-compiler-runtime: "npm:^1.0.0"
   peerDependencies:
-    platejs: ">=49.0.0"
+    platejs: ">=53.0.0"
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/5657f8e4c95150998af821b1b9cd0e6f663e611f41104297c8ed3b1e730786ebb8961b6f5f40c74dcf77f8d55b84852cac64a710ab9b329c0dd9a501b1971090
+  checksum: 10c0/5ab4a4aa1dc8f7e1ce1e1bb796b6e92330f6a158f3d74e7364ec040530de85176d213c81eded2bd5e5e2b0e96dcab659822ba5db45361290ef322a3c6b29c467
   languageName: node
   linkType: hard
 
-"@platejs/resizable@npm:49.0.0":
-  version: 49.0.0
-  resolution: "@platejs/resizable@npm:49.0.0"
+"@platejs/resizable@npm:^53.0.0":
+  version: 53.0.0
+  resolution: "@platejs/resizable@npm:53.0.0"
+  dependencies:
+    react-compiler-runtime: "npm:^1.0.0"
   peerDependencies:
-    platejs: ">=49.0.0"
+    platejs: ">=53.0.0"
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/92d6390380dcc15464821bc778dfde6b2eb9d6629e52b48764638202f33ac62e3273e45c84008c0e18fcc2dbaf12bda507badfc08553cdde9137d1a107546a11
+  checksum: 10c0/6fbd482ca51bc01a3e1ec4f37a34ff77dc8bf8741871f861ad11e0e349b637357e85341720a048dfaba0d5fbc8763800109f108bfbd6012828b33859d0b8fedd
   languageName: node
   linkType: hard
 
-"@platejs/selection@npm:49.0.15, @platejs/selection@npm:^49.0.7":
-  version: 49.0.15
-  resolution: "@platejs/selection@npm:49.0.15"
+"@platejs/selection@npm:^53.5.8":
+  version: 53.5.8
+  resolution: "@platejs/selection@npm:53.5.8"
   dependencies:
     copy-to-clipboard: "npm:^3.3.3"
+    react-compiler-runtime: "npm:^1.0.0"
   peerDependencies:
-    platejs: ">=49.0.15"
+    platejs: ">=53.5.8"
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/eb3b510fd40e9e1f9b113b066f65eac5ca72e5120cca054e858d6934cb8d69b4bc555291b2060dbafaf1c1f78510746f5b5b55e4ce578b26c2bea0fe50187545
+  checksum: 10c0/09006a4b7320f6e4a0eed9307bc6b7619148f707bbcbcafd34b777ea76970d2afcb2ea5c0c5f659f428fe75f70c1288385997c30463855476dfeecf322d182a1
   languageName: node
   linkType: hard
 
-"@platejs/slash-command@npm:^49.0.0":
-  version: 49.0.0
-  resolution: "@platejs/slash-command@npm:49.0.0"
+"@platejs/slash-command@npm:^53.0.0":
+  version: 53.0.0
+  resolution: "@platejs/slash-command@npm:53.0.0"
   dependencies:
-    "@platejs/combobox": "npm:49.0.0"
+    "@platejs/combobox": "npm:53.0.0"
+    react-compiler-runtime: "npm:^1.0.0"
   peerDependencies:
-    platejs: ">=49.0.0"
+    platejs: ">=53.0.0"
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/85630c43eddfad2597636e288ea536b7023e90516a3da48ff56f95cc5a557a1d15158cb04bbf0877691099188d0b41feb966565354b74ef6eb83aed029c2f8de
+  checksum: 10c0/b3c4a3831dd1b055163d85566e02995569e325f25202ceb9464b2cb4ad29f9becec775076370de0f18dd62f7fc9abadc2f29d2cc7d9d4f7fab1f0cd11c0e8c4f
   languageName: node
   linkType: hard
 
-"@platejs/slate@npm:49.0.2":
-  version: 49.0.2
-  resolution: "@platejs/slate@npm:49.0.2"
+"@platejs/slate@npm:53.5.8, @platejs/slate@npm:^53.5.8":
+  version: 53.5.8
+  resolution: "@platejs/slate@npm:53.5.8"
   dependencies:
-    "@udecode/utils": "npm:47.2.7"
+    "@udecode/utils": "npm:^52.3.4"
     is-plain-object: "npm:^5.0.0"
     lodash: "npm:^4.17.21"
-    slate: "npm:0.117.0"
-    slate-dom: "npm:0.116.0"
-  checksum: 10c0/0f86f6a75578c2e72e92c1c822ace06061af340f72d1fdcd07943760a222ded5271cf66f5da0c47144cec0b936270ada9101f5d9ddf94c78975d129950a51121
+    scroll-into-view-if-needed: "npm:^3.1.0"
+    slate: "npm:0.147.7"
+    slate-dom: "npm:0.147.3"
+  checksum: 10c0/697c675a0dbaa89f96177ae41ec36e20ad22e6d4e0c66bb23f3e5c0056a7c6ddaaa1c5aef41ddb13d47dfbe3a48c0c8b6d6631ef1ef4f80b294d4434fb5a0d6a
   languageName: node
   linkType: hard
 
-"@platejs/suggestion@npm:^49.0.0":
-  version: 49.0.0
-  resolution: "@platejs/suggestion@npm:49.0.0"
+"@platejs/suggestion@npm:^53.2.3":
+  version: 53.2.3
+  resolution: "@platejs/suggestion@npm:53.2.3"
   dependencies:
-    "@platejs/diff": "npm:49.0.0"
+    "@platejs/diff": "npm:^53.0.0"
     lodash: "npm:^4.17.21"
+    react-compiler-runtime: "npm:^1.0.0"
   peerDependencies:
-    platejs: ">=49.0.0"
+    platejs: ">=53.0.3"
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/b89a8f862e8d46ae6549b9878dca080794a8dfbcf5abfebabd70df500b7e4a3a841bcb38264a40557057ea619ea0a2e6e43f0c044a26a62226390bd48ed58b75
+  checksum: 10c0/549594801f34b14c9800b42384186674ffd58ca0e78281dcc5bf95afadd3ddeba37cbdaae2992bfbaa599a99091ab05c214d49e3d1823b3bc8a161009527942f
   languageName: node
   linkType: hard
 
-"@platejs/table@npm:^49.0.19":
-  version: 49.0.19
-  resolution: "@platejs/table@npm:49.0.19"
+"@platejs/table@npm:^53.0.9":
+  version: 53.0.9
+  resolution: "@platejs/table@npm:53.0.9"
   dependencies:
-    "@platejs/resizable": "npm:49.0.0"
+    "@platejs/resizable": "npm:^53.0.0"
     lodash: "npm:^4.17.21"
+    react-compiler-runtime: "npm:^1.0.0"
   peerDependencies:
-    platejs: ">=49.0.19"
+    platejs: ">=53.0.7"
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/a8538cdc0198827a0323bb3533aa717d7b2f513cde302efffa38d37a608ea658c11dc97b62eaa3300c65d0b52333c25ef26d774abc411a3568d0ed1d434267d0
+  checksum: 10c0/9777c5e15a2c0a35fc346eaf45dc2ed1736cdb4bfe09769b96df3aa207d51773433b02e9e28c51c0554fe8f35effb806ff266e7f2f2e9abfb44d99969bc740e6
   languageName: node
   linkType: hard
 
-"@platejs/toc@npm:^49.0.0":
-  version: 49.0.0
-  resolution: "@platejs/toc@npm:49.0.0"
-  peerDependencies:
-    platejs: ">=49.0.0"
-    react: ">=18.0.0"
-    react-dom: ">=18.0.0"
-  checksum: 10c0/31d6c414c030d7e6cf525cf99f7f7309ea36ffd86753767ea5f11b6b94dbd17f06c685783598ab7188a45ad7ae49febf663beb6c735ba080f7350a95b91bfe04
-  languageName: node
-  linkType: hard
-
-"@platejs/utils@npm:49.1.5":
-  version: 49.1.5
-  resolution: "@platejs/utils@npm:49.1.5"
+"@platejs/toc@npm:^53.0.0":
+  version: 53.0.0
+  resolution: "@platejs/toc@npm:53.0.0"
   dependencies:
-    "@platejs/core": "npm:49.1.5"
-    "@platejs/slate": "npm:49.0.2"
-    "@udecode/react-utils": "npm:49.0.15"
-    "@udecode/utils": "npm:47.2.7"
+    react-compiler-runtime: "npm:^1.0.0"
+  peerDependencies:
+    platejs: ">=53.0.0"
+    react: ">=18.0.0"
+    react-dom: ">=18.0.0"
+  checksum: 10c0/20b53c6057c2c87800acd143f5fd31ffec3d94dd1eb81222eda3e18f5983d54ad7cd78b1f8e456ca612042f0755568c78e0d43789377a9a62a3fb9b657ea34ac
+  languageName: node
+  linkType: hard
+
+"@platejs/utils@npm:^53.5.8":
+  version: 53.5.8
+  resolution: "@platejs/utils@npm:53.5.8"
+  dependencies:
+    "@platejs/core": "npm:^53.5.8"
+    "@platejs/slate": "npm:^53.5.8"
+    "@udecode/react-utils": "npm:^52.3.4"
+    "@udecode/utils": "npm:^52.3.4"
     clsx: "npm:^2.1.1"
     lodash: "npm:^4.17.21"
+    react-compiler-runtime: "npm:^1.0.0"
   peerDependencies:
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/cb4f5a5dcec8cca0aa82bdc7f81f56ec653bd15e22d2cec2bfc2bdd01d83e791955ef76d97ca6d9d88d5c47350e7eb5b14e3e53f645442c92149045e34ce45d5
+  checksum: 10c0/25122944a4c53f9617dd4fa113a3514ebffe17396bc41c2d7d602c4d68605e1ae8658d6b971e72c86e0508b36875a347afd77a3b3842165ae8da9cc691c12f41
   languageName: node
   linkType: hard
 
@@ -5592,34 +5686,37 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@udecode/react-hotkeys@npm:37.0.0":
-  version: 37.0.0
-  resolution: "@udecode/react-hotkeys@npm:37.0.0"
-  peerDependencies:
-    react: ">=16.8.0"
-    react-dom: ">=16.8.0"
-  checksum: 10c0/321218d6ac9b37e3498f82c1f5bb7cff3d753d16beaf1a742d006c12b44f9fb3eb394c1fcff4055de5adb50de87de55e09db3699caeaf24b84250861e7544dcf
-  languageName: node
-  linkType: hard
-
-"@udecode/react-utils@npm:49.0.15":
-  version: 49.0.15
-  resolution: "@udecode/react-utils@npm:49.0.15"
+"@udecode/react-hotkeys@npm:52.0.11, @udecode/react-hotkeys@npm:^52.0.11":
+  version: 52.0.11
+  resolution: "@udecode/react-hotkeys@npm:52.0.11"
   dependencies:
-    "@radix-ui/react-slot": "npm:^1.2.3"
-    "@udecode/utils": "npm:47.2.7"
-    clsx: "npm:^2.1.1"
+    react-compiler-runtime: "npm:^1.0.0"
   peerDependencies:
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/99ef97ea5d13710f5426c1e44a39b83f1dc1ca82737acaf2d74295f81fda8fa27f9aa88c4341a1eee631dda822fdcc08514f5c966d64a321e38c0893a3ae7ad5
+  checksum: 10c0/bbfe555ba42ca0912e34081531cabb454e7fcd37f9aa0e5b24de82a4d0967479f785dc668b91d1dc8ad4bb9783a2f6abe956a323e69b7fc2471e02d0bd3e8fd4
   languageName: node
   linkType: hard
 
-"@udecode/utils@npm:47.2.7":
-  version: 47.2.7
-  resolution: "@udecode/utils@npm:47.2.7"
-  checksum: 10c0/69947b6461cdfebcabbb3d8168844b4d028122b41c628e52715ea66bf0032b1cd6ca213bdf0853da013851fab43b2966f8e7e7f5c8f3ca908fba5bbc76ed73fd
+"@udecode/react-utils@npm:52.3.4, @udecode/react-utils@npm:^52.3.4":
+  version: 52.3.4
+  resolution: "@udecode/react-utils@npm:52.3.4"
+  dependencies:
+    "@radix-ui/react-slot": "npm:^1.2.3"
+    "@udecode/utils": "npm:52.3.4"
+    clsx: "npm:^2.1.1"
+    react-compiler-runtime: "npm:^1.0.0"
+  peerDependencies:
+    react: ">=18.0.0"
+    react-dom: ">=18.0.0"
+  checksum: 10c0/64d3b719050480edec262f9becb59fb69dd1046b8f5b88ecf6c18bfa2b4282bf3f450aeb8910e91571b90d5e90d5b3c53ba32da0b12444fd8694b992c32333a9
+  languageName: node
+  linkType: hard
+
+"@udecode/utils@npm:52.3.4, @udecode/utils@npm:^52.3.4":
+  version: 52.3.4
+  resolution: "@udecode/utils@npm:52.3.4"
+  checksum: 10c0/82e1e88d1c5044d0ca8b98e0599a77fae057ef4e4159af5aee3df790c2c86e5b095f465c02b2650894bf3f4cc28f5f268d7597887787eb51f999746aa9be205c
   languageName: node
   linkType: hard
 
@@ -5780,6 +5877,15 @@ __metadata:
   bin:
     acorn: bin/acorn
   checksum: 10c0/dec73ff59b7d6628a01eebaece7f2bdb8bb62b9b5926dcad0f8931f2b8b79c2be21f6c68ac095592adb5adb15831a3635d9343e6a91d028bbe85d564875ec3ec
+  languageName: node
+  linkType: hard
+
+"acorn@npm:^8.16.0":
+  version: 8.19.0
+  resolution: "acorn@npm:8.19.0"
+  bin:
+    acorn: bin/acorn
+  checksum: 10c0/21007e0ca638dd13d44a0ad26856b7a885cc6c4319cd2bc71694bc8ec3f0606c23ecd12b157e167f909d9d2b2d68d5b50fe3f54211b1aab7c3451a7c801fe62e
   languageName: node
   linkType: hard
 
@@ -7907,6 +8013,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"fastest-levenshtein@npm:1.0.16":
+  version: 1.0.16
+  resolution: "fastest-levenshtein@npm:1.0.16"
+  checksum: 10c0/7e3d8ae812a7f4fdf8cad18e9cde436a39addf266a5986f653ea0d81e0de0900f50c0f27c6d5aff3f686bcb48acbd45be115ae2216f36a6a13a7dbbf5cad878b
+  languageName: node
+  linkType: hard
+
 "fastq@npm:^1.6.0":
   version: 1.19.1
   resolution: "fastq@npm:1.19.1"
@@ -8340,13 +8453,6 @@ __metadata:
   dependencies:
     react-is: "npm:^16.7.0"
   checksum: 10c0/fe0889169e845d738b59b64badf5e55fa3cf20454f9203d1eb088df322d49d4318df774828e789898dcb280e8a5521bb59b3203385662ca5e9218a6ca5820e74
-  languageName: node
-  linkType: hard
-
-"html-entities@npm:^2.6.0":
-  version: 2.6.0
-  resolution: "html-entities@npm:2.6.0"
-  checksum: 10c0/7c8b15d9ea0cd00dc9279f61bab002ba6ca8a7a0f3c36ed2db3530a67a9621c017830d1d2c1c65beb9b8e3436ea663e9cf8b230472e0e413359399413b27c8b7
   languageName: node
   linkType: hard
 
@@ -8868,9 +8974,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"jotai-x@npm:2.3.3":
-  version: 2.3.3
-  resolution: "jotai-x@npm:2.3.3"
+"jotai-x@npm:2.3.4":
+  version: 2.3.4
+  resolution: "jotai-x@npm:2.3.4"
   peerDependencies:
     "@types/react": ">=17.0.0"
     jotai: ">=2.0.0"
@@ -8880,7 +8986,7 @@ __metadata:
       optional: true
     react:
       optional: true
-  checksum: 10c0/87b20ecf63d68d24b9ab067664855b3be5be296e2901b8177352e479bdaadbea43d8245c45f5754312ab81ed1be844b244b64186bc842e3f23dd240cd37eb474
+  checksum: 10c0/1bc08146bcede7cbeb6a5143ab568787deae707afb95947001f3bd368d41e95e1e8b3822f8c0d9179b8688f4ca1f72702185ed7280ade44d72293703218d791c
   languageName: node
   linkType: hard
 
@@ -8910,13 +9016,6 @@ __metadata:
   version: 4.0.0
   resolution: "js-tokens@npm:4.0.0"
   checksum: 10c0/e248708d377aa058eacf2037b07ded847790e6de892bbad3dac0abba2e759cb9f121b00099a65195616badcb6eca8d14d975cb3e89eb1cfda644756402c8aeed
-  languageName: node
-  linkType: hard
-
-"js-video-url-parser@npm:^0.5.1":
-  version: 0.5.1
-  resolution: "js-video-url-parser@npm:0.5.1"
-  checksum: 10c0/981e3fa5ef076d6a5dd58f0360bb9b82c018fbf343366a0143a681c0c4a8aedb499e188bd0f54d73cc2458dccc434d60af61de24b11aa101f10f87ff644c7044
   languageName: node
   linkType: hard
 
@@ -9276,7 +9375,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"lodash@npm:^4.17.21":
+"lodash@npm:^4.17.21, lodash@npm:^4.17.23":
   version: 4.18.1
   resolution: "lodash@npm:4.18.1"
   checksum: 10c0/757228fc68805c59789e82185135cf85f05d0b2d3d54631d680ca79ec21944ec8314d4533639a14b8bcfbd97a517e78960933041a5af17ecb693ec6eecb99a27
@@ -9576,6 +9675,31 @@ __metadata:
   languageName: node
   linkType: hard
 
+"micromark-core-commonmark@npm:^2.0.3":
+  version: 2.0.4
+  resolution: "micromark-core-commonmark@npm:2.0.4"
+  dependencies:
+    decode-named-character-reference: "npm:^1.0.0"
+    devlop: "npm:^1.0.0"
+    micromark-factory-destination: "npm:^2.0.0"
+    micromark-factory-label: "npm:^2.0.0"
+    micromark-factory-space: "npm:^2.1.0"
+    micromark-factory-title: "npm:^2.0.0"
+    micromark-factory-whitespace: "npm:^2.0.0"
+    micromark-util-character: "npm:^2.0.0"
+    micromark-util-chunked: "npm:^2.0.0"
+    micromark-util-classify-character: "npm:^2.0.0"
+    micromark-util-edit-map: "npm:^1.0.0"
+    micromark-util-html-tag-name: "npm:^2.0.0"
+    micromark-util-normalize-identifier: "npm:^2.0.0"
+    micromark-util-resolve-all: "npm:^2.0.0"
+    micromark-util-subtokenize: "npm:^2.0.0"
+    micromark-util-symbol: "npm:^2.0.0"
+    micromark-util-types: "npm:^2.0.3"
+  checksum: 10c0/19f0ff7113e0f836aa178e041ab8cc5011c70750ceee584979df990c6a3db08f35c8b34673d05ae6108fedfd9db80291f3d5b0367f3d355872b39a94b35c3d63
+  languageName: node
+  linkType: hard
+
 "micromark-extension-mdx-expression@npm:^3.0.0":
   version: 3.0.1
   resolution: "micromark-extension-mdx-expression@npm:3.0.1"
@@ -9702,6 +9826,16 @@ __metadata:
   languageName: node
   linkType: hard
 
+"micromark-factory-space@npm:^2.1.0":
+  version: 2.1.0
+  resolution: "micromark-factory-space@npm:2.1.0"
+  dependencies:
+    micromark-util-character: "npm:^2.0.0"
+    micromark-util-types: "npm:^2.0.0"
+  checksum: 10c0/4a8674b3688e958a290bf193eab123cb6634f76bb21f8b3c9e1a8a3c8e25380080d4735b179cf68cada61b49de2c8a0b9e2e90f274105a84803672fa0a933e7b
+  languageName: node
+  linkType: hard
+
 "micromark-factory-title@npm:^2.0.0":
   version: 2.0.1
   resolution: "micromark-factory-title@npm:2.0.1"
@@ -9726,7 +9860,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"micromark-util-character@npm:^2.0.0":
+"micromark-util-character@npm:^2.0.0, micromark-util-character@npm:^2.1.1":
   version: 2.1.1
   resolution: "micromark-util-character@npm:2.1.1"
   dependencies:
@@ -9787,6 +9921,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"micromark-util-edit-map@npm:^1.0.0":
+  version: 1.0.0
+  resolution: "micromark-util-edit-map@npm:1.0.0"
+  dependencies:
+    micromark-util-types: "npm:^2.0.0"
+  checksum: 10c0/5f6caaa4d8a3c5b95632c8ab66ffaa488d496583ba37bbf7f5f7dd5c7bc3a5c51af97bc5767aa92c6aa906c5c031f0b09a5239284a6d0f1707d4f953bb7d8e4e
+  languageName: node
+  linkType: hard
+
 "micromark-util-encode@npm:^2.0.0":
   version: 2.0.1
   resolution: "micromark-util-encode@npm:2.0.1"
@@ -9794,7 +9937,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"micromark-util-events-to-acorn@npm:^2.0.0":
+"micromark-util-events-to-acorn@npm:^2.0.0, micromark-util-events-to-acorn@npm:^2.0.3":
   version: 2.0.3
   resolution: "micromark-util-events-to-acorn@npm:2.0.3"
   dependencies:
@@ -9871,6 +10014,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"micromark-util-types@npm:^2.0.2, micromark-util-types@npm:^2.0.3":
+  version: 2.0.3
+  resolution: "micromark-util-types@npm:2.0.3"
+  checksum: 10c0/fc37f4e5d58c06bb6dba16b608abbf8db6949a141bd21802c1110121ef7c093811145de2e22fc277cce8ba5e5a38788e14b5f0d142ef1cd0fcfd918ce6c7940c
+  languageName: node
+  linkType: hard
+
 "micromark@npm:^4.0.0":
   version: 4.0.2
   resolution: "micromark@npm:4.0.2"
@@ -9893,6 +10043,32 @@ __metadata:
     micromark-util-symbol: "npm:^2.0.0"
     micromark-util-types: "npm:^2.0.0"
   checksum: 10c0/07462287254219d6eda6eac8a3cebaff2994e0575499e7088027b825105e096e4f51e466b14b2a81b71933a3b6c48ee069049d87bc2c2127eee50d9cc69e8af6
+  languageName: node
+  linkType: hard
+
+"micromark@npm:^4.0.2":
+  version: 4.0.3
+  resolution: "micromark@npm:4.0.3"
+  dependencies:
+    "@types/debug": "npm:^4.0.0"
+    debug: "npm:^4.0.0"
+    decode-named-character-reference: "npm:^1.0.0"
+    devlop: "npm:^1.0.0"
+    micromark-core-commonmark: "npm:^2.0.0"
+    micromark-factory-space: "npm:^2.0.0"
+    micromark-util-character: "npm:^2.0.0"
+    micromark-util-chunked: "npm:^2.0.0"
+    micromark-util-combine-extensions: "npm:^2.0.0"
+    micromark-util-decode-numeric-character-reference: "npm:^2.0.0"
+    micromark-util-edit-map: "npm:^1.0.0"
+    micromark-util-encode: "npm:^2.0.0"
+    micromark-util-normalize-identifier: "npm:^2.0.0"
+    micromark-util-resolve-all: "npm:^2.0.0"
+    micromark-util-sanitize-uri: "npm:^2.0.0"
+    micromark-util-subtokenize: "npm:^2.0.0"
+    micromark-util-symbol: "npm:^2.0.0"
+    micromark-util-types: "npm:^2.0.0"
+  checksum: 10c0/f1710d5c255e3d20127127223263aee539a04c3ca7423019d18f668656cd82eb9282362cf281cac31b7e9b282d04e297c17bf3e302201e2621ed32af24e69ba9
   languageName: node
   linkType: hard
 
@@ -10728,20 +10904,21 @@ __metadata:
   languageName: node
   linkType: hard
 
-"platejs@npm:^49.0.19":
-  version: 49.1.5
-  resolution: "platejs@npm:49.1.5"
+"platejs@npm:^53.5.8":
+  version: 53.5.8
+  resolution: "platejs@npm:53.5.8"
   dependencies:
-    "@platejs/core": "npm:49.1.5"
-    "@platejs/slate": "npm:49.0.2"
-    "@platejs/utils": "npm:49.1.5"
-    "@udecode/react-hotkeys": "npm:37.0.0"
-    "@udecode/react-utils": "npm:49.0.15"
-    "@udecode/utils": "npm:47.2.7"
+    "@platejs/core": "npm:^53.5.8"
+    "@platejs/slate": "npm:^53.5.8"
+    "@platejs/utils": "npm:^53.5.8"
+    "@udecode/react-hotkeys": "npm:^52.0.11"
+    "@udecode/react-utils": "npm:^52.3.4"
+    "@udecode/utils": "npm:^52.3.4"
+    react-compiler-runtime: "npm:^1.0.0"
   peerDependencies:
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/6fd9bcf47e785f19e6133b8efddacfdacee2e2ea2c1c786fcbf00735f6367aea033472661687527e99198a77642dca394baa789bcd3cd1dce9ef4493aa613135
+  checksum: 10c0/9274bcc3ee2a1a789e4d13b0e9f0d4883b0de9006b11abaf7b2defe251ef5a1f7046959cc8478407652ce3db13912c710d6c1201667242e34c120fee789bae9d
   languageName: node
   linkType: hard
 
@@ -11059,6 +11236,15 @@ __metadata:
   dependencies:
     performance-now: "npm:^2.1.0"
   checksum: 10c0/337f0853c9e6a77647b0f499beedafea5d6facfb9f2d488a624f88b03df2be72b8a0e7f9118a3ff811377d534912039a3311815700d2b6d2313f82f736f9eb6e
+  languageName: node
+  linkType: hard
+
+"react-compiler-runtime@npm:^1.0.0":
+  version: 1.0.0
+  resolution: "react-compiler-runtime@npm:1.0.0"
+  peerDependencies:
+    react: ^17.0.0 || ^18.0.0 || ^19.0.0 || ^0.0.0-experimental
+  checksum: 10c0/e081192380ae32d18bebaf341071ae8aecf80f4401b188f80e4b77e8d8995bb4c7175b8c3f75e8307019eac2015edf45c7999f788dcfcd99fdbe2ba9a2d465a4
   languageName: node
   linkType: hard
 
@@ -11869,9 +12055,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"slate-dom@npm:0.116.0":
-  version: 0.116.0
-  resolution: "slate-dom@npm:0.116.0"
+"slate-dom@npm:0.147.3":
+  version: 0.147.3
+  resolution: "slate-dom@npm:0.147.3"
   dependencies:
     "@juggle/resize-observer": "npm:^3.4.0"
     direction: "npm:^1.0.4"
@@ -11881,25 +12067,23 @@ __metadata:
     scroll-into-view-if-needed: "npm:^3.1.0"
     tiny-invariant: "npm:1.3.1"
   peerDependencies:
-    slate: ">=0.99.0"
-  checksum: 10c0/ad256c1ac305a5304cd2b7d82ada470ec611a3786d2da836c380ebd1c4c62054a8ab889e3b7a11484bdffd41c2caaf9c07d5df8d70687771ac87820a98ecac22
+    slate: ">=0.121.0"
+  checksum: 10c0/a7a1b1b90d3e4289b1029bc045ab49147998c3519e9283449a4f8de75e39c04ab47a1b4ec278ce058925a815766a2804009cc4d0098e3f80eb8d2ac94e094aa1
   languageName: node
   linkType: hard
 
-"slate-hyperscript@npm:0.100.0":
-  version: 0.100.0
-  resolution: "slate-hyperscript@npm:0.100.0"
-  dependencies:
-    is-plain-object: "npm:^5.0.0"
+"slate-hyperscript@npm:0.138.3":
+  version: 0.138.3
+  resolution: "slate-hyperscript@npm:0.138.3"
   peerDependencies:
-    slate: ">=0.65.3"
-  checksum: 10c0/f57f5d5a9585728847473687927d4592f313b3fd14806ae7afbe1d86d7127a3d280b342706c49ed6c398b4a7603a163fe35490946a74fba007e36f38d324b73b
+    slate: ">=0.114.3"
+  checksum: 10c0/535dc4dcbba2d80ad0c15c199826b4169ee95e63bec9e0b4deb276f602277564c9e9a5d7f0e016adfda271cabe08447a08b8c6ed0b174301cf869fbfa4d004a2
   languageName: node
   linkType: hard
 
-"slate-react@npm:0.117.1":
-  version: 0.117.1
-  resolution: "slate-react@npm:0.117.1"
+"slate-react@npm:0.147.7":
+  version: 0.147.7
+  resolution: "slate-react@npm:0.147.7"
   dependencies:
     "@juggle/resize-observer": "npm:^3.4.0"
     direction: "npm:^1.0.4"
@@ -11908,21 +12092,25 @@ __metadata:
     scroll-into-view-if-needed: "npm:^3.1.0"
     tiny-invariant: "npm:1.3.1"
   peerDependencies:
+    "@types/lodash": ^4.14.0
+    "@types/react": ">=18.0.0"
     react: ">=18.2.0"
     react-dom: ">=18.2.0"
-    slate: ">=0.114.0"
-    slate-dom: ">=0.116.0"
-  checksum: 10c0/7feed8bece3a9fb0e0d0b6c84d175c6b863bd4eaabc317173e1fa5534309416e85a12e456362644132f87416efad474ebcb6c5f4b3a52037e5a6324d5644be78
+    slate: ">=0.121.0"
+    slate-dom: ">=0.141.0"
+  peerDependenciesMeta:
+    "@types/lodash":
+      optional: true
+    "@types/react":
+      optional: true
+  checksum: 10c0/094cabc8e2ff63820b017ce61e20b2ef6da76e0efe5f5e6502bcecf3c6d78c0aa02cff73401e88b15f8154bd3cbf98713450954be5b937d6f67af9b739d599f8
   languageName: node
   linkType: hard
 
-"slate@npm:0.117.0":
-  version: 0.117.0
-  resolution: "slate@npm:0.117.0"
-  dependencies:
-    immer: "npm:^10.0.3"
-    tiny-warning: "npm:^1.0.3"
-  checksum: 10c0/7e1251bc814a7237a7b6d2f0c631a8f7ee5317d9fdb6ffa1b1d97178adc5648789d6b2059a3fb2590967799b3e6105832c4d160aa68723929ce85320a7c18701
+"slate@npm:0.147.7":
+  version: 0.147.7
+  resolution: "slate@npm:0.147.7"
+  checksum: 10c0/e8d64ffac9f87b78edd02b7842b73ddc5f34e9cfcfba303410775aac9bd99342b2d1b4ff43cb65f5e52f5b372594eaa168878316d7aea0659df093f862093fc4
   languageName: node
   linkType: hard
 
@@ -12382,13 +12570,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"tiny-warning@npm:^1.0.3":
-  version: 1.0.3
-  resolution: "tiny-warning@npm:1.0.3"
-  checksum: 10c0/ef8531f581b30342f29670cb41ca248001c6fd7975ce22122bd59b8d62b4fc84ad4207ee7faa95cde982fa3357cd8f4be650142abc22805538c3b1392d7084fa
-  languageName: node
-  linkType: hard
-
 "tinyexec@npm:^0.3.2":
   version: 0.3.2
   resolution: "tinyexec@npm:0.3.2"
@@ -12830,7 +13011,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"unist-util-visit@npm:^5.0.0":
+"unist-util-visit@npm:5.0.0, unist-util-visit@npm:^5.0.0":
   version: 5.0.0
   resolution: "unist-util-visit@npm:5.0.0"
   dependencies:
@@ -13276,9 +13457,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"zustand-x@npm:6.1.0":
-  version: 6.1.0
-  resolution: "zustand-x@npm:6.1.0"
+"zustand-x@npm:6.2.1":
+  version: 6.2.1
+  resolution: "zustand-x@npm:6.2.1"
   dependencies:
     immer: "npm:^10.0.3"
     lodash.mapvalues: "npm:^4.6.0"
@@ -13287,7 +13468,7 @@ __metadata:
     use-sync-external-store: "npm:1.4.0"
   peerDependencies:
     zustand: ">=5.0.2"
-  checksum: 10c0/713c8e728fdad4cdab3bdd06c57ed33e77471bbcadee3697f19a75211f872dace2bc7df666ef5908097defe71693b54252c456ce1b72af16f850d9b33d37807b
+  checksum: 10c0/0a6b2f665061a15abd80d4e0f748f9314971cc033a93759687e0a2e563a7b56756c91184f5e877c2ca9042ee03dc5d46a083d31389e6ce780a5fe1d2b2fe90ff
   languageName: node
   linkType: hard
 
