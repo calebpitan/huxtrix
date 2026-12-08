@@ -1,4 +1,4 @@
-import { BuildColumns, BuildExtraConfigColumns, sql } from 'drizzle-orm'
+import { BuildColumns, BuildExtraConfigColumns } from 'drizzle-orm'
 import { PgColumn, PgColumnBuilderBase, PgTableExtraConfigValue } from 'drizzle-orm/pg-core'
 import { PgTableFn, PgTableWithColumns, pgTable, timestamp, varchar } from 'drizzle-orm/pg-core'
 import { PgColumnsBuilders } from 'drizzle-orm/pg-core/columns/all'
@@ -187,12 +187,12 @@ export function DataStructureProxy<DS extends Record<string, any>>() {
 
   return new Proxy(DataStructureProxy, {
     construct(target, args, newTarget) {
-      const constructed: DataStructureProxy = Reflect.construct(target, args, newTarget)
+      const constructed = Reflect.construct(target, args, newTarget) as DataStructureProxy
 
       return new Proxy(constructed, {
         get(target, key) {
-          if (key in target) return Reflect.get(target, key)
-          return Reflect.get(target.__data__, key)
+          if (key in target) return Reflect.get(target, key) as unknown
+          return Reflect.get(target.__data__, key) as unknown
         },
       })
     },

@@ -6,9 +6,9 @@ import { CreatePlateController } from './plate-controller'
 import { PublishRequestProvider } from './publish/request'
 
 export interface CreateLayoutProps {
-  children: React.ReactElement
-  sidebar: React.ReactElement
-  appbar: React.ReactElement
+  children: React.ReactNode
+  sidebar: React.ReactNode
+  appbar: React.ReactNode
 }
 
 export default function CreateLayout({ children, sidebar, appbar }: CreateLayoutProps) {
@@ -26,7 +26,7 @@ export default function CreateLayout({ children, sidebar, appbar }: CreateLayout
               {children}
             </div>
 
-            {sidebar}
+            <>{sidebar}</>
           </PageLayout>
         </PublishRequestProvider>
       </CreatePlateController>

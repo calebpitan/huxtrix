@@ -1,8 +1,8 @@
-import { MiddlewareConfig, NextMiddleware, NextRequest, NextResponse } from 'next/server'
+import { NextProxy, NextRequest, NextResponse, ProxyConfig } from 'next/server'
 
 // import { auth } from '@/lib/auth'
 
-export const config: MiddlewareConfig = {
+export const config: ProxyConfig = {
   matcher: [
     /*
      * Match all request paths except for the ones starting with:
@@ -17,7 +17,7 @@ export const config: MiddlewareConfig = {
 
 const AUTH_PATHS = new Set(['/signin', '/signup'])
 
-export const middleware: NextMiddleware = (request: NextRequest) => {
+export const proxy: NextProxy = (request: NextRequest) => {
   const headers = new Headers(request.headers)
   headers.set('x-pathname', request.nextUrl.pathname)
   headers.set('x-url', request.nextUrl.toString())

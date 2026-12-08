@@ -1,2 +1,5 @@
 apps/**/components/ui
 apps/**/components/editor
+
+# Written by next dev (agentRules); Prettier rewrapping it makes every dev run dirty the tree
+apps/www/AGENTS.md
