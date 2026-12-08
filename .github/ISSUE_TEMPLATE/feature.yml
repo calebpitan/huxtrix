@@ -1,0 +1,146 @@
+name: Feature
+description: A new capability, or a change to how an existing feature behaves.
+title: 'feat: '
+labels: ['feature', 'triage']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A feature ticket is ready when it carries enough to plan the implementation: the problem,
+        the design, the architecture decisions, a structural plan, and acceptance criteria.
+        Sections can start rough. Fill them in before the ticket gets the `ready` label.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What a person cannot do today, or what hurts. Who it is for. No solution yet.
+      placeholder:
+        Authors who post photo essays have to insert images one at a time and cannot group them.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: The solution in a few sentences, from the point of view of the person using it.
+    validations:
+      required: true
+
+  - type: textarea
+    id: stories
+    attributes:
+      label: User stories
+      description: One per line.
+      placeholder: |
+        - As an author, I can attach a gallery to a short post so readers can swipe through it.
+        - As a reader, I can open any image in a gallery full screen.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Triage turns this into `area:` labels. Pick every area the change touches.
+      multiple: true
+      options:
+        - create (editor, post composer, publish)
+        - feed and home
+        - profile
+        - auth
+        - api and tRPC
+        - datasource and migrations
+        - logger
+        - tooling, build, and CI
+        - docs
+    validations:
+      required: true
+
+  - type: textarea
+    id: design
+    attributes:
+      label: Design
+      description: |
+        Figma or other design links, and exported frames dragged in here. Cover every state the
+        design defines: empty, loading, error, mobile. Write "No design" for a technical feature.
+      placeholder: |
+        - Figma: https://www.figma.com/design/...
+        - States covered: default, empty, uploading, error, mobile
+    validations:
+      required: true
+
+  - type: textarea
+    id: architecture
+    attributes:
+      label: Architecture decisions
+      description: |
+        Each decision with the options considered, the choice, and why. These move into
+        `docs/internal/<feature>.md` when the feature ships.
+      placeholder: |
+        - **Where galleries are stored.** Options: a JSON column on posts, a post_media table.
+          Chosen: post_media, because images are reordered and queried on their own.
+
+  - type: textarea
+    id: structure
+    attributes:
+      label: Structural plan
+      description: |
+        A guide for the implementation plan, not the plan itself. Fill in what applies and delete
+        the rest.
+      value: |
+        - Data model and migrations (`packages/datasource`):
+        - API and tRPC procedures (`packages/trpc`):
+        - Pages and routes (`apps/www/src/app`):
+        - Components (`components/` for reusable bases, `compositions/` for domain components):
+        - Auth and permissions:
+        - Packages and dependencies added:
+        - Rollout, flags, or data backfill:
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: |
+        Observable checks. Each one should be testable by someone other than the implementer.
+        The PR that closes this ticket ticks them in its test plan.
+      placeholder: |
+        - [ ] An author can attach up to 10 images to a short post
+        - [ ] Reordering images in the composer is reflected after publish
+        - [ ] A failed upload shows an error and keeps the other images
+    validations:
+      required: true
+
+  - type: dropdown
+    id: docs
+    attributes:
+      label: Documentation
+      description: Which docs this feature ships with, per the feature-implementation skill.
+      options:
+        - Internal doc only (technical feature)
+        - Internal and user doc (a person using the app can see or do it)
+    validations:
+      required: true
+
+  - type: textarea
+    id: scope
+    attributes:
+      label: Out of scope
+      description: What this ticket deliberately does not do. Link follow-up issues.
+
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: Dependencies and risks
+      description: Issues this is blocked by, external services, and what could go wrong.
+      placeholder: |
+        - Blocked by #
+        - Risk:
+
+  - type: textarea
+    id: questions
+    attributes:
+      label: Open questions
+      description:
+        Anything that must be answered before the ticket is ready. One per line, as a checklist.
+      placeholder: |
+        - [ ] Do galleries count against the upload quota?
