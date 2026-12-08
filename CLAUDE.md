@@ -32,7 +32,10 @@ There is no root test script.
   `feature-implementation` skill.
 - Implement UI from a design with the `implement-design` skill.
 - Write components with the `react-components` skill: props as an interface, and event handlers
-  longer than one line as named `handle*` const arrow functions.
+  that are more than a short inline call as named `handle*` const arrow functions, named for what
+  they do.
+- File and read tickets with the `write-issue` skill. GitHub Issues is the tracker; see
+  `docs/internal/issue-tracking.md`.
 - Open pull requests with the `create-pr` skill.
 - Address review comments on a pull request with the `address-pr-comments` skill.
 

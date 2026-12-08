@@ -95,7 +95,12 @@ The title uses the same subject style as the commit.
 Write what a reviewer has to verify. Do not list files. End the body with the attribution lines the
 session specifies.
 
+When the work comes from an issue, the body starts with `Closes #<n>` and the test plan covers the
+issue's acceptance criteria. Leave the line out when there is no issue.
+
 ```markdown
+Closes #<n>
+
 ## Summary
 
 - One to three bullets. Each bullet is a behavior change.
