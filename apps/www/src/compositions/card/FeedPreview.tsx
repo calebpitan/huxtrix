@@ -1,6 +1,6 @@
 import { HTMLAttributes } from 'react'
 
-import { Bookmark, Flag, Gift, Link, MoreVertical, Share, ThumbsUp } from 'lucide-react'
+import { Bookmark, EllipsisVertical, Flag, Gift, Link, Share, ThumbsUp } from 'lucide-react'
 
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
@@ -67,7 +67,7 @@ export const FeedPreviewCard = ({
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon" aria-label="More options" className="rounded-full">
-              <MoreVertical className="h-5 w-5" />
+              <EllipsisVertical className="h-5 w-5" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="bg-muted/80 backdrop-blur-sm">
