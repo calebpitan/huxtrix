@@ -9,6 +9,7 @@ export interface Callsite {
 const RESERVED = ['file', 'line', 'column'] as const
 
 export function withCallsite(fields: LogFields | undefined, site: Callsite | undefined): LogFields {
+  debugger
   const next: LogFields = { ...fields }
   for (const key of RESERVED) delete next[key]
   if (!site) return next
