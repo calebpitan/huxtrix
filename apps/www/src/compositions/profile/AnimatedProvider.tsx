@@ -92,7 +92,7 @@ export interface AnimatedProfileRefs {
 }
 
 export interface AnimatedProfileProviderProps {
-  profile: Promise<Profile>
+  profile: Profile
   children: ReactNode
 }
 
@@ -150,8 +150,7 @@ export function AnimatedProfileProvider({
   children,
   profile: defaultProfile,
 }: AnimatedProfileProviderProps) {
-  const _profile = use(defaultProfile)
-  const [profile, setProfile] = useState<Profile>(() => _profile)
+  const [profile, setProfile] = useState<Profile>(defaultProfile)
   const [refs, setRefs] = useState<Partial<AnimatedProfileRefs>>({})
 
   const [mode, setMode] = useState<'primary' | 'alternate'>('primary')
