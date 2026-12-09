@@ -1,6 +1,6 @@
 'use client'
 
-import { type RefObject, createContext, use, useMemo, useRef, useState } from 'react'
+import { type RefObject, createContext, use, useEffect, useMemo, useRef, useState } from 'react'
 
 export type DraftType = 'post' | 'article'
 export type DraftVisibility = 'everyone' | 'channel'
@@ -110,13 +110,18 @@ interface TextEditorProviderProps {
 }
 
 export function TextEditorProvider({ children }: TextEditorProviderProps) {
-  const controllerRef = useRef<TextEditorController>(new TextEditorController())
+  const [controller] = useState(() => new TextEditorController())
   const [draft, setDraft] = useState<Draft>(initialDraft)
   const [mode, setMode] = useState<EditorMode>('edit')
   const [savedDraft, setSavedDraft] = useState<Draft | null>(null)
   const draftRef = useRef(draft)
-  draftRef.current = draft
   const saved = savedDraft !== null && draftsEqual(draft, savedDraft)
+
+  // `updateDraft` writes the next draft to the ref as it computes it, so a handler that runs before
+  // the next render reads it. This keeps the ref on the committed draft after every render.
+  useEffect(() => {
+    draftRef.current = draft
+  }, [draft])
 
   const contextValue = useMemo<TextEditorContextType>(() => {
     const updateDraft = (partial: Partial<Draft>) => {
@@ -128,7 +133,7 @@ export function TextEditorProvider({ children }: TextEditorProviderProps) {
     }
 
     return {
-      controller: controllerRef.current,
+      controller,
       state: { mode },
       draft,
       draftRef,
@@ -144,7 +149,7 @@ export function TextEditorProvider({ children }: TextEditorProviderProps) {
         setMode((current) => (current === 'edit' ? 'preview' : 'edit'))
       },
     }
-  }, [draft, mode, saved])
+  }, [controller, draft, mode, saved])
 
   return <TextEditorContext value={contextValue}>{children}</TextEditorContext>
 }

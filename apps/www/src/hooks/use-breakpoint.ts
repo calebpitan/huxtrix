@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 
 export type Breakpoint = 'base' | 'sm' | 'md' | 'lg' | 'xl' | '2xl'
 
@@ -39,24 +39,24 @@ export function getBreakpointRange(width: number, min: Breakpoint, max: Breakpoi
  * @returns boolean indicating if the viewport matches the breakpoint
  */
 export function useBreakpoint(breakpoint: Breakpoint): boolean {
-  const [matches, setMatches] = useState(() => {
+  const subscribe = useCallback(
+    (onChange: () => void) => {
+      const mediaQuery = getMediaQueryList(breakpoint)
+      mediaQuery.addEventListener('change', onChange)
+      return () => mediaQuery.removeEventListener('change', onChange)
+    },
+    [breakpoint],
+  )
+
+  // The same function serves as the server snapshot, which React also reads on the client while
+  // hydrating. It answers `false` only where there is no window, so the first client render sees
+  // the real match, as it did when this was a `useState` initializer.
+  const getMatches = () => {
     if (typeof window === 'undefined') return false
     return getMediaQueryList(breakpoint).matches
-  })
+  }
 
-  useEffect(() => {
-    const mediaQuery = getMediaQueryList(breakpoint)
-    setMatches(mediaQuery.matches)
-
-    const handler = (event: MediaQueryListEvent) => {
-      setMatches(event.matches)
-    }
-
-    mediaQuery.addEventListener('change', handler)
-    return () => mediaQuery.removeEventListener('change', handler)
-  }, [breakpoint])
-
-  return matches
+  return useSyncExternalStore(subscribe, getMatches, getMatches)
 }
 
 /**

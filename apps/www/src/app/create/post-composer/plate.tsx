@@ -1,6 +1,6 @@
 'use client'
 
-import { type ComponentProps, type ReactNode, useCallback, useRef } from 'react'
+import { type ComponentProps, type ReactNode, useCallback, useRef, useState } from 'react'
 
 import { CodePlugin } from '@platejs/basic-nodes/react'
 
@@ -46,13 +46,16 @@ interface PostComposerPlateProps {
 
 export function PostComposerPlate({ children }: PostComposerPlateProps) {
   const { draft, setContent, state } = useTextEditor()
-  const initialValueRef = useRef(postParagraphValue(draft.body))
-  const baselineRef = useRef(serializePostBody(initialValueRef.current))
+  // The value the editor starts with and its serialized form, read once from the draft on mount.
+  const [initial] = useState(() => {
+    const value = postParagraphValue(draft.body)
+    return { value, baseline: serializePostBody(value) }
+  })
   const editedRef = useRef(false)
   const previewing = state.mode === 'preview'
 
   const editor = usePlateEditor({
-    value: initialValueRef.current,
+    value: initial.value,
     plugins: PostComposerKit,
   })
 
@@ -60,12 +63,12 @@ export function PostComposerPlate({ children }: PostComposerPlateProps) {
     ({ value }) => {
       const next = serializePostBody(value)
       if (!editedRef.current) {
-        if (next === baselineRef.current) return
+        if (next === initial.baseline) return
         editedRef.current = true
       }
       setContent(next)
     },
-    [setContent],
+    [initial.baseline, setContent],
   )
 
   return (

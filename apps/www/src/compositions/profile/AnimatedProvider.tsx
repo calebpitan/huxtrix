@@ -1,6 +1,6 @@
 'use client'
 
-import { ReactNode, RefObject, createContext, use, useCallback, useEffect } from 'react'
+import { ReactNode, RefObject, createContext, use, useCallback } from 'react'
 import { useMemo, useRef, useState } from 'react'
 
 import { MotionValue, motionValue, useMotionValueEvent, useScroll } from 'motion/react'
@@ -152,6 +152,7 @@ export function AnimatedProfileProvider({
 }: AnimatedProfileProviderProps) {
   const [profile, setProfile] = useState<Profile>(defaultProfile)
   const [refs, setRefs] = useState<Partial<AnimatedProfileRefs>>({})
+  const registeredRefsRef = useRef<Partial<AnimatedProfileRefs>>({})
 
   const [mode, setMode] = useState<'primary' | 'alternate'>('primary')
   const [scrollDirection, setScrollDirection] = useState<'down' | 'up'>('down')
@@ -195,17 +196,17 @@ export function AnimatedProfileProvider({
   // progress between 0 and 1 means a signal is being transmitted.
   // This represents the signal state using a binary output of 0 for no signal and 1 for signal
   const signal = useTransform(() => meter(scrollYProgress.get()))
-  const boundedScrollYRef = useRef<MotionValue<number>>(scrollY)
+  const [signalScrollY, setSignalScrollY] = useState<MotionValue<number>>(scrollY)
 
   // Tracks scroll-y for as long as there's a signal, since original scroll-y isn't clamped.
-  // This keeps a ref that is kept within the bounds of the signal
+  // This keeps a motion value that is kept within the bounds of the signal
   // If facing any issues with header going out of bounds try creating a new motion value from scroll-y
-  boundedScrollYRef.current = signal.get() === 1 ? scrollY : boundedScrollYRef.current
+  const boundedScrollY = signal.get() === 1 ? scrollY : signalScrollY
 
   const motion: AnimatedProfileMotion = useAnimatedProfileMotion({
     x,
     y,
-    boundedScrollY: boundedScrollYRef.current,
+    boundedScrollY,
     scrollDirection,
     scrollY,
     scrollYProgress,
@@ -250,8 +251,23 @@ export function AnimatedProfileProvider({
     setProfile((prev) => ({ ...prev, ...profile }))
   }, [])
 
+  // The parts register their refs from an effect, so their elements are in the document by the
+  // time this runs. The sizes are measured here, with the registration, once all three are known.
   const updateRefs = useCallback((refs: Partial<AnimatedProfileRefs>) => {
-    setRefs((prev) => ({ ...prev, ...refs }))
+    const registered = { ...registeredRefsRef.current, ...refs }
+    registeredRefsRef.current = registered
+    setRefs(registered)
+
+    const { header, sidebar, anchor } = registered
+    if (!header?.current || !sidebar?.current || !anchor?.current) return
+
+    setInitialSizes({
+      // the scroll container
+      container: document.documentElement.getBoundingClientRect(),
+      header: header.current.getBoundingClientRect(),
+      anchor: anchor.current.getBoundingClientRect(),
+      sidebar: sidebar.current.getBoundingClientRect(),
+    })
   }, [])
 
   const contextValue = useMemo(() => {
@@ -269,28 +285,13 @@ export function AnimatedProfileProvider({
   // Updates the latest scroll-y at the point of begin and end of signal stream,
   // which is 1 and 0 respectively
   useMotionValueEvent(signal, 'change', () => {
-    boundedScrollYRef.current = scrollY
+    setSignalScrollY(scrollY)
   })
   useMotionValueEvent(scrollY, 'change', (current) => {
     const diff = current - (scrollY.getPrevious() ?? 0)
     setScrollDirection(diff > 0 ? 'down' : 'up')
   })
   useMotionValueEvent(scrollYProgress, 'change', handleScrollYProgressChange)
-
-  useEffect(() => {
-    const { header, sidebar, anchor } = refs
-    if (!header?.current || !sidebar?.current || !anchor?.current) return
-
-    const sizes: typeof initialSizes = {
-      // the scroll container
-      container: document.documentElement.getBoundingClientRect(),
-      header: header.current.getBoundingClientRect(),
-      anchor: anchor.current.getBoundingClientRect(),
-      sidebar: sidebar.current.getBoundingClientRect(),
-    }
-
-    setInitialSizes(sizes)
-  }, [refs])
 
   return <AnimatedProfileContext value={contextValue}>{children}</AnimatedProfileContext>
 }
