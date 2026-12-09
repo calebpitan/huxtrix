@@ -7,7 +7,9 @@ export function useAnimationFrame(): FrameCallbackFn
 export function useAnimationFrame(callback: FrameCallback): FrameCallbackFn
 export function useAnimationFrame(callback: FrameCallback | null = null): FrameCallbackFn {
   const frameIdRef = useRef<number>(0)
-  const [task, setTask] = useState<FrameCallback | null>(callback)
+  // A function handed to `useState` or its setter is called as an initializer or updater, and its
+  // return value is what gets stored. Wrapping the callback stores the callback itself.
+  const [task, setTask] = useState<FrameCallback | null>(() => callback)
 
   useEffect(() => {
     if (!task) return
@@ -15,5 +17,5 @@ export function useAnimationFrame(callback: FrameCallback | null = null): FrameC
     return () => cancelAnimationFrame(frameIdRef.current)
   }, [task])
 
-  return useCallback((callback: FrameCallback) => setTask(callback), [])
+  return useCallback((callback: FrameCallback) => setTask(() => callback), [])
 }
