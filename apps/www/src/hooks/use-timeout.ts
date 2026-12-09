@@ -12,7 +12,7 @@ export function useTimeout(
   callbackOrInterval: TimeoutCallback | number | null = null,
   interval?: number,
 ): TimeoutCallbackFn {
-  const id = React.useRef<NodeJS.Timeout>(null)
+  const idRef = React.useRef<NodeJS.Timeout>(null)
   const callback = isFn(callbackOrInterval) ? callbackOrInterval : null
   const timeout = typeof callbackOrInterval === 'number' ? callbackOrInterval : interval
   const [task, setTask] = React.useState<Record<'fn', TimeoutCallback | null>>({ fn: callback })
@@ -20,9 +20,9 @@ export function useTimeout(
   React.useEffect(() => {
     const fn = task.fn
     if (!fn) return
-    id.current = setTimeout(() => fn(timeout), timeout)
+    idRef.current = setTimeout(() => fn(timeout), timeout)
     return () => {
-      void (id.current !== null && clearTimeout(id.current))
+      void (idRef.current !== null && clearTimeout(idRef.current))
     }
   }, [task, timeout])
 

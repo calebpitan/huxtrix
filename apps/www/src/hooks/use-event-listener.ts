@@ -40,10 +40,10 @@ export function useEventListener(
     (l: typeof listener) => (isFn(l) ? l : (e: Event) => l.handleEvent(e)),
     [],
   )
-  const savedListener = useRef(resolveListener(listener))
+  const savedListenerRef = useRef(resolveListener(listener))
 
   useEffect(() => {
-    savedListener.current = resolveListener(listener)
+    savedListenerRef.current = resolveListener(listener)
   }, [listener, resolveListener])
 
   useEffect(() => {
@@ -51,7 +51,7 @@ export function useEventListener(
 
     if (!targetElement?.addEventListener) return
 
-    const eventListener: typeof listener = (event) => savedListener.current(event)
+    const eventListener: typeof listener = (event) => savedListenerRef.current(event)
 
     targetElement.addEventListener(event, eventListener, {
       capture: options?.capture,

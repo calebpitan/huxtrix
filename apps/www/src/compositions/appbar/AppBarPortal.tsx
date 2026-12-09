@@ -13,19 +13,19 @@ export interface AppBarPortalProps {
 
 export function AppBarPortal(props: AppBarPortalProps) {
   const [mounted, setMounted] = useState(false)
-  const container = useRef<Element[]>([])
+  const containerRef = useRef<Element[]>([])
 
   useEffect(() => {
     if (Array.isArray(props.slots)) {
-      container.current = props.slots
+      containerRef.current = props.slots
         .map((s) => document.querySelector(`#${s}`))
         .filter((el) => el !== null)
     } else {
       const element = document.querySelector(`#${props.slots}`)
-      container.current = element ? [element] : container.current
+      containerRef.current = element ? [element] : containerRef.current
     }
     setMounted(true)
   }, [props.slots])
 
-  return mounted ? container.current.map((node) => createPortal(props.children, node)) : null
+  return mounted ? containerRef.current.map((node) => createPortal(props.children, node)) : null
 }

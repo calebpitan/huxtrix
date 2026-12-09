@@ -12,7 +12,7 @@ import { revokeBlob } from '../post-composer/blob'
 
 export function PublishCoverField() {
   const inputRef = useRef<HTMLInputElement>(null)
-  const dragDepth = useRef(0)
+  const dragDepthRef = useRef(0)
   const [dragging, setDragging] = useState(false)
   const { draft, updateDraft } = useTextEditor()
   const coverUrl = draft.coverUrl
@@ -35,21 +35,21 @@ export function PublishCoverField() {
 
   const handleDragEnter = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault()
-    dragDepth.current += 1
+    dragDepthRef.current += 1
     setDragging(true)
   }
 
   const handleDragLeave = () => {
-    dragDepth.current -= 1
-    if (dragDepth.current <= 0) {
-      dragDepth.current = 0
+    dragDepthRef.current -= 1
+    if (dragDepthRef.current <= 0) {
+      dragDepthRef.current = 0
       setDragging(false)
     }
   }
 
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault()
-    dragDepth.current = 0
+    dragDepthRef.current = 0
     setDragging(false)
     choose(event.dataTransfer.files?.[0])
   }

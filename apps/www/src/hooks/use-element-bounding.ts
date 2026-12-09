@@ -15,7 +15,7 @@ export interface ElementBounding {
 }
 
 export function useElementBounding(target?: RefObject<HTMLElement | null>): ElementBounding {
-  const observer = useRef<ResizeObserver | null>(null)
+  const observerRef = useRef<ResizeObserver | null>(null)
   const [bounding, setBounding] = useState<Omit<ElementBounding, 'stop'>>({
     x: 0,
     y: 0,
@@ -62,10 +62,10 @@ export function useElementBounding(target?: RefObject<HTMLElement | null>): Elem
     updateBounding()
 
     // Update on resize
-    observer.current = new ResizeObserver(() => {
+    observerRef.current = new ResizeObserver(() => {
       updateBounding()
     })
-    observer.current.observe(target.current)
+    observerRef.current.observe(target.current)
 
     // Update on scroll
     window.addEventListener('scroll', updateBounding, { passive: true })
@@ -74,8 +74,8 @@ export function useElementBounding(target?: RefObject<HTMLElement | null>): Elem
     window.addEventListener('resize', updateBounding, { passive: true })
 
     return () => {
-      observer.current?.disconnect()
-      observer.current = null
+      observerRef.current?.disconnect()
+      observerRef.current = null
       window.removeEventListener('scroll', updateBounding)
       window.removeEventListener('resize', updateBounding)
     }
@@ -84,8 +84,8 @@ export function useElementBounding(target?: RefObject<HTMLElement | null>): Elem
   return {
     ...bounding,
     stop: () => {
-      observer.current?.disconnect()
-      observer.current = null
+      observerRef.current?.disconnect()
+      observerRef.current = null
       window.removeEventListener('scroll', updateBounding)
       window.removeEventListener('resize', updateBounding)
     },

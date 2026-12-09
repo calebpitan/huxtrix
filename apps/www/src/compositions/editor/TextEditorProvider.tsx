@@ -110,7 +110,7 @@ interface TextEditorProviderProps {
 }
 
 export function TextEditorProvider({ children }: TextEditorProviderProps) {
-  const controller = useRef<TextEditorController>(new TextEditorController())
+  const controllerRef = useRef<TextEditorController>(new TextEditorController())
   const [draft, setDraft] = useState<Draft>(initialDraft)
   const [mode, setMode] = useState<EditorMode>('edit')
   const [savedDraft, setSavedDraft] = useState<Draft | null>(null)
@@ -128,7 +128,7 @@ export function TextEditorProvider({ children }: TextEditorProviderProps) {
     }
 
     return {
-      controller: controller.current,
+      controller: controllerRef.current,
       state: { mode },
       draft,
       draftRef,
