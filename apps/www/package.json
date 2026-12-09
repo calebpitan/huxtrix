@@ -67,7 +67,7 @@
     "is-hotkey": "^0.2.0",
     "lodash.isequal": "^4.5.0",
     "lowlight": "^3.3.0",
-    "lucide-react": "^0.511.0",
+    "lucide-react": "^1.89.0",
     "motion": "^12.12.1",
     "next": "^16.5.1",
     "next-navigation-guard": "^0.2.0",
