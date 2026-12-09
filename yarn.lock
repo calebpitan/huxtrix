@@ -2159,7 +2159,7 @@ __metadata:
     drizzle-kit: "npm:^0.31.11"
     drizzle-orm: "npm:^0.45.4"
     neverthrow: "npm:^8.2.0"
-    postgres: "npm:^3.4.7"
+    postgres: "npm:^4.3.0"
     ulid: "npm:^3.0.1"
     zod: "npm:^4.6.7"
   languageName: unknown
@@ -10955,10 +10955,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"postgres@npm:^3.4.7":
-  version: 3.4.7
-  resolution: "postgres@npm:3.4.7"
-  checksum: 10c0/b2e61b1064d38e7e1df8291f6d5a7e11f892a3240e00cf2b5e5542bf9abbfe97f3963164aeb56b42c1ab6b8aae3454c57f5bbc1791df0769375542740a7cde72
+"postgres@npm:^4.3.0":
+  version: 4.3.0
+  resolution: "postgres@npm:4.3.0"
+  checksum: 10c0/c87366952aa7876aa76c4ebedfea37760db2864a5abca1baf08ffa9abdc802f19b61a2051e7ceae0e8baa73b785a6c2c9ff350bb0a17ea201158e637fca346d5
   languageName: node
   linkType: hard
 
