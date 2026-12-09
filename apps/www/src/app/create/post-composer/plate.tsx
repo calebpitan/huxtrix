@@ -46,22 +46,22 @@ interface PostComposerPlateProps {
 
 export function PostComposerPlate({ children }: PostComposerPlateProps) {
   const { draft, setContent, state } = useTextEditor()
-  const initialValue = useRef(postParagraphValue(draft.body))
-  const baseline = useRef(serializePostBody(initialValue.current))
-  const edited = useRef(false)
+  const initialValueRef = useRef(postParagraphValue(draft.body))
+  const baselineRef = useRef(serializePostBody(initialValueRef.current))
+  const editedRef = useRef(false)
   const previewing = state.mode === 'preview'
 
   const editor = usePlateEditor({
-    value: initialValue.current,
+    value: initialValueRef.current,
     plugins: PostComposerKit,
   })
 
   const handleChange = useCallback<NonNullable<ComponentProps<typeof Plate>['onChange']>>(
     ({ value }) => {
       const next = serializePostBody(value)
-      if (!edited.current) {
-        if (next === baseline.current) return
-        edited.current = true
+      if (!editedRef.current) {
+        if (next === baselineRef.current) return
+        editedRef.current = true
       }
       setContent(next)
     },

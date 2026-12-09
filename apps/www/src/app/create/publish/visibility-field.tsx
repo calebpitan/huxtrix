@@ -17,7 +17,7 @@ const options: { value: DraftVisibility; label: string }[] = [
 
 export function PublishVisibilityField() {
   const { draft, updateDraft } = useTextEditor()
-  const itemRefs = useRef<Partial<Record<DraftVisibility, HTMLButtonElement | null>>>({})
+  const itemsRef = useRef<Partial<Record<DraftVisibility, HTMLButtonElement | null>>>({})
 
   function selectVisibility(visibility: DraftVisibility) {
     if (visibility === draft.visibility) return
@@ -36,7 +36,7 @@ export function PublishVisibilityField() {
     if (!next) return
 
     event.preventDefault()
-    itemRefs.current[next.value]?.focus()
+    itemsRef.current[next.value]?.focus()
     selectVisibility(next.value)
   }
 
@@ -55,7 +55,7 @@ export function PublishVisibilityField() {
             <Button
               key={option.value}
               ref={(node: HTMLButtonElement | null) => {
-                itemRefs.current[option.value] = node
+                itemsRef.current[option.value] = node
               }}
               type="button"
               role="radio"

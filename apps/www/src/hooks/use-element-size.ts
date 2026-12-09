@@ -10,7 +10,7 @@ export interface ElementSize {
 }
 
 export function useElementSize(target?: RefObject<HTMLElement | null>): ElementSize {
-  const observer = useRef<ResizeObserver | null>(null)
+  const observerRef = useRef<ResizeObserver | null>(null)
   const [size, setSize] = useState<Omit<ElementSize, 'stop' | 'refresh'>>({
     width: 0,
     height: 0,
@@ -32,15 +32,15 @@ export function useElementSize(target?: RefObject<HTMLElement | null>): ElementS
 
     updateSize()
 
-    observer.current = new ResizeObserver(() => {
+    observerRef.current = new ResizeObserver(() => {
       updateSize()
     })
 
-    observer.current.observe(target.current)
+    observerRef.current.observe(target.current)
 
     return () => {
-      observer.current?.disconnect()
-      observer.current = null
+      observerRef.current?.disconnect()
+      observerRef.current = null
     }
   }, [target, updateSize])
 
@@ -49,8 +49,8 @@ export function useElementSize(target?: RefObject<HTMLElement | null>): ElementS
       width: size.width,
       height: size.height,
       stop: () => {
-        observer.current?.disconnect()
-        observer.current = null
+        observerRef.current?.disconnect()
+        observerRef.current = null
       },
       refresh: () => updateSize(),
     }

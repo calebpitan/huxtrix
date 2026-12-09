@@ -24,8 +24,8 @@ export function ImageViewer(props: ImageViewerProps) {
 
 function ImageViewerDialog({ urls, alt, index, onIndexChange, onClose }: ImageViewerProps) {
   const dialogRef = useRef<HTMLDivElement>(null)
-  const origin = useRef<{ x: number; y: number } | null>(null)
-  const swiped = useRef(false)
+  const originRef = useRef<{ x: number; y: number } | null>(null)
+  const swipedRef = useRef(false)
   const current = Math.min(Math.max(index, 0), Math.max(urls.length - 1, 0))
 
   useEffect(() => {
@@ -65,8 +65,8 @@ function ImageViewerDialog({ urls, alt, index, onIndexChange, onClose }: ImageVi
 
   const handleBackdropClick = (event: MouseEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) return
-    if (swiped.current) {
-      swiped.current = false
+    if (swipedRef.current) {
+      swipedRef.current = false
       return
     }
     onClose()
@@ -75,16 +75,16 @@ function ImageViewerDialog({ urls, alt, index, onIndexChange, onClose }: ImageVi
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'mouse' && event.button !== 0) return
     if ((event.target as HTMLElement).closest('button')) return
-    origin.current = { x: event.clientX, y: event.clientY }
+    originRef.current = { x: event.clientX, y: event.clientY }
   }
 
   const handlePointerUp = (event: PointerEvent<HTMLDivElement>) => {
-    if (!origin.current) return
-    const dx = event.clientX - origin.current.x
-    const dy = event.clientY - origin.current.y
-    origin.current = null
+    if (!originRef.current) return
+    const dx = event.clientX - originRef.current.x
+    const dy = event.clientY - originRef.current.y
+    originRef.current = null
     if (Math.abs(dx) < swipeThreshold || Math.abs(dx) <= Math.abs(dy)) return
-    swiped.current = true
+    swipedRef.current = true
     step(dx < 0 ? current + 1 : current - 1)
   }
 

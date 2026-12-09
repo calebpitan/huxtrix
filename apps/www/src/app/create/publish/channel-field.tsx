@@ -13,7 +13,7 @@ import { usePublishRequest } from './request'
 export function PublishChannelField() {
   const { draft, updateDraft } = useTextEditor()
   const { attempted } = usePublishRequest()
-  const itemRefs = useRef<Partial<Record<string, HTMLButtonElement | null>>>({})
+  const itemsRef = useRef<Partial<Record<string, HTMLButtonElement | null>>>({})
   const missing = draft.channelId === null
   const showError = attempted && missing
 
@@ -40,7 +40,7 @@ export function PublishChannelField() {
         : (index + delta + channelChoices.length) % channelChoices.length
     const next = channelChoices[nextIndex]
     if (!next) return
-    itemRefs.current[next.id]?.focus()
+    itemsRef.current[next.id]?.focus()
     selectChannel(next.id)
   }
 
@@ -73,7 +73,7 @@ export function PublishChannelField() {
             <Button
               key={choice.id}
               ref={(node: HTMLButtonElement | null) => {
-                itemRefs.current[choice.id] = node
+                itemsRef.current[choice.id] = node
               }}
               type="button"
               role="radio"

@@ -15,7 +15,7 @@ const draftTypes: { value: DraftType; label: string; icon: typeof PenLine }[] = 
 
 export function DraftTypeToggle() {
   const editor = useTextEditor()
-  const itemRefs = useRef<Partial<Record<DraftType, HTMLButtonElement | null>>>({})
+  const itemsRef = useRef<Partial<Record<DraftType, HTMLButtonElement | null>>>({})
   const { draft, state } = editor
 
   function selectType(type: DraftType) {
@@ -36,7 +36,7 @@ export function DraftTypeToggle() {
     if (!next) return
 
     event.preventDefault()
-    itemRefs.current[next.value]?.focus()
+    itemsRef.current[next.value]?.focus()
     selectType(next.value)
   }
 
@@ -55,7 +55,7 @@ export function DraftTypeToggle() {
           <Button
             key={option.value}
             ref={(node: HTMLButtonElement | null) => {
-              itemRefs.current[option.value] = node
+              itemsRef.current[option.value] = node
             }}
             type="button"
             role="radio"

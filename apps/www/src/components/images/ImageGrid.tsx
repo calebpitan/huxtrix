@@ -21,8 +21,8 @@ interface ImageGridProps {
 
 export function ImageGrid({ urls, alt, onRemove, onAdd, onMove }: ImageGridProps) {
   const frameRef = useRef<HTMLDivElement>(null)
-  const dragFrom = useRef<number | null>(null)
-  const suppressClick = useRef(false)
+  const dragFromRef = useRef<number | null>(null)
+  const suppressClickRef = useRef(false)
   const [box, setBox] = useState<{ width: number; height: number } | null>(null)
   const [index, setIndex] = useState<number | null>(null)
   const [dragging, setDragging] = useState<number | null>(null)
@@ -49,8 +49,8 @@ export function ImageGrid({ urls, alt, onRemove, onAdd, onMove }: ImageGridProps
       : null
 
   const handleOpen = (cell: number) => {
-    if (suppressClick.current) {
-      suppressClick.current = false
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false
       return
     }
     setIndex(cell)
@@ -60,8 +60,8 @@ export function ImageGrid({ urls, alt, onRemove, onAdd, onMove }: ImageGridProps
     event.stopPropagation()
     event.dataTransfer.effectAllowed = 'move'
     event.dataTransfer.setData('text/plain', String(cell))
-    dragFrom.current = cell
-    suppressClick.current = true
+    dragFromRef.current = cell
+    suppressClickRef.current = true
     setDragging(cell)
   }
 
@@ -74,8 +74,8 @@ export function ImageGrid({ urls, alt, onRemove, onAdd, onMove }: ImageGridProps
   const handleDrop = (event: DragEvent<HTMLDivElement>, cell: number) => {
     event.preventDefault()
     event.stopPropagation()
-    const from = dragFrom.current
-    dragFrom.current = null
+    const from = dragFromRef.current
+    dragFromRef.current = null
     setDragging(null)
     setOver(null)
     if (from === null || from === cell) return
@@ -87,9 +87,9 @@ export function ImageGrid({ urls, alt, onRemove, onAdd, onMove }: ImageGridProps
     // click follows a native drag. Clear the flag after any click the drop itself may still
     // dispatch, so the next real click opens the viewer.
     setTimeout(() => {
-      suppressClick.current = false
+      suppressClickRef.current = false
     }, 0)
-    dragFrom.current = null
+    dragFromRef.current = null
     setDragging(null)
     setOver(null)
   }

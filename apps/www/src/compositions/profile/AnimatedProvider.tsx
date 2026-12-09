@@ -155,14 +155,14 @@ export function AnimatedProfileProvider({
 
   const [mode, setMode] = useState<'primary' | 'alternate'>('primary')
   const [scrollDirection, setScrollDirection] = useState<'down' | 'up'>('down')
-  const [initialSizes, setInitialSizes] = useState<InitialSizes>({
+  const [initialSizes, setInitialSizes] = useState<InitialSizes>(() => ({
     container: createDomRect(),
     header: createDomRect(),
     anchor: createDomRect(),
     sidebar: createDomRect(),
-  })
+  }))
 
-  const animationTimeout = useRef<NodeJS.Timeout>(null)
+  const animationTimeoutRef = useRef<NodeJS.Timeout>(null)
   const anchorSize = useElementBounding(refs.anchor)
   const schedule = useAnimationFrame()
 
@@ -195,17 +195,17 @@ export function AnimatedProfileProvider({
   // progress between 0 and 1 means a signal is being transmitted.
   // This represents the signal state using a binary output of 0 for no signal and 1 for signal
   const signal = useTransform(() => meter(scrollYProgress.get()))
-  const boundedScrollY = useRef<MotionValue<number>>(scrollY)
+  const boundedScrollYRef = useRef<MotionValue<number>>(scrollY)
 
   // Tracks scroll-y for as long as there's a signal, since original scroll-y isn't clamped.
   // This keeps a ref that is kept within the bounds of the signal
   // If facing any issues with header going out of bounds try creating a new motion value from scroll-y
-  boundedScrollY.current = signal.get() === 1 ? scrollY : boundedScrollY.current
+  boundedScrollYRef.current = signal.get() === 1 ? scrollY : boundedScrollYRef.current
 
   const motion: AnimatedProfileMotion = useAnimatedProfileMotion({
     x,
     y,
-    boundedScrollY: boundedScrollY.current,
+    boundedScrollY: boundedScrollYRef.current,
     scrollDirection,
     scrollY,
     scrollYProgress,
@@ -216,15 +216,15 @@ export function AnimatedProfileProvider({
     (value: number) => {
       const timeout = motion.scroll.direction === 'down' ? 300 : 500
 
-      if (animationTimeout.current !== null) {
-        clearTimeout(animationTimeout.current)
+      if (animationTimeoutRef.current !== null) {
+        clearTimeout(animationTimeoutRef.current)
       }
 
       if (value < 1 && value > 0.9 && motion.scroll.direction === 'up' && mode === 'alternate') {
         return setMode('primary')
       }
 
-      animationTimeout.current = setTimeout(() => {
+      animationTimeoutRef.current = setTimeout(() => {
         const threshold = motion.scroll.direction === 'down' ? 0.3 : 0.55
 
         if (value < threshold) {
@@ -269,7 +269,7 @@ export function AnimatedProfileProvider({
   // Updates the latest scroll-y at the point of begin and end of signal stream,
   // which is 1 and 0 respectively
   useMotionValueEvent(signal, 'change', () => {
-    boundedScrollY.current = scrollY
+    boundedScrollYRef.current = scrollY
   })
   useMotionValueEvent(scrollY, 'change', (current) => {
     const diff = current - (scrollY.getPrevious() ?? 0)

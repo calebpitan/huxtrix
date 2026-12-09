@@ -36,8 +36,39 @@ The job has a 20 minute timeout. The workflow token is read-only (`permissions: 
 8. `yarn lint`: every workspace, through turbo.
 9. `yarn workspace @hux/www build`: the Next production build with Turbopack.
 
-Each command exits non-zero on failure, and the job stops at the first failing step. Lint warnings,
-such as the two `@next/next/no-img-element` warnings, do not fail the job.
+Each command exits non-zero on failure, and the job stops at the first failing step. Lint warnings
+do not fail the job. `@hux/www` has nine today; see [Known warnings](#known-warnings).
+
+### Lint preset
+
+`devtools/eslint` is the shared preset, `@hux/eslint`. It runs on ESLint 10 with flat config.
+
+- `base.js`: `@eslint/js` recommended, `typescript-eslint` recommended, type-checked, and stylistic
+  type-checked rules, `eslint-plugin-turbo`, and `eslint-plugin-unused-imports`. Type information
+  comes from `parserOptions.projectService`.
+- `libs.js`: `base.js` for the packages, with `@typescript-eslint/no-explicit-any` off.
+- `next.js`: `base.js` for `@hux/www`, plus `@eslint-react/eslint-plugin` with its
+  `recommended-type-checked` preset, `@next/eslint-plugin-next` recommended and core web vitals, and
+  `eslint-plugin-react-hooks` 7 recommended.
+
+Each workspace's `eslint.config.js` imports one of these. `apps/www/eslint.config.js` also ignores
+`src/components/ui/**` and `src/components/editor/**`, the shadcn and Plate files, so no rule here
+applies to them.
+
+### Known warnings
+
+`yarn lint` reports no errors and nine warnings, all in `@hux/www`:
+
+| Rule                                      | Count | Where                                                                                                                      |
+| ----------------------------------------- | ----- | -------------------------------------------------------------------------------------------------------------------------- |
+| `@next/next/no-img-element`               | 2     | `compositions/card/FeedPreview.tsx`, `compositions/editor/cover-chip.tsx`                                                  |
+| `@eslint-react/no-clone-element`          | 3     | `compositions/appbar/AppBarPassthrough.tsx`, `compositions/appbar/BottomBarItems.tsx`, `compositions/profile/Animated.tsx` |
+| `@eslint-react/no-array-index-key`        | 1     | `components/images/ImageGrid.tsx`                                                                                          |
+| `@eslint-react/no-forward-ref`            | 1     | `compositions/profile/ProfileHeader.tsx`                                                                                   |
+| `@eslint-react/no-unnecessary-use-prefix` | 1     | `hooks/use-fork-ref.ts`                                                                                                    |
+| `react-hooks/incompatible-library`        | 1     | `compositions/profile/ProfileEditor.tsx`, for `watch` from react-hook-form                                                 |
+
+The `@eslint-react` ones need a change to how the component works, so they are left for a follow-up.
 
 ### Build-time environment
 
@@ -85,6 +116,31 @@ DATABASE_URL=postgres://ci:ci@localhost:5432/ci SERVER_EMAIL_ADDRESS=ci@example.
   miss. Lint takes about 20 seconds uncached, so the cache is worth keeping for local runs, and
   `cache: false` would only hide the next missing input instead of declaring it. A new file outside
   a package that lint depends on must be added to that list.
+- **`@eslint-react/eslint-plugin` replaces `eslint-plugin-react`.** `eslint-plugin-react` 7.37 has
+  no release that supports ESLint 10, and crashes under it when `settings.react.version` is
+  `detect`. `@eslint-react` 5 requires ESLint 10 and needs no React version setting.
+- **The `recommended-type-checked` preset.** In `@eslint-react` 5.30 `recommended-typescript` holds
+  the same rules as `recommended`. `recommended-type-checked` adds one rule that needs type
+  information, `no-leaked-conditional-rendering`. `base.js` already turns on `projectService`, so
+  the rule costs no extra setup.
+- **`eslint-plugin-react-hooks` owns the hook rules.** `@eslint-react` ships its own copy of nine of
+  them: `rules-of-hooks`, `exhaustive-deps`, `set-state-in-effect`, `set-state-in-render`, `purity`,
+  `static-components`, `use-memo`, `unsupported-syntax`, and `error-boundaries`. With both on, one
+  problem is reported twice. `next.js` turns the `@eslint-react` copies off. This is the reverse of
+  the plugin's `disable-conflict-eslint-plugin-react-hooks` preset, which turns the `react-hooks`
+  versions off. The `react-hooks` versions stay because they come from the React team with the
+  compiler's own analysis, and because `preserve-manual-memoization` and `incompatible-library`
+  exist only there.
+- **Three `react-hooks` 7 rules are off for now.** `react-hooks/refs`,
+  `react-hooks/set-state-in-effect`, and `react-hooks/preserve-manual-memoization` report 24 errors
+  in existing hooks and providers. Fixing them changes runtime code, so `next.js` turns them off and
+  the follow-up pull request for [issue #33](https://github.com/calebpitan/huxtrix/issues/33) fixes
+  the code and turns them back on. Every other `react-hooks` rule is on.
+- **Ref variables end in `Ref`.** `@eslint-react/naming-convention-ref-name` is on, so a `useRef`
+  result is named `ref` or ends in `Ref`.
+- **`eslint-config-next`, `@eslint/eslintrc`, and `eslint-plugin-only-warn` are gone.** Nothing
+  imported them. `eslint-config-next` also pulled in `eslint-plugin-import` and
+  `eslint-plugin-jsx-a11y`, which do not support ESLint 10.
 - **CI does not restore turbo's cache.** Only the Yarn cache is restored, so every CI run lints,
   typechecks, and builds from scratch. A stale cache cannot make CI green.
 - **The Yarn cache goes through `actions/cache`, not `setup-node`'s `cache: yarn`.** `setup-node`
@@ -103,3 +159,7 @@ DATABASE_URL=postgres://ci:ci@localhost:5432/ci SERVER_EMAIL_ADDRESS=ci@example.
   on in GitHub; this workflow does not.
 - There is no test step. The repository has no test suite yet.
 - The job runs on Linux only.
+- `eslint-plugin-unused-imports` is imported by `devtools/eslint/base.js` but declared in the root
+  `package.json`, not in `devtools/eslint/package.json`.
+- Turbo shares its local cache between git worktrees. A cached `yarn lint` replays another
+  checkout's log, paths included. Use `yarn lint --force` to see this checkout's run.
