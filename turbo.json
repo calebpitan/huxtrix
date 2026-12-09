@@ -18,7 +18,14 @@
       "cache": false
     },
     "lint": {
-      "dependsOn": ["^lint"]
+      "dependsOn": ["^lint"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/package.json",
+        "$TURBO_ROOT$/devtools/eslint/*.js",
+        "$TURBO_ROOT$/devtools/eslint/package.json",
+        "$TURBO_ROOT$/devtools/tsconfig/*.json"
+      ]
     },
     "lint:fix": {
       "dependsOn": ["^lint:fix"],

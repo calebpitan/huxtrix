@@ -14,6 +14,7 @@ other technical work a person using the app never sees belong here.
 - [Short post](internal/short-post.md)
 - [Publish](internal/publish.md)
 - [Issue tracking](internal/issue-tracking.md)
+- [CI](internal/ci.md)
 
 ## User
 
