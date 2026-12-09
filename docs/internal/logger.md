@@ -99,19 +99,20 @@ is ignored and the development / production default applies. The `Logger` method
 or `fatal`. Those two pino levels only move the threshold: `trace` lets `debug` through, and `fatal`
 drops `error` because pino's `fatal` sits above `error`.
 
-Effect tags map onto the four `Logger` levels before pino sees them:
+Effect levels map onto the four `Logger` levels before pino sees them. An Effect level is a plain
+string:
 
-| Effect tag              | Logger level |
+| Effect level            | Logger level |
 | ----------------------- | ------------ |
 | `All`, `Trace`, `Debug` | `debug`      |
 | `Info`                  | `info`       |
-| `Warning`               | `warn`       |
+| `Warn`                  | `warn`       |
 | `Error`, `Fatal`        | `error`      |
 | `None`                  | dropped      |
 
-`Logger.minimumLogLevel` on the layer is separate from pino. In production an Effect `Debug` line is
-discarded by the layer. An Effect `Info` line is handed to pino, and pino may still drop it when
-`LOG_LEVEL` is `warn` or higher. An Effect `Fatal` line is emitted as pino `error`.
+The layer sets `References.MinimumLogLevel`, which is separate from pino. In production an Effect
+`Debug` line is discarded by the layer. An Effect `Info` line is handed to pino, and pino may still
+drop it when `LOG_LEVEL` is `warn` or higher. An Effect `Fatal` line is emitted as pino `error`.
 
 ## Callsites
 
@@ -249,13 +250,13 @@ Node builds an `err` field and spreads it after the fields, so a caller-supplied
 The browser does not serialize the error. It is the extra `console` argument, so DevTools can expand
 it.
 
-Effect passes `Cause.pretty(options.cause)` when the cause is non-empty, and omits it when
-`Cause.isEmpty` is true. The pretty string therefore follows the string row above and is stored as
-`err.message`. The same record also receives:
+Effect passes `Cause.pretty(options.cause)` when the cause has at least one reason, and omits it
+when `options.cause.reasons` is empty. The pretty string therefore follows the string row above and
+is stored as `err.message`. The same record also receives:
 
-- `fiberId`: `FiberId.threadName(options.fiberId)`
-- one field per annotation key (`String(key)` of each `HashMap` entry)
-- `spans`: the span labels, only when the list is non-empty
+- `fiberId`: `#` followed by `options.fiber.id`
+- one field per annotation key, read from the fiber's `References.CurrentLogAnnotations`
+- `spans`: the span labels from the fiber's `References.CurrentLogSpans`, only when there are any
 
 `formatMessage` leaves a string as it is. Numbers, booleans, `null`, and `undefined` go through
 `String`. Arrays are formatted element-wise and joined with a space, which is how Effect passes a

@@ -1,7 +1,7 @@
 import { MultipleResultsFoundError, NoResultFoundError } from '@hux/datasource'
 import { TRPCError } from '@trpc/server'
 
-import { type Cause, pretty } from 'effect/Cause'
+import { type Cause, isFailReason, pretty } from 'effect/Cause'
 
 import { mapUserEffectError } from './errors/user/mapError'
 
@@ -35,16 +35,18 @@ function withPrettyCause(error: TRPCError, cause: Cause<unknown>): TRPCError {
 }
 
 export function mapEffectError(cause: Cause<unknown>): TRPCError {
-  switch (cause._tag) {
-    case 'Fail':
-      return mapUserEffectError(cause.error) ?? mapGenericError(cause.error)
-    default:
-      return withPrettyCause(
-        new TRPCError({
-          code: 'INTERNAL_SERVER_ERROR',
-          message: 'Unknown error',
-        }),
-        cause,
-      )
+  // Only a lone typed failure maps to its own code. A defect, an interruption, or several reasons
+  // together are a server fault.
+  const [reason, ...rest] = cause.reasons
+  if (reason !== undefined && rest.length === 0 && isFailReason(reason)) {
+    return mapUserEffectError(reason.error) ?? mapGenericError(reason.error)
   }
+
+  return withPrettyCause(
+    new TRPCError({
+      code: 'INTERNAL_SERVER_ERROR',
+      message: 'Unknown error',
+    }),
+    cause,
+  )
 }

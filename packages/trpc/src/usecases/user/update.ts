@@ -13,9 +13,9 @@ const checkIfUsernameTaken = (username: string) => {
     UserRepositoryDep,
     Effect.flatMap((repo) => Effect.promise(() => repo.existsByUsername(username))),
     Effect.flatMap((exists) =>
-      Effect.fail(new UserExistsError({ info: { label: 'username', value: username } })).pipe(
-        Effect.when(() => exists),
-      ),
+      exists
+        ? Effect.fail(new UserExistsError({ info: { label: 'username', value: username } }))
+        : Effect.void,
     ),
   )
 }

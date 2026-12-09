@@ -63,7 +63,7 @@
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
     "date-fns": "^4.1.0",
-    "effect": "^3.22.6",
+    "effect": "^4.2.1",
     "is-hotkey": "^0.2.0",
     "lodash.isequal": "^4.5.0",
     "lowlight": "^3.3.0",

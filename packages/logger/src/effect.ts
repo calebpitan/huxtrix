@@ -1,4 +1,4 @@
-import { Cause, FiberId, HashMap, Layer, List, LogLevel, Logger } from 'effect'
+import { Cause, Layer, type LogLevel, Logger, References } from 'effect'
 
 import { captureEffectCallsite, emitLog } from './node.js'
 import type { LogFields } from './types.js'
@@ -17,14 +17,14 @@ function formatMessage(message: unknown): string {
 }
 
 function toLevel(level: LogLevel.LogLevel): 'debug' | 'info' | 'warn' | 'error' | undefined {
-  switch (level._tag) {
+  switch (level) {
     case 'All':
     case 'Trace':
     case 'Debug':
       return 'debug'
     case 'Info':
       return 'info'
-    case 'Warning':
+    case 'Warn':
       return 'warn'
     case 'Error':
     case 'Fatal':
@@ -38,20 +38,21 @@ const effectLogger = Logger.make((options) => {
   const level = toLevel(options.logLevel)
   if (!level) return
 
-  const fields: LogFields = { fiberId: FiberId.threadName(options.fiberId) }
-  for (const [key, value] of HashMap.toEntries(options.annotations)) {
-    fields[String(key)] = value
+  const fields: LogFields = { fiberId: `#${options.fiber.id}` }
+  const annotations = options.fiber.getRef(References.CurrentLogAnnotations)
+  for (const [key, value] of Object.entries(annotations)) {
+    fields[key] = value
   }
-  const spans = List.toArray(options.spans).map((span) => span.label)
+  const spans = options.fiber.getRef(References.CurrentLogSpans).map(([label]) => label)
   if (spans.length > 0) fields.spans = spans
 
-  const cause = Cause.isEmpty(options.cause) ? undefined : Cause.pretty(options.cause)
+  const cause = options.cause.reasons.length === 0 ? undefined : Cause.pretty(options.cause)
   emitLog(level, formatMessage(options.message), cause, fields, captureEffectCallsite())
 })
 
-const minimum = process.env.NODE_ENV === 'development' ? LogLevel.Debug : LogLevel.Info
+const minimum: LogLevel.LogLevel = process.env.NODE_ENV === 'development' ? 'Debug' : 'Info'
 
 export const LoggerLayer: Layer.Layer<never> = Layer.mergeAll(
-  Logger.minimumLogLevel(minimum),
-  Logger.replace(Logger.defaultLogger, effectLogger),
+  Layer.succeed(References.MinimumLogLevel, minimum),
+  Logger.layer([effectLogger]),
 )
