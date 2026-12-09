@@ -15,7 +15,7 @@
   "dependencies": {
     "@ariakit/react": "^0.4.17",
     "@emoji-mart/data": "1.2.1",
-    "@hookform/resolvers": "^5.1.1",
+    "@hookform/resolvers": "^7.0.12",
     "@hux/auth": "workspace:^",
     "@hux/datasource": "workspace:^",
     "@hux/logger": "workspace:^",
