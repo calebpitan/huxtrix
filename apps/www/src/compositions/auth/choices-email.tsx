@@ -2,7 +2,7 @@
 
 import { Fragment, useActionState, useId } from 'react'
 
-import { AlertCircleIcon, InfoIcon } from 'lucide-react'
+import { CircleExclamationPointIcon, InfoIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -46,7 +46,7 @@ export function ContinueWithEmail({ message, redirectTo }: ContinueWithEmailProp
               </Fragment>
             ) : (
               <Fragment>
-                <AlertCircleIcon width="1em" height="1em" />
+                <CircleExclamationPointIcon width="1em" height="1em" />
                 <span>{state.errors.email.join(', ')}</span>
               </Fragment>
             )}

@@ -1,4 +1,4 @@
-import { AlertCircleIcon } from 'lucide-react'
+import { CircleExclamationPointIcon } from 'lucide-react'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Separator } from '@/components/ui/separator'
@@ -22,7 +22,7 @@ export function SignUp({ error, redirectTo = '/' }: SignUpProps) {
     <Surface.Backdrop>
       {formatting && (
         <Alert variant="destructive" className="w-lg bg-background/40 dark:bg-muted/40 max-w-full">
-          <AlertCircleIcon />
+          <CircleExclamationPointIcon />
           <AlertTitle>{formatting.title}</AlertTitle>
           <AlertDescription>
             <p>{formatting.message}</p>

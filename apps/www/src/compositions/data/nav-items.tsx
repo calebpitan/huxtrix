@@ -1,4 +1,4 @@
-import { Compass, Home, PlusCircle, Search, User } from 'lucide-react'
+import { CirclePlus, Compass, House, Search, User } from 'lucide-react'
 
 import { Links } from '@/lib/links'
 
@@ -13,7 +13,7 @@ export const navItems = [
   {
     href: '/',
     label: 'Home',
-    icon: <Home />,
+    icon: <House />,
     aria: 'Home',
   },
   {
@@ -25,7 +25,7 @@ export const navItems = [
   {
     href: '/create',
     label: 'Create',
-    icon: <PlusCircle />,
+    icon: <CirclePlus />,
     aria: 'Create new hack',
   },
   {

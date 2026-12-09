@@ -2,7 +2,7 @@
 
 import React from 'react'
 
-import { Bold, Code, Highlighter, Italic, Strikethrough } from 'lucide-react'
+import { Code, Highlighter, Italic, LetterB, Strikethrough } from 'lucide-react'
 
 import { Editor } from '@/components/ui/editor'
 import { FixedToolbar } from '@/components/ui/fixed-toolbar'
@@ -68,7 +68,7 @@ export function PlainEditorToolbar({
 
       <ToolbarCluster>
         <MarkToolbarButton nodeType="bold" size="default" tooltip="Bold (⌘B)">
-          <Bold />
+          <LetterB />
         </MarkToolbarButton>
         <MarkToolbarButton nodeType="italic" size="default" tooltip="Italic (⌘I)">
           <Italic />
