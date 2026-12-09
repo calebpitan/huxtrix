@@ -131,11 +131,18 @@ DATABASE_URL=postgres://ci:ci@localhost:5432/ci SERVER_EMAIL_ADDRESS=ci@example.
   versions off. The `react-hooks` versions stay because they come from the React team with the
   compiler's own analysis, and because `preserve-manual-memoization` and `incompatible-library`
   exist only there.
-- **Three `react-hooks` 7 rules are off for now.** `react-hooks/refs`,
-  `react-hooks/set-state-in-effect`, and `react-hooks/preserve-manual-memoization` report 24 errors
-  in existing hooks and providers. Fixing them changes runtime code, so `next.js` turns them off and
-  the follow-up pull request for [issue #33](https://github.com/calebpitan/huxtrix/issues/33) fixes
-  the code and turns them back on. Every other `react-hooks` rule is on.
+- **Every `react-hooks` 7 rule is on.** `react-hooks/refs`, `react-hooks/set-state-in-effect`, and
+  `react-hooks/preserve-manual-memoization` were off while 24 findings in existing hooks and
+  providers were fixed for [issue #33](https://github.com/calebpitan/huxtrix/issues/33). New code
+  follows the same forms:
+  - A value that comes from the browser and can differ between the server and the client, such as a
+    media query or whether the component has hydrated, is read with `useSyncExternalStore` and a
+    server snapshot. It is not copied into state from an effect.
+  - A value computed once on mount is `useState(() => ...)`, not a ref read during render.
+  - A ref is read and written in effects and handlers only. A hook that takes a ref names the
+    parameter with a `Ref` suffix, which is how the React Compiler's analysis knows it is one.
+  - An effect may set state from a ref it measures, such as an element's size. Other state is set in
+    the callback of the subscription the effect creates.
 - **Ref variables end in `Ref`.** `@eslint-react/naming-convention-ref-name` is on, so a `useRef`
   result is named `ref` or ends in `Ref`.
 - **`eslint-config-next`, `@eslint/eslintrc`, and `eslint-plugin-only-warn` are gone.** Nothing

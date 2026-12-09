@@ -1,11 +1,10 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-
 import * as AppDialog from '@/components/dialog/app-dialog'
 import { Button } from '@/components/ui/button'
 import { useTextEditor } from '@/compositions/editor'
 import { useCurrentBreakpoint } from '@/hooks/use-breakpoint'
+import { useMounted } from '@/hooks/use-mounted'
 import { cn } from '@/lib/utils'
 
 interface ConfirmPostDialogProps {
@@ -25,11 +24,7 @@ export function ConfirmPostDialog({
 }: ConfirmPostDialogProps) {
   const editor = useTextEditor()
   const breakpoint = useCurrentBreakpoint()
-  const [ready, setReady] = useState(false)
-
-  useEffect(() => {
-    setReady(true)
-  }, [])
+  const ready = useMounted()
 
   const dialogType = ready && breakpoint !== 'base' ? 'float' : 'swipe'
 

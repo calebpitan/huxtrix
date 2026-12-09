@@ -9,40 +9,41 @@ export interface ElementSize {
   refresh(): void
 }
 
-export function useElementSize(target?: RefObject<HTMLElement | null>): ElementSize {
+type Size = Omit<ElementSize, 'stop' | 'refresh'>
+
+function measureSize(el: HTMLElement | null | undefined): Size {
+  if (!el) return { width: 0, height: 0 }
+  const { width, height } = el.getBoundingClientRect()
+  return { width, height }
+}
+
+export function useElementSize(targetRef?: RefObject<HTMLElement | null>): ElementSize {
   const observerRef = useRef<ResizeObserver | null>(null)
-  const [size, setSize] = useState<Omit<ElementSize, 'stop' | 'refresh'>>({
-    width: 0,
-    height: 0,
-  })
+  const [size, setSize] = useState<Size>({ width: 0, height: 0 })
 
   const updateSize = useCallback(() => {
-    const el = target?.current
-    if (!el) {
-      setSize({ width: 0, height: 0 })
-      return
-    }
-
-    const { width, height } = el.getBoundingClientRect()
-    setSize({ width, height })
-  }, [target])
+    setSize(measureSize(targetRef?.current))
+  }, [targetRef])
 
   useEffect(() => {
-    if (!target?.current) return
+    if (!targetRef?.current) return
 
-    updateSize()
+    // Measured from the ref here, not through `updateSize`: the first reading has to land in the
+    // same pass as the effect, and a state update read from a ref is the form the
+    // `react-hooks/set-state-in-effect` rule accepts.
+    setSize(measureSize(targetRef.current))
 
     observerRef.current = new ResizeObserver(() => {
       updateSize()
     })
 
-    observerRef.current.observe(target.current)
+    observerRef.current.observe(targetRef.current)
 
     return () => {
       observerRef.current?.disconnect()
       observerRef.current = null
     }
-  }, [target, updateSize])
+  }, [targetRef, updateSize])
 
   return useMemo(() => {
     return {

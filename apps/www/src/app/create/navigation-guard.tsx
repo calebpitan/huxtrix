@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 
 import { useNavigationGuard } from 'next-navigation-guard'
 
@@ -8,6 +8,7 @@ import * as AppDialog from '@/components/dialog/app-dialog'
 import { Button } from '@/components/ui/button'
 import { useTextEditor } from '@/compositions/editor'
 import { useCurrentBreakpoint } from '@/hooks/use-breakpoint'
+import { useMounted } from '@/hooks/use-mounted'
 import { cn } from '@/lib/utils'
 
 function staysInCreate(to: string) {
@@ -27,14 +28,10 @@ export function CreateNavigationGuard() {
   })
 
   const [isPresented, setIsPresented] = useState(() => guard.active)
-  const [ready, setReady] = useState(false)
+  const ready = useMounted()
 
   const breakpoint = useCurrentBreakpoint()
   const dialogType = ready && breakpoint !== 'base' ? 'float' : 'swipe'
-
-  useEffect(() => {
-    setReady(true)
-  }, [])
 
   if (guard.active !== isPresented) {
     setIsPresented(guard.active)

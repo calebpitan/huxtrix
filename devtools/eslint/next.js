@@ -41,10 +41,6 @@ export const nextJsConfig = [
     },
     rules: {
       ...pluginReactHooks.configs.recommended.rules,
-      // Off until the follow-up PR for #33 fixes what they report, which re-enables them.
-      "react-hooks/refs": "off",
-      "react-hooks/set-state-in-effect": "off",
-      "react-hooks/preserve-manual-memoization": "off",
     },
   },
   {
