@@ -1,6 +1,5 @@
-import { use } from 'react'
-
 import { Metadata } from 'next'
+import { notFound } from 'next/navigation'
 
 import * as AnimatedProfile from '@/compositions/profile/Animated'
 import { latestHacks } from '@/compositions/data/latest-hacks'
@@ -35,15 +34,20 @@ export async function generateMetadata({
   }
 }
 
-export default function ProfilePage({ params: paramsPromise }: ProfilePageProps) {
-  const params = use(paramsPromise)
-  const profile = getUserByUsername(params.username).then((d) => ({
-    name: d.names.name,
-    avatar: d.avatar,
-    socials: d.socials,
-    summary: d.summary,
-    username: d.username ?? '',
-  }))
+export default async function ProfilePage({ params: paramsPromise }: ProfilePageProps) {
+  const params = await paramsPromise
+  const user = await getUserByUsername(params.username)
+
+  // Called before anything renders, so the response status is 404.
+  if (!user) notFound()
+
+  const profile = {
+    name: user.names.name,
+    avatar: user.avatar,
+    socials: user.socials,
+    summary: user.summary,
+    username: user.username ?? '',
+  }
 
   return (
     <AnimatedProfileProvider profile={profile}>

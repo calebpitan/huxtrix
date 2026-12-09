@@ -1,4 +1,5 @@
-import { getQueryClient } from '@hux/trpc'
+import { type AppRouter, getQueryClient } from '@hux/trpc'
+import { TRPCClientError } from '@trpc/client'
 
 import { auth } from '../auth/server'
 import { trpc } from '../trpc/server'
@@ -19,12 +20,27 @@ export async function getSessionUser() {
   )
 }
 
+function isNotFoundError(error: unknown) {
+  if (!(error instanceof TRPCClientError)) return false
+
+  const { data } = error as TRPCClientError<AppRouter>
+  return data?.code === 'NOT_FOUND'
+}
+
+/**
+ * Resolves to `null` when no account has the username. Any other failure still rejects.
+ */
 export async function getUserByUsername(username: string) {
   const qc = getQueryClient()
 
-  return await qc.fetchQuery(
-    trpc.user.getByUsername.queryOptions({
-      username,
-    }),
-  )
+  try {
+    return await qc.fetchQuery(
+      trpc.user.getByUsername.queryOptions({
+        username,
+      }),
+    )
+  } catch (error) {
+    if (isNotFoundError(error)) return null
+    throw error
+  }
 }
