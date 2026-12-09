@@ -10,7 +10,7 @@
     "lint": "yarn p:lint",
     "lint:fix": "yarn p:lint:fix",
     "format": "prettier --write .",
-    "typecheck": "yarn p:typecheck"
+    "typecheck": "next typegen && yarn p:typecheck"
   },
   "dependencies": {
     "@ariakit/react": "^0.4.17",
