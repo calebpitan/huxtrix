@@ -28,8 +28,8 @@ export interface CreateInnerTRPCContextOptions extends Partial<CreateTRPCContext
   runtime: ReturnType<typeof createTRPCRuntime>
 }
 
-export type ContextOuter = Awaited<ReturnType<Effect.Effect.Success<typeof createContext>>>
-export type ContextInner = Awaited<ReturnType<Effect.Effect.Success<typeof createContextInner>>>
+export type ContextOuter = Awaited<ReturnType<Effect.Success<typeof createContext>>>
+export type ContextInner = Awaited<ReturnType<Effect.Success<typeof createContextInner>>>
 export type Context = ContextInner | ContextOuter
 
 export const createContext = Effect.gen(function* () {

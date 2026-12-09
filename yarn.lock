@@ -2189,7 +2189,7 @@ __metadata:
   dependencies:
     "@hux/eslint": "workspace:^"
     "@hux/tsconfig": "workspace:^"
-    effect: "npm:^3.22.6"
+    effect: "npm:^4.2.1"
     pino: "npm:^9.7.0"
     pino-pretty: "npm:^13.0.0"
   languageName: unknown
@@ -2207,7 +2207,7 @@ __metadata:
     "@trpc/server": "npm:^11.36.8"
     "@trpc/tanstack-react-query": "npm:^11.36.8"
     client-only: "npm:^0.0.1"
-    effect: "npm:^3.22.6"
+    effect: "npm:^4.2.1"
     server-only: "npm:^0.0.1"
     superjson: "npm:^2.2.2"
     zod: "npm:^4.6.7"
@@ -2281,7 +2281,7 @@ __metadata:
     clsx: "npm:^2.1.1"
     cmdk: "npm:^1.1.1"
     date-fns: "npm:^4.1.0"
-    effect: "npm:^3.22.6"
+    effect: "npm:^4.2.1"
     is-hotkey: "npm:^0.2.0"
     lodash.isequal: "npm:^4.5.0"
     lowlight: "npm:^3.3.0"
@@ -4915,13 +4915,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@standard-schema/spec@npm:^1.0.0":
-  version: 1.0.0
-  resolution: "@standard-schema/spec@npm:1.0.0"
-  checksum: 10c0/a1ab9a8bdc09b5b47aa8365d0e0ec40cc2df6437be02853696a0e377321653b0d3ac6f079a8c67d5ddbe9821025584b1fb71d9cc041a6666a96f1fadf2ece15f
-  languageName: node
-  linkType: hard
-
 "@standard-schema/utils@npm:^0.3.0":
   version: 0.3.0
   resolution: "@standard-schema/utils@npm:0.3.0"
@@ -7076,13 +7069,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"effect@npm:^3.22.6":
-  version: 3.22.6
-  resolution: "effect@npm:3.22.6"
-  dependencies:
-    "@standard-schema/spec": "npm:^1.0.0"
-    fast-check: "npm:^3.23.1"
-  checksum: 10c0/89ce3f77791e5f69ca4e071c6182061cdc05f1e52cbe855430960497effa9b38a3c2fb5a447cfbcc5b6e137fda0e29bc8059905749c1d438068c48729f776684
+"effect@npm:^4.2.1":
+  version: 4.2.1
+  resolution: "effect@npm:4.2.1"
+  checksum: 10c0/b3b937ada59f2b32dc9db81964a1f1df4e13284b1e45356efba75cb25130a953d17e75fc031af8f63768b820678fcfbff1d812ebcadbf45b8dc9f76d733d8057
   languageName: node
   linkType: hard
 
@@ -7953,15 +7943,6 @@ __metadata:
   version: 3.0.2
   resolution: "extend@npm:3.0.2"
   checksum: 10c0/73bf6e27406e80aa3e85b0d1c4fd987261e628064e170ca781125c0b635a3dabad5e05adbf07595ea0cf1e6c5396cacb214af933da7cbaf24fe75ff14818e8f9
-  languageName: node
-  linkType: hard
-
-"fast-check@npm:^3.23.1":
-  version: 3.23.2
-  resolution: "fast-check@npm:3.23.2"
-  dependencies:
-    pure-rand: "npm:^6.1.0"
-  checksum: 10c0/16fcff3c80321ee765e23c3aebd0f6427f175c9c6c1753104ec658970162365dc2d56bda046d815e8f2e90634c07ba7d6f0bcfd327fbd576d98c56a18a9765ed
   languageName: node
   linkType: hard
 
@@ -11133,13 +11114,6 @@ __metadata:
   version: 2.3.1
   resolution: "punycode@npm:2.3.1"
   checksum: 10c0/14f76a8206bc3464f794fb2e3d3cc665ae416c01893ad7a02b23766eb07159144ee612ad67af5e84fa4479ccfe67678c4feb126b0485651b302babf66f04f9e9
-  languageName: node
-  linkType: hard
-
-"pure-rand@npm:^6.1.0":
-  version: 6.1.0
-  resolution: "pure-rand@npm:6.1.0"
-  checksum: 10c0/1abe217897bf74dcb3a0c9aba3555fe975023147b48db540aa2faf507aee91c03bf54f6aef0eb2bf59cc259a16d06b28eca37f0dc426d94f4692aeff02fb0e65
   languageName: node
   linkType: hard
 
