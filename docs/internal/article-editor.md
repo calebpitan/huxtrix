@@ -47,9 +47,11 @@ picture, inserts pictures after the last one in the run, and moves one picture o
 is read again when the editor value changes, so removing the first picture lets the next one draw
 the frame. Remove and Add are ghost icon buttons on the frame. Each cell in
 [`ImageGridCell`](../../apps/www/src/components/images/ImageGridCell.tsx) has its own remove button,
-and dragging a cell reorders the run. Preview passes no callbacks, so those controls stay off. Add
-uses [`pickImageFiles`](../../apps/www/src/components/editor/insert-image.ts), the same picker as
-the insert menu, and does not insert at the caret. Removing a picture revokes its `blob:` URL.
+and dragging a cell reorders the run. A cell's React key is its URL, so a moved picture keeps its
+DOM node; a URL that repeats in the run, as after a paste, gets its occurrence appended. Preview
+passes no callbacks, so those controls stay off. Add uses
+[`pickImageFiles`](../../apps/www/src/components/editor/insert-image.ts), the same picker as the
+insert menu, and does not insert at the caret. Removing a picture revokes its `blob:` URL.
 [`BlockDraggable`](../../apps/www/src/components/ui/block-draggable.tsx) skips a trailing image in a
 run. Captions, resize handles, video, audio, files, and embeds are not mounted. The insert menu’s
 Image item calls [`insertImageFiles`](../../apps/www/src/components/editor/insert-image.ts), which

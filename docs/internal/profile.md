@@ -16,7 +16,11 @@ beside that account's posts.
   response status is 404. `generateMetadata` returns the title `Profile Not Found` for the same
   case.
 - `apps/www/src/compositions/profile/AnimatedProvider.tsx` takes the resolved `Profile` as a prop
-  and owns the scroll animation between the header and the sidebar.
+  and owns the scroll animation between the header and the sidebar. `Animated.tsx` registers the
+  root and header refs from `AnimatedProfile`, and the anchor ref from `AnimatedProfileAnchor`,
+  which also reads its `y` motion value from the provider.
+- `apps/www/src/compositions/profile/ProfileEditor.tsx` is the form at `/<username>/edit`. Its Save
+  and Reset buttons are enabled from react-hook-form's `formState.isDirty`.
 
 ## Decisions
 
@@ -26,6 +30,14 @@ beside that account's posts.
 - **The page awaits the account before rendering.** `notFound()` sets the 404 status only when it
   runs before the response starts streaming. The provider used to receive a promise and unwrap it
   with `use()`; a missing user then failed during render and returned a 500 (#41).
+
+- **The editor's saved values become its defaults.** After a save, the form is reset to what was
+  saved, so it reads as unchanged and Reset returns to the last save rather than to the values the
+  page first loaded with. `isDirty` replaced a `watch` subscription and a `lodash.isequal` compare,
+  which the React Compiler cannot memoize (#57).
+- **The anchor registers itself.** `AnimatedProfile` used to `cloneElement` its child to pass it a
+  ref and `y`. The anchor now gets both from the provider, so any child works and no props are
+  injected.
 
 ## Limits
 

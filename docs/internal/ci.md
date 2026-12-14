@@ -37,7 +37,7 @@ The job has a 20 minute timeout. The workflow token is read-only (`permissions: 
 9. `yarn workspace @hux/www build`: the Next production build with Turbopack.
 
 Each command exits non-zero on failure, and the job stops at the first failing step. Lint warnings
-do not fail the job. `@hux/www` has nine today; see [Known warnings](#known-warnings).
+do not fail the job. `@hux/www` has two today; see [Known warnings](#known-warnings).
 
 ### Lint preset
 
@@ -57,18 +57,23 @@ applies to them.
 
 ### Known warnings
 
-`yarn lint` reports no errors and nine warnings, all in `@hux/www`:
+`yarn lint` reports no errors and two warnings, both `@next/next/no-img-element` in `@hux/www`:
+`compositions/card/FeedPreview.tsx` and `compositions/editor/cover-chip.tsx`.
 
-| Rule                                      | Count | Where                                                                                                                      |
-| ----------------------------------------- | ----- | -------------------------------------------------------------------------------------------------------------------------- |
-| `@next/next/no-img-element`               | 2     | `compositions/card/FeedPreview.tsx`, `compositions/editor/cover-chip.tsx`                                                  |
-| `@eslint-react/no-clone-element`          | 3     | `compositions/appbar/AppBarPassthrough.tsx`, `compositions/appbar/BottomBarItems.tsx`, `compositions/profile/Animated.tsx` |
-| `@eslint-react/no-array-index-key`        | 1     | `components/images/ImageGrid.tsx`                                                                                          |
-| `@eslint-react/no-forward-ref`            | 1     | `compositions/profile/ProfileHeader.tsx`                                                                                   |
-| `@eslint-react/no-unnecessary-use-prefix` | 1     | `hooks/use-fork-ref.ts`                                                                                                    |
-| `react-hooks/incompatible-library`        | 1     | `compositions/profile/ProfileEditor.tsx`, for `watch` from react-hook-form                                                 |
+The ESLint 10 upgrade (#48) left six `@eslint-react` warnings and one
+`react-hooks/incompatible-library` warning. #57 fixed all of them in code; no rule is turned off:
 
-The `@eslint-react` ones need a change to how the component works, so they are left for a follow-up.
+- `no-clone-element`, in three places. `AppBarPassthrough` hands the bar's ref to the `AppBarSlot`
+  inside it through `AppBarSlotRefContext`. `BottomBarItems` sizes the icon from a wrapping `span`
+  that also carries `aria-hidden`. `AnimatedProfileAnchor` registers its own ref and reads its `y`
+  from `useAnimatedProfile`, so `AnimatedProfile` no longer takes `anchorRef`.
+- `no-array-index-key`. `ImageGrid` keys a cell by its URL, with the occurrence appended when the
+  same URL repeats in a run.
+- `no-forward-ref`. `ProfileHeader` takes `ref` as a prop.
+- `no-unnecessary-use-prefix`. The ref combiner calls no hooks, so it is `forkRef` in
+  `apps/www/src/lib/fork-ref.ts`, not `useForkRef` under `hooks/`.
+- `incompatible-library`. `ProfileEditor` reads `formState.isDirty` in place of a `watch`
+  subscription and a deep compare, which also drops the `lodash.isequal` dependency.
 
 ### Build-time environment
 

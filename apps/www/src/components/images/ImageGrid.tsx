@@ -19,6 +19,20 @@ interface ImageGridProps {
   onMove?: (from: number, to: number) => void
 }
 
+/**
+ * A key for each URL that follows the image when the grid is reordered. The same URL can appear
+ * twice, such as when an image block is pasted again, so a repeat gets its occurrence appended.
+ */
+function imageGridKeys(urls: string[]): string[] {
+  const seen = new Map<string, number>()
+
+  return urls.map((url) => {
+    const occurrence = seen.get(url) ?? 0
+    seen.set(url, occurrence + 1)
+    return occurrence === 0 ? url : `${url}#${occurrence}`
+  })
+}
+
 export function ImageGrid({ urls, alt, onRemove, onAdd, onMove }: ImageGridProps) {
   const frameRef = useRef<HTMLDivElement>(null)
   const dragFromRef = useRef<number | null>(null)
@@ -47,6 +61,8 @@ export function ImageGrid({ urls, alt, onRemove, onAdd, onMove }: ImageGridProps
     box && box.width > 0 && box.height > 0
       ? imageGridLayout(box.width, box.height, urls.length)
       : null
+
+  const keys = imageGridKeys(urls)
 
   const handleOpen = (cell: number) => {
     if (suppressClickRef.current) {
@@ -113,7 +129,7 @@ export function ImageGrid({ urls, alt, onRemove, onAdd, onMove }: ImageGridProps
           >
             {urls.map((url, cell) => (
               <ImageGridCell
-                key={`${url}-${cell}`}
+                key={keys[cell]}
                 index={cell}
                 url={url}
                 label={alt ? `${alt} ${cell + 1}` : `Image ${cell + 1}`}
