@@ -19,7 +19,7 @@ import {
 import { useSelected } from 'platejs/react'
 
 import { isTrailingImage } from '@/components/editor/image-run'
-import { useForkRef } from '@/hooks/use-fork-ref'
+import { forkRef } from '@/lib/fork-ref'
 import { cn } from '@/lib/utils'
 
 import { Button } from './button'
@@ -108,7 +108,7 @@ function Draggable(props: PlateElementProps) {
   const [dragButtonTop, setDragButtonTop] = React.useState(0)
 
   const dragHandleRef = React.useRef<HTMLButtonElement>(null)
-  const forkedHandleRef = useForkRef(handleRef, dragHandleRef)
+  const forkedHandleRef = forkRef(handleRef, dragHandleRef)
 
   const calibrateDragHandle = React.useCallback(() => {
     if (isDragging) return

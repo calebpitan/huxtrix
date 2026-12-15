@@ -1,14 +1,14 @@
 'use client'
 
-import { ComponentProps, Fragment, ReactElement, Ref, RefObject } from 'react'
-import { cloneElement, isValidElement, useEffect, useMemo, useRef } from 'react'
+import { ComponentProps, Fragment, ReactNode, Ref, RefObject } from 'react'
+import { useEffect, useRef } from 'react'
 
-import { AnimatePresence, HTMLMotionProps, MotionValue, Transition, motion } from 'motion/react'
+import { AnimatePresence, HTMLMotionProps, Transition, motion } from 'motion/react'
 import { cubicBezier, useSpring, useTransform } from 'motion/react'
 import Link from 'next/link'
 
 import { Button } from '@/components/ui/button'
-import { useForkRef } from '@/hooks/use-fork-ref'
+import { forkRef } from '@/lib/fork-ref'
 import { Links } from '@/lib/links'
 import { cn } from '@/lib/utils'
 
@@ -21,15 +21,13 @@ export interface AnimatedProfileSidebarProps extends ComponentProps<'div'> {
   ProfileHeaderProps?: Omit<ComponentProps<typeof ProfileHeader>, 'profile'>
 }
 export interface AnimatedProfileAnchorProps extends HTMLMotionProps<'div'> {
-  y?: MotionValue<number>
   ref?: Ref<HTMLDivElement | null>
 }
 
 export interface AnimatedProfileProps {
   ref?: RefObject<HTMLDivElement | null>
   headerRef?: RefObject<HTMLDivElement | null>
-  anchorRef?: RefObject<HTMLDivElement | null>
-  children: ReactElement<AnimatedProfileAnchorProps>
+  children: ReactNode
 }
 
 const LAYOUT_ID = 'profile-header'
@@ -44,16 +42,24 @@ const TRANSITION: Transition = {
 const customEaseIn = cubicBezier(0.54, 0, 1, -0.13)
 
 function AnimatedProfileAnchor({
+  ref,
   children,
   className,
   style,
-  y,
   ...props
 }: AnimatedProfileAnchorProps) {
+  const anchorRef = useRef<HTMLDivElement>(null)
+  const forkedRef = forkRef(anchorRef, ref)
+
+  const { motion: mo, updateRefs } = useAnimatedProfile()
+
+  useEffect(() => updateRefs({ anchor: anchorRef }), [updateRefs])
+
   return (
     <motion.div
       className={cn(className)}
-      style={{ y, transition: 'transform 0.8s ease-out', ...style }}
+      ref={forkedRef}
+      style={{ y: mo.anchor.y, transition: 'transform 0.8s ease-out', ...style }}
       {...props}
     >
       {children}
@@ -67,7 +73,7 @@ function AnimatedProfileSidebar({
   ...props
 }: AnimatedProfileSidebarProps) {
   const rootRef = useRef<HTMLDivElement>(null)
-  const forkedRef = useForkRef(ref, rootRef)
+  const forkedRef = forkRef(ref, rootRef)
 
   const { mode, initialSizes, motion: mo, profile, updateRefs } = useAnimatedProfile()
   const y = useSpring(
@@ -113,19 +119,12 @@ function AnimatedProfileSidebar({
   )
 }
 
-function AnimatedProfile({
-  ref,
-  headerRef: headerRefProp,
-  anchorRef: anchorRefProp,
-  children: anchor,
-}: AnimatedProfileProps) {
+function AnimatedProfile({ ref, headerRef: headerRefProp, children }: AnimatedProfileProps) {
   const rootRef = useRef<HTMLDivElement>(null)
   const headerRef = useRef<HTMLDivElement>(null)
-  const anchorRef = useRef<HTMLDivElement>(null)
 
-  const forkedRef = useForkRef(rootRef, ref)
-  const forkedHeaderRef = useForkRef(headerRef, headerRefProp)
-  const forkedAnchorRef = useForkRef(anchorRef, anchorRefProp)
+  const forkedRef = forkRef(rootRef, ref)
+  const forkedHeaderRef = forkRef(headerRef, headerRefProp)
 
   const { motion, mode, profile, initialSizes, updateRefs } = useAnimatedProfile()
 
@@ -134,15 +133,7 @@ function AnimatedProfile({
   // This is equivalent to easeOut because we are using the inverse of the progress
   const opacity = useTransform(() => customEaseIn(1 - motion.scroll.progress.get()))
 
-  const children = useMemo(() => {
-    if (isValidElement(anchor)) {
-      return cloneElement(anchor, { y: motion.anchor.y, ref: forkedAnchorRef })
-    }
-
-    return anchor
-  }, [anchor, forkedAnchorRef, motion.anchor.y])
-
-  useEffect(() => updateRefs({ root: rootRef, header: headerRef, anchor: anchorRef }), [updateRefs])
+  useEffect(() => updateRefs({ root: rootRef, header: headerRef }), [updateRefs])
 
   if (!profile) {
     return <div key="profile-not-found">Profile not found</div>
@@ -158,7 +149,7 @@ function AnimatedProfile({
         >
           {mode === 'primary' && (
             <ProfileHeader
-              className="supports-[backdrop-filter]:bg-background/80 rounded-lg backdrop-blur-md"
+              className="supports-backdrop-filter:bg-background/80 rounded-lg backdrop-blur-md"
               profile={profile}
               layoutId={LAYOUT_ID}
               ref={forkedHeaderRef}

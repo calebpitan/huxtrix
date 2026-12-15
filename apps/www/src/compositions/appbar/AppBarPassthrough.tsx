@@ -1,11 +1,11 @@
 'use client'
 
-import { ComponentProps, Fragment, ReactElement, Ref, cloneElement, useMemo } from 'react'
+import { ComponentProps, ReactElement, Ref } from 'react'
 
 import { useCurrentBreakpoint } from '@/hooks/use-breakpoint'
 
 import { useAppBar, useRegisterAppBarGeomImperatively } from './AppBarProvider'
-import { AppBarSlot, AppBarSlotKey } from './AppBarSlot'
+import { AppBarSlot, AppBarSlotKey, AppBarSlotRefContext } from './AppBarSlot'
 
 export interface AppBarPassthroughProps<S extends AppBarSlotKey>
   extends Pick<ComponentProps<typeof AppBarSlot<S>>, 'slot'> {
@@ -28,9 +28,7 @@ export function AppBarPassthrough<S extends AppBarSlotKey>(props: AppBarPassthro
     ref = appbar.refs.bottombar
   }
 
-  const children = useMemo(() => cloneElement(props.children, { ref }), [props.children, ref])
-
   useRegisterAppBarGeomImperatively()
 
-  return <Fragment>{children}</Fragment>
+  return <AppBarSlotRefContext value={{ bar: ref }}>{props.children}</AppBarSlotRefContext>
 }

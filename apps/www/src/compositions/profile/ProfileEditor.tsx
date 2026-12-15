@@ -1,10 +1,9 @@
 'use client'
 
-import { ComponentProps, FormEvent, useEffect, useMemo, useState } from 'react'
+import { ComponentProps, SubmitEvent, useMemo } from 'react'
 
 import { zodResolver } from '@hookform/resolvers/zod'
 
-import isEqual from 'lodash.isequal'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 
@@ -79,10 +78,6 @@ const emptyToUndefined = (value: string | undefined) => {
   return trimmed === '' ? undefined : trimmed
 }
 
-const isFormDataEqual = (a: Partial<ProfileFormData>, b: ProfileFormData): boolean => {
-  return isEqual(a, b)
-}
-
 export function ProfileEditor({
   initialData = {},
   onSave,
@@ -90,8 +85,6 @@ export function ProfileEditor({
   className,
   ...props
 }: ProfileEditorProps) {
-  const [hasChanges, setHasChanges] = useState(false)
-
   // Transform initial data to match form schema
   const initialFormData: ProfileFormData = useMemo(
     () => ({
@@ -122,17 +115,8 @@ export function ProfileEditor({
   //     setHasChanges(false)
   //   }, [form, transformedInitialData])
 
-  // Watch for changes in form data
-  useEffect(() => {
-    if (!initialFormData) return
-
-    const subscription = form.watch((value) => {
-      const hasDataChanged = !isFormDataEqual(value, initialFormData)
-      setHasChanges(hasDataChanged)
-    })
-
-    return () => subscription.unsubscribe()
-  }, [form, initialFormData])
+  // Whether the values differ from the defaults: the initial data, or the last save.
+  const hasChanges = form.formState.isDirty
 
   const handleSubmit = async (data: ProfileFormData) => {
     if (!onSave) return
@@ -153,18 +137,17 @@ export function ProfileEditor({
 
     await onSave(cleanedData)
 
-    // Reset changes state after successful save
-    setHasChanges(false)
+    // The saved values become the defaults, so the form reads as unchanged again.
+    form.reset(data)
   }
 
-  const handleFormSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleFormSubmit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
     void form.handleSubmit(handleSubmit)(event)
   }
 
   const handleReset = () => {
-    form.reset(initialFormData)
-    setHasChanges(false)
+    form.reset()
   }
 
   return (
