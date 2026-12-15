@@ -1,10 +1,11 @@
-import { Bell, Bookmark, Gift, House, Settings } from 'lucide-react'
+import { Bell, Bookmark, Gift, Settings } from 'lucide-react'
 
+import { HomeIcon } from '@/components/icons/HomeIcon'
 import { AppSidebarProps } from '@/compositions/sidebar/AppSidebar'
 
 export const sidebarItems: AppSidebarProps['items'] = [
   {
-    icon: <House />,
+    icon: <HomeIcon />,
     label: 'Home',
     title: 'Home',
     link: '/',

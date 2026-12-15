@@ -1,6 +1,6 @@
 {
   "$schema": "https://turborepo.com/schema.json",
-  "globalEnv": ["NODE_ENV", "LOG_LEVEL", "LOG_SERVICE", "DATABASE_URL", "SERVER_EMAIL_ADDRESS", "BASE_URL", "VERCEL", "VERCEL_URL"],
+  "globalEnv": ["NODE_ENV", "LOG_LEVEL", "LOG_SERVICE", "DATABASE_URL", "SERVER_EMAIL_ADDRESS", "BASE_URL", "VERCEL", "VERCEL_URL", "MAINTENANCE_MODE", "MAINTENANCE_UNTIL"],
   "ui": "tui",
   "tasks": {
     "build": {

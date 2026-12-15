@@ -2,6 +2,10 @@ import type { NextConfig } from 'next'
 
 const nextConfig: NextConfig = {
   serverExternalPackages: ['pino', 'pino-pretty', '@hux/logger'],
+  experimental: {
+    // forbidden() and unauthorized(), with app/forbidden.tsx and app/unauthorized.tsx
+    authInterrupts: true,
+  },
   turbopack: {
     rules: {
       '*.svg': [

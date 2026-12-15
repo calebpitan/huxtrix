@@ -14,6 +14,8 @@ other technical work a person using the app never sees belong here.
 - [Short post](internal/short-post.md)
 - [Publish](internal/publish.md)
 - [Profile](internal/profile.md)
+- [Navigation](internal/navigation.md)
+- [Error pages](internal/error-pages.md)
 - [Issue tracking](internal/issue-tracking.md)
 - [CI](internal/ci.md)
 
@@ -26,6 +28,8 @@ something that person can see or do. A technical development feature does not ge
 - [Short post](user/short-post.md)
 - [Publish](user/publish.md)
 - [Profile](user/profile.md)
+- [Navigation](user/navigation.md)
+- [Error pages](user/error-pages.md)
 
 One file per feature: `docs/internal/<feature>.md` and, when the feature is app-facing,
 `docs/user/<feature>.md`. Use a directory only when a single file stops being readable. When a

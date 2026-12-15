@@ -24,7 +24,7 @@ export async function generateMetadata({
 
   if (!profile) {
     return {
-      title: 'Profile Not Found',
+      title: 'Profile not found — Huxtrix',
     }
   }
 

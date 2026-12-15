@@ -13,8 +13,9 @@ beside that account's posts.
   `user.getByUsername` tRPC procedure. It resolves to `null` when the procedure answers `NOT_FOUND`,
   and rejects on any other failure.
 - When the account is `null`, the page calls `notFound()` before it renders anything, so the
-  response status is 404. `generateMetadata` returns the title `Profile Not Found` for the same
-  case.
+  response status is 404, and `apps/www/src/app/[username]/not-found.tsx` renders the profile 404
+  page (see [Error pages](error-pages.md)). `generateMetadata` returns the title
+  `Profile not found — Huxtrix` for the same case.
 - `apps/www/src/compositions/profile/AnimatedProvider.tsx` takes the resolved `Profile` as a prop
   and owns the scroll animation between the header and the sidebar. `Animated.tsx` registers the
   root and header refs from `AnimatedProfile`, and the anchor ref from `AnimatedProfileAnchor`,
@@ -41,8 +42,6 @@ beside that account's posts.
 
 ## Limits
 
-- There is no `not-found.tsx` or `error.tsx` under `apps/www/src/app`. A missing profile shows the
-  default Next.js 404 page.
 - `/<username>/edit` does not read the username from the URL. It renders the profile editor whatever
   username is in the path.
 - The posts on the profile page are placeholder data from `compositions/data/latest-hacks`.
