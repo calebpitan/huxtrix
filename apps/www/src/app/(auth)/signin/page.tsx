@@ -1,9 +1,10 @@
 import { Metadata } from 'next'
 
 import { SignIn } from '@/compositions/auth'
+import { getSafeCallbackUrl } from '@/lib/links'
 
 interface SignInPageProps {
-  readonly searchParams: Promise<{ error?: string; identifier?: string }>
+  readonly searchParams: Promise<{ error?: string; identifier?: string; callbackUrl?: string }>
 }
 
 export const metadata: Metadata = {
@@ -18,5 +19,5 @@ export default async function SignInPage({ searchParams: searchParamsPromise }: 
     ? { code: searchParams.error, identifier: searchParams.identifier }
     : undefined
 
-  return <SignIn error={error} />
+  return <SignIn error={error} redirectTo={getSafeCallbackUrl(searchParams.callbackUrl)} />
 }
