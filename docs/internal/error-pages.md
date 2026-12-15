@@ -4,8 +4,7 @@
 
 The pages a person sees when a request can't be served: a missing page or profile (404), a page they
 may not see (403), a page that needs them to sign in (401), a server failure (500), a failure of the
-root layout itself, and planned maintenance (503). Each one says what happened in plain words and
-offers a way forward.
+root layout itself. Each one says what happened in plain words and offers a way forward.
 
 ## Implementation
 
@@ -19,7 +18,6 @@ offers a way forward.
 | 401    | `apps/www/src/app/unauthorized.tsx`         | A page calls `unauthorized()`.                                                                      |
 | 500    | `apps/www/src/app/error.tsx`                | A route segment throws while rendering.                                                             |
 | 500    | `apps/www/src/app/global-error.tsx`         | The root layout itself throws.                                                                      |
-| 503    | `apps/www/src/proxy.ts`                     | `MAINTENANCE_MODE` is on (see Maintenance).                                                         |
 
 - `forbidden()` and `unauthorized()` need `experimental.authInterrupts` in
   `apps/www/next.config.ts`, which is on. No page calls them yet.
@@ -63,22 +61,6 @@ offers a way forward.
 - `apps/www/src/components/icons/HomeIcon.tsx`: the app's home icon, used on these pages, in the
   sidebar and in the bottom bar.
 
-### Maintenance
-
-- `apps/www/src/lib/maintenance/config.ts` reads `MAINTENANCE_MODE` (`true` or `1` turns it on) and
-  `MAINTENANCE_UNTIL` (free text, such as `2:30 PM WAT`) from `process.env` on every request.
-- When it is on, `proxy.ts` answers every matched request with `renderMaintenancePage` from
-  `apps/www/src/lib/maintenance/page.ts`: a self-contained HTML document, status 503,
-  `cache-control: no-store` and `retry-after: 300`. `/api/...`, `/_next/static`, `/_next/image` and
-  the metadata files are outside the proxy's matcher, so they keep working. Files from `public/`
-  (`/icons/…`, `/images/…`) go through the proxy and get the maintenance page too.
-- The page has inline CSS built from the token values in `globals.css`, and follows the system's
-  light or dark setting. The card-fan drawing is inline SVG in the same file. The "Back by …" pill
-  appears only when `MAINTENANCE_UNTIL` is set; its value is HTML-escaped. "Check again" reloads the
-  current URL.
-- Both variables are in `apps/www/.env.example` and in `turbo.json`'s `globalEnv`, so `turbo dev`
-  passes them through. Changing them takes a server restart.
-
 ## Decisions
 
 - **One shared state, one page per error.** Every page is `ErrorState` with its own illustration and
@@ -92,9 +74,6 @@ offers a way forward.
   `PageAppBar` is an async server component, so `error.tsx` renders `PageLayout`, `PageTopBar` and
   `ErrorPanel` directly. It imports by file path, not through the `@/compositions/error` barrel,
   because the barrel also exports the server-only `ErrorPageLayout`.
-- **Maintenance doesn't render React.** During maintenance the database, and with it the root
-  layout's `auth()` and tRPC calls, may be down. So the proxy returns a static document that needs
-  nothing from the app. That is also why its styles are inline values rather than Tailwind classes.
 - **Sign-in comes back to the page.** The 403 and 401 pages send the current path and query as
   `callbackUrl` (`Links.signin`, `Links.signup`), now URL-encoded so a callback with two query
   parameters isn't cut at the `&`. `/signin` and `/signup` read it through `getSafeCallbackUrl`
@@ -122,7 +101,7 @@ offers a way forward.
   shell (`<html id="__next_error__">`) and the page renders in the browser. The status code and
   title are still correct. This also happens on `main` with Next's default 404 page, so it isn't
   caused by these pages; unmatched URLs render on the server normally.
+- There is no maintenance (503) page. One served from the app would only work while the app is
+  healthy, so it is planned at the edge instead (#60).
 - `error.tsx` can't fill the bottom bar itself: the items come from `PageAppBar`, which an error
   boundary can't render. When the error happens on first load the bar can be empty (seen in dev).
-- The maintenance page loads DM Sans from Google Fonts and falls back to `system-ui` when that
-  fails.

@@ -18,8 +18,6 @@ When Huxtrix can't show you a page, it tells you why and gives you a way to keep
   the page shows a code you can copy and send us.
 - **Huxtrix couldn't load.** The whole app failed to start. "Reload page" tries again. If it keeps
   happening, the page shows a code to send us.
-- **Scheduled maintenance.** Huxtrix is briefly down for an update. The page says when it should be
-  back, when we know, and "Check again" reloads it.
 
 Every page works in light and dark mode.
 
