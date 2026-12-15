@@ -7,6 +7,7 @@ import { PageAppBar, PageLayout } from '@/compositions/layout'
 import { AnimatedProfileProvider } from '@/compositions/profile/AnimatedProvider'
 import { LatestHacksSection } from '@/compositions/section/LatestHacks'
 import { getUserByUsername } from '@/lib/datasource/user'
+import { isReservedPath } from '@/lib/reserved-paths'
 
 interface Params {
   username: string
@@ -23,8 +24,11 @@ export async function generateMetadata({
   const profile = await getUserByUsername(params.username)
 
   if (!profile) {
+    // not-found.tsx renders the page 404 for the app's own paths, so the title says the same.
     return {
-      title: 'Profile not found — Huxtrix',
+      title: isReservedPath(params.username)
+        ? 'Page not found — Huxtrix'
+        : 'Profile not found — Huxtrix',
     }
   }
 

@@ -14,7 +14,8 @@ profile. It is the only navigation below `lg`; from `lg` up the sidebar sits bes
     `avatar` for the profile slot.
   - `getNavItems(user, { pageUrl })` resolves the profile `href`: `/<username>` for a signed-in
     person with a username, `/profile/edit` for one without, and the sign-in page with a
-    `callbackUrl` back to the current page when signed out. It also attaches `avatar` to the
+    `callbackUrl` of the current page's path and query when signed out. It passes the path, not the
+    full URL, because `/signin` accepts only a path on this site. It also attaches `avatar` to the
     `avatar` item: `{ image, initials }` from the user, or `null` when signed out.
   - The user it reads is `NavUser`: `username`, and optionally `avatar` and `names.first` /
     `names.last`. The tRPC `user.getByID` result, which `getSessionUser` returns, fits it as is.

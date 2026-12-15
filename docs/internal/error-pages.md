@@ -29,8 +29,8 @@ root layout itself. Each one says what happened in plain words and offers a way 
   lists those first segments, and for them `[username]/not-found.tsx` renders the page 404
   (`PageNotFoundState`) instead of "Nobody here goes by @search".
 - The profile 404's title comes from the `generateMetadata` branch in `[username]/page.tsx`
-  ("Profile not found — Huxtrix"). `global-error.tsx` can't export metadata, so it renders a
-  `<title>`.
+  ("Profile not found — Huxtrix", or "Page not found — Huxtrix" for a reserved path).
+  `global-error.tsx` can't export metadata, so it renders a `<title>`.
 - `error.tsx` and `global-error.tsx` use the `retry` prop (stable since Next 16.3, recommended over
   `reset`). They show the error's `digest` to the person when there is one. `getErrorDigest` in
   `apps/www/src/lib/errors.ts` reads it from the `unknown` error.
@@ -100,7 +100,9 @@ root layout itself. Each one says what happened in plain words and offers a way 
 - When a page calls `notFound()`, `forbidden()` or `unauthorized()`, the server sends Next's error
   shell (`<html id="__next_error__">`) and the page renders in the browser. The status code and
   title are still correct. This also happens on `main` with Next's default 404 page, so it isn't
-  caused by these pages; unmatched URLs render on the server normally.
+  caused by these pages; unmatched URLs render on the server normally. Rendering in the browser also
+  makes React log a dev-only warning about the inline `<script>` that `next-themes` renders in
+  `ThemeProvider`; the theme is still applied.
 - There is no maintenance (503) page. One served from the app would only work while the app is
   healthy, so it is planned at the edge instead (#60).
 - `error.tsx` can't fill the bottom bar itself: the items come from `PageAppBar`, which an error

@@ -99,7 +99,7 @@ export function getNavItems(user: NavUser | null, options: GetNavItemsOptions) {
             ? user.username
               ? `/${user.username}`
               : Links.profile.edit
-            : Links.signin(pageUrl?.href)
+            : Links.signin(pageUrl ? pageUrl.pathname + pageUrl.search : undefined)
       const isActive = href === pageUrl?.pathname
 
       return { ...item, href, isActive, avatar: item.kind === 'avatar' ? avatar : null }
