@@ -2,7 +2,7 @@ import { describe, expect } from 'vitest'
 
 import { test } from '../../test/database'
 import { NoResultFoundError } from '../errors'
-import { insertUser } from '../testing'
+import { insertAccount, insertUser } from '../testing'
 import { UserRepository } from './user'
 
 describe('UserRepository.existsByUsername', () => {
@@ -24,6 +24,23 @@ describe('UserRepository.existsByUsername', () => {
 
     expect(await repo.existsByUsername('ada')).toBe(false)
     expect(await repo.existsByUsername('ada', { redacted: 'include' })).toBe(true)
+  })
+})
+
+describe('UserRepository.find', () => {
+  test("loads the user's accounts", async ({ tx }) => {
+    const user = await insertUser(tx)
+    const account = await insertAccount(tx, user.id, { providerAccountId: 'google-ada' })
+
+    const found = await new UserRepository(tx).find(user.id)
+
+    expect(found?.accounts).toEqual([
+      expect.objectContaining({
+        id: account.id,
+        userId: user.id,
+        provider: { accountId: 'google-ada', name: 'google' },
+      }),
+    ])
   })
 })
 
