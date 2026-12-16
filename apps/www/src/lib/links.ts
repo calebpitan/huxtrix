@@ -9,6 +9,16 @@ export const Links = {
 } as const
 
 /**
+ * The path and query to come back to after signing in or up, as `Links.signin` and `Links.signup`
+ * take it. `search` is a query string with or without its leading `?`; an empty one adds nothing.
+ */
+export function getCallbackPath(pathname: string, search: string) {
+  const query = search.startsWith('?') ? search.slice(1) : search
+
+  return query ? `${pathname}?${query}` : pathname
+}
+
+/**
  * The page to return to after signing in or up. Only a path on this site is accepted, so a crafted
  * link cannot send someone elsewhere; anything else falls back to the home page.
  */

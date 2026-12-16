@@ -51,6 +51,8 @@ root layout itself. Each one says what happened in plain words and offers a way 
     card below `sm`.
   - `ErrorShortcuts`: the "Or pick up somewhere else" tiles (Home, Bookmarks, Create), from `sm` up.
     The items are in `compositions/data/error-shortcuts.tsx`.
+  - `SignInActions` (client): the 401 page's Sign in and Create account buttons, with the current
+    path and query as `callbackUrl`.
   - `GoBackButton` (client): goes back in history, or to `fallbackHref` (`/`) when there is none.
   - `PageNotFoundState`: the "Poof! This page vanished" state, shared by the root 404 and the
     reserved-path case of the profile 404.
@@ -81,6 +83,13 @@ root layout itself. Each one says what happened in plain words and offers a way 
   parameters isn't cut at the `&`. `/signin` and `/signup` read it through `getSafeCallbackUrl`
   (`apps/www/src/lib/links.ts`), which accepts only a path on this site, and pass it to `SignIn` /
   `SignUp` as `redirectTo`. The bottom bar's signed-out Profile link benefits too.
+- **The 401 page builds its links in the browser.** The error pages are sent with the page that came
+  before them (see the next decision), so after a client navigation (the sidebar's Create link, for
+  one) a callback built on the server would name the earlier page. `SignInActions`
+  (`apps/www/src/compositions/error/SignInActions.tsx`) reads the current path and query with
+  `useCallbackPath` (`apps/www/src/hooks/use-callback-path.ts`), which joins them with
+  `getCallbackPath` in `apps/www/src/lib/links.ts`. The 403 page still builds its callback on the
+  server from the `x-url` header, so it has this fault until it moves to the hook.
 - **The error files are sent with every page.** Next includes the root `not-found.tsx`,
   `forbidden.tsx` and `unauthorized.tsx` in the response of every route under them, not only when
   they are used, and loads their Client Components there. Because each one renders the app shell,
