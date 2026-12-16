@@ -2,7 +2,7 @@
 
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
-import { ChannelChip } from '@/compositions/editor/SpaceChip'
+import { SpaceChip } from '@/compositions/editor/SpaceChip'
 
 import { useSignedInAuthor } from '../signed-in-author'
 import { PostComposerActions } from './actions'
@@ -29,7 +29,7 @@ export function PostComposerCard() {
             <span className="truncate text-sm font-semibold">{author.name}</span>
           ) : null}
         </div>
-        <ChannelChip />
+        <SpaceChip />
       </CardHeader>
       <CardContent className="px-4">
         <PostComposerPlate>

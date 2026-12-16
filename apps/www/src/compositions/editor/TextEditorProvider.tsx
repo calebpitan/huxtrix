@@ -3,7 +3,7 @@
 import { type RefObject, createContext, use, useEffect, useMemo, useRef, useState } from 'react'
 
 export type DraftType = 'post' | 'article'
-export type DraftVisibility = 'everyone' | 'channel'
+export type DraftVisibility = 'everyone' | 'space'
 export type EditorMode = 'edit' | 'preview'
 
 export interface Draft {
@@ -11,7 +11,7 @@ export interface Draft {
   title: string
   subtitle: string
   body: string
-  channelId: string | null
+  spaceId: string | null
   tags: string[]
   media: string[]
   coverUrl: string | null
@@ -71,7 +71,7 @@ function draftsEqual(a: Draft, b: Draft) {
     a.title === b.title &&
     a.subtitle === b.subtitle &&
     a.body === b.body &&
-    a.channelId === b.channelId &&
+    a.spaceId === b.spaceId &&
     a.coverUrl === b.coverUrl &&
     a.visibility === b.visibility &&
     a.rewardsEnabled === b.rewardsEnabled &&
@@ -88,7 +88,7 @@ const initialDraft: Draft = {
   title: '',
   subtitle: '',
   body: '',
-  channelId: null,
+  spaceId: null,
   tags: [],
   media: [],
   coverUrl: null,

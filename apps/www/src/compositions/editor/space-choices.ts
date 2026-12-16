@@ -9,15 +9,15 @@ import {
   Zap,
 } from 'lucide-react'
 
-export interface ChannelChoice {
+export interface SpaceChoice {
   id: string
   name: string
   icon: LucideIcon
   members?: string
 }
 
-// Display strings copied from the home categories. This list is not a channel catalog.
-export const channelChoices: ChannelChoice[] = [
+// Display strings copied from the home categories. This list is not a space catalog.
+export const spaceChoices: SpaceChoice[] = [
   { id: 'Tech', name: 'Tech', icon: Laptop, members: '289k members' },
   { id: 'Food', name: 'Food', icon: Utensils, members: '142k members' },
   { id: 'DIY', name: 'DIY', icon: Hammer, members: '96k members' },
@@ -27,7 +27,7 @@ export const channelChoices: ChannelChoice[] = [
   { id: 'Maths & Science', name: 'Maths & Science', icon: FlaskConical, members: '115k members' },
 ]
 
-export function channelChoice(id: string | null) {
+export function spaceChoice(id: string | null) {
   if (!id) return undefined
-  return channelChoices.find((choice) => choice.id === id)
+  return spaceChoices.find((choice) => choice.id === id)
 }

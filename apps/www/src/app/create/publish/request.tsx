@@ -33,7 +33,7 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
   const requestPublish = useCallback(() => {
     const draft = editor.draftRef.current
     if (draft.type !== 'article') return
-    if (draft.title.trim().length === 0 || draft.channelId === null) {
+    if (draft.title.trim().length === 0 || draft.spaceId === null) {
       setAttempted(true)
       return
     }

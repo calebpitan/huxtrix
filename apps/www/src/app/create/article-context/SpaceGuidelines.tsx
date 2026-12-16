@@ -10,11 +10,11 @@ const TECH_GUIDELINES = [
 
 const SHARED_PLACEHOLDER = 'Guidelines for this channel will go here.'
 
-export function ChannelGuidelines() {
+export function SpaceGuidelines() {
   const { draft } = useTextEditor()
-  if (!draft.channelId) return null
+  if (!draft.spaceId) return null
 
-  const lines = draft.channelId === 'Tech' ? TECH_GUIDELINES : [SHARED_PLACEHOLDER]
+  const lines = draft.spaceId === 'Tech' ? TECH_GUIDELINES : [SHARED_PLACEHOLDER]
 
   return (
     <section className="bg-muted/30 rounded-2xl p-5">

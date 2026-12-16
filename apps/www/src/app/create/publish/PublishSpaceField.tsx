@@ -6,19 +6,19 @@ import { Check } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { useTextEditor } from '@/compositions/editor'
-import { channelChoices } from '@/compositions/editor/space-choices'
+import { spaceChoices } from '@/compositions/editor/space-choices'
 
 import { usePublishRequest } from './request'
 
-export function PublishChannelField() {
+export function PublishSpaceField() {
   const { draft, updateDraft } = useTextEditor()
   const { attempted } = usePublishRequest()
   const itemsRef = useRef<Partial<Record<string, HTMLButtonElement | null>>>({})
-  const missing = draft.channelId === null
+  const missing = draft.spaceId === null
   const showError = attempted && missing
 
-  function selectChannel(id: string) {
-    updateDraft({ channelId: id })
+  function selectSpace(id: string) {
+    updateDraft({ spaceId: id })
   }
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -31,17 +31,17 @@ export function PublishChannelField() {
     if (!delta) return
 
     event.preventDefault()
-    const index = channelChoices.findIndex((choice) => choice.id === draft.channelId)
+    const index = spaceChoices.findIndex((choice) => choice.id === draft.spaceId)
     const nextIndex =
       index === -1
         ? delta > 0
           ? 0
-          : channelChoices.length - 1
-        : (index + delta + channelChoices.length) % channelChoices.length
-    const next = channelChoices[nextIndex]
+          : spaceChoices.length - 1
+        : (index + delta + spaceChoices.length) % spaceChoices.length
+    const next = spaceChoices[nextIndex]
     if (!next) return
     itemsRef.current[next.id]?.focus()
-    selectChannel(next.id)
+    selectSpace(next.id)
   }
 
   return (
@@ -50,7 +50,7 @@ export function PublishChannelField() {
         <h2 className="text-base font-bold">
           Channel <span className="text-muted-foreground text-sm font-normal">Required</span>
         </h2>
-        <p id="publish-channel-help" className="text-muted-foreground text-sm">
+        <p id="publish-space-help" className="text-muted-foreground text-sm">
           Your article appears in this channel&apos;s feed.
         </p>
       </div>
@@ -60,14 +60,14 @@ export function PublishChannelField() {
         aria-label="Channel"
         aria-invalid={showError || undefined}
         aria-describedby={
-          showError ? 'publish-channel-help publish-channel-error' : 'publish-channel-help'
+          showError ? 'publish-space-help publish-space-error' : 'publish-space-help'
         }
         className="flex flex-wrap gap-2"
         onKeyDown={handleKeyDown}
       >
-        {channelChoices.map((choice, index) => {
-          const checked = draft.channelId === choice.id
-          const tabIndex = draft.channelId === null ? (index === 0 ? 0 : -1) : checked ? 0 : -1
+        {spaceChoices.map((choice, index) => {
+          const checked = draft.spaceId === choice.id
+          const tabIndex = draft.spaceId === null ? (index === 0 ? 0 : -1) : checked ? 0 : -1
 
           return (
             <Button
@@ -82,7 +82,7 @@ export function PublishChannelField() {
               size="lg"
               variant={checked ? 'default' : 'outline'}
               className="rounded-full font-semibold"
-              onClick={() => selectChannel(choice.id)}
+              onClick={() => selectSpace(choice.id)}
             >
               {checked ? <Check aria-hidden /> : null}
               {choice.name}
@@ -92,7 +92,7 @@ export function PublishChannelField() {
       </div>
 
       {showError ? (
-        <p id="publish-channel-error" role="alert" className="text-destructive text-sm">
+        <p id="publish-space-error" role="alert" className="text-destructive text-sm">
           Choose a channel.
         </p>
       ) : null}

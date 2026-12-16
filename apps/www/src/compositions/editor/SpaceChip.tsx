@@ -4,17 +4,17 @@ import { ChevronDown } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 
-import { ChannelMenu } from './SpaceMenu'
+import { SpaceMenu } from './SpaceMenu'
 import { useTextEditor } from './TextEditorProvider'
-import { channelChoice } from './space-choices'
+import { spaceChoice } from './space-choices'
 
-export function ChannelChip() {
+export function SpaceChip() {
   const { draft } = useTextEditor()
-  const selected = channelChoice(draft.channelId)
+  const selected = spaceChoice(draft.spaceId)
   const SelectedIcon = selected?.icon
 
   return (
-    <ChannelMenu>
+    <SpaceMenu>
       {(open) => (
         <Button
           variant="outline"
@@ -24,10 +24,10 @@ export function ChannelChip() {
           role="combobox"
         >
           {SelectedIcon ? <SelectedIcon /> : null}
-          {selected ? selected.name : (draft.channelId ?? 'Choose a channel')}
+          {selected ? selected.name : (draft.spaceId ?? 'Choose a channel')}
           <ChevronDown />
         </Button>
       )}
-    </ChannelMenu>
+    </SpaceMenu>
   )
 }

@@ -1,4 +1,4 @@
-import { ChannelGuidelines } from '../article-context/SpaceGuidelines'
+import { SpaceGuidelines } from '../article-context/SpaceGuidelines'
 import { PostingTo } from '../article-context/posting-to'
 import { InTheFeed } from './in-the-feed'
 
@@ -10,7 +10,7 @@ export function PostContextPanel() {
         <PostingTo />
       </div>
       <div className="mt-5 empty:mt-0">
-        <ChannelGuidelines />
+        <SpaceGuidelines />
       </div>
     </div>
   )

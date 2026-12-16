@@ -16,24 +16,24 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { cn } from '@/lib/utils'
 
 import { useTextEditor } from './TextEditorProvider'
-import { channelChoices } from './space-choices'
+import { spaceChoices } from './space-choices'
 
 const FREQUENT_LIMIT = 20
 
-interface ChannelMenuProps {
+interface SpaceMenuProps {
   align?: 'start' | 'center' | 'end'
   children: ReactNode | ((open: boolean) => ReactNode)
 }
 
-export function ChannelMenu({ align = 'start', children }: ChannelMenuProps) {
+export function SpaceMenu({ align = 'start', children }: SpaceMenuProps) {
   const { draft, updateDraft } = useTextEditor()
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
 
   const items = useMemo(() => {
     const query = search.trim().toLowerCase()
-    if (!query) return channelChoices.slice(0, FREQUENT_LIMIT)
-    return channelChoices.filter((choice) => choice.name.toLowerCase().includes(query))
+    if (!query) return spaceChoices.slice(0, FREQUENT_LIMIT)
+    return spaceChoices.filter((choice) => choice.name.toLowerCase().includes(query))
   }, [search])
 
   const handleOpenChange = (next: boolean) => {
@@ -41,8 +41,8 @@ export function ChannelMenu({ align = 'start', children }: ChannelMenuProps) {
     if (!next) setSearch('')
   }
 
-  const handleSelect = (channelId: string) => {
-    updateDraft({ channelId })
+  const handleSelect = (spaceId: string) => {
+    updateDraft({ spaceId })
     handleOpenChange(false)
   }
 
@@ -77,7 +77,7 @@ export function ChannelMenu({ align = 'start', children }: ChannelMenuProps) {
                     <Check
                       className={cn(
                         'ml-auto',
-                        choice.id === draft.channelId ? 'opacity-100' : 'opacity-0',
+                        choice.id === draft.spaceId ? 'opacity-100' : 'opacity-0',
                       )}
                     />
                   </CommandItem>
