@@ -1,14 +1,18 @@
 import { cache } from 'react'
 
+import { DatabaseSession } from '@hux/datasource'
 import { getLogger } from '@hux/logger'
 import { TRPCError, initTRPC } from '@trpc/server'
 
 import { Effect, Exit, ManagedRuntime } from 'effect'
 import superjson from 'superjson'
 
+import { DatabaseDep } from '../services/injection'
 import { Context, createContext, createContextInner } from './createContext'
+import { SessionServices, createSessionContext } from './createRuntime'
 import { mapEffectError, readPrettyCause } from './mapEffectError'
 import { createTRPCMiddlewares } from './middlewares'
+import { runInTransaction } from './transaction'
 
 const SERVER_FAILURE_CODES = new Set<TRPCError['code']>([
   'INTERNAL_SERVER_ERROR',
@@ -70,26 +74,45 @@ export const publicProcedure = t.procedure.use(async ({ ctx, next, path, type })
 
   const runtime = ctx.runtime
 
-  type Deps = typeof runtime extends ManagedRuntime.ManagedRuntime<infer R, never> ? R : never
+  type Deps =
+    | (typeof runtime extends ManagedRuntime.ManagedRuntime<infer R, never> ? R : never)
+    | SessionServices
 
-  const started = Date.now()
-  const result = await next({
-    ctx: {
-      ...ctx,
-      runtime,
-      async runEffect<A, E, R extends Deps = never>(effect: Effect.Effect<A, E, R>): Promise<A> {
-        const exit = await runtime.runPromiseExit(effect)
+  // The rest of the chain, with every effect run on `session`.
+  const callOn = (session: DatabaseSession) => {
+    const services = createSessionContext(session)
 
-        if (Exit.isFailure(exit)) {
-          throw mapEffectError(exit.cause)
-        }
+    return next({
+      ctx: {
+        ...ctx,
+        runtime,
+        async runEffect<A, E, R extends Deps = never>(effect: Effect.Effect<A, E, R>): Promise<A> {
+          const exit = await runtime.runPromiseExit(Effect.provideContext(effect, services))
 
-        return exit.value
+          if (Exit.isFailure(exit)) {
+            throw mapEffectError(exit.cause)
+          }
+
+          return exit.value
+        },
       },
-    },
-  })
+    })
+  }
 
-  const fields = { path, type, durationMs: Date.now() - started }
+  const database = await runtime.runPromise(DatabaseDep)
+  const started = Date.now()
+  const fieldsNow = () => ({ path, type, durationMs: Date.now() - started })
+
+  // A mutation runs in its own transaction; a query runs on the root handle.
+  let result: Awaited<ReturnType<typeof callOn>>
+  try {
+    result = type === 'mutation' ? await runInTransaction(database, callOn) : await callOn(database)
+  } catch (error) {
+    logTRPCFailure('tRPC procedure failed', error, fieldsNow())
+    throw error
+  }
+
+  const fields = fieldsNow()
   const log = getLogger()
   if (!result.ok) {
     logTRPCFailure('tRPC procedure failed', result.error, fields)

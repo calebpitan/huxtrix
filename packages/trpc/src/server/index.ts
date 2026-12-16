@@ -4,9 +4,11 @@
 
 export * from './createContext'
 export * from './createRuntime'
+export * from './handler'
 export * from './mapEffectError'
 export * from './middlewares'
 export * from './server'
+export * from './transaction'
 export * from './trpc'
 export * from './errors/index'
 export * from './routers/index'

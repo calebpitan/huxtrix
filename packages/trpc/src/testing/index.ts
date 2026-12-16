@@ -4,4 +4,5 @@
  */
 export * from './caller'
 export * from './http'
+export * from './inputs'
 export * from './session'

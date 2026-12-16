@@ -1,12 +1,12 @@
-import type { Database } from '@hux/datasource'
-import { fetchRequestHandler } from '@trpc/server/adapters/fetch'
+import type { DatabaseSession } from '@hux/datasource'
+import type { AnyTRPCRouter } from '@trpc/server'
 
 import superjson from 'superjson'
 
 import type { TRPCSession } from '../server/createContext'
+import { createTRPCFetchHandler } from '../server/handler'
 import { appRouter } from '../server/routers/app'
-import { createTRPCContext, logTRPCHandlerError } from '../server/trpc'
-import { createTestRuntime } from './caller'
+import { testAuth } from './session'
 
 export const TRPC_ENDPOINT = '/api/trpc'
 
@@ -136,34 +136,24 @@ export async function readTRPCResponse(response: Response): Promise<TRPCResponse
 }
 
 export interface FetchTRPCOptions {
-  /** The commit-mode root database: the handler opens its own transaction on it */
-  db: Database
+  /** The commit-mode root database: each mutation opens its own transaction on it */
+  db: DatabaseSession
   session: TRPCSession | null
+  /** Defaults to `appRouter`. A test may pass a router of its own procedures. */
+  router?: AnyTRPCRouter
 }
 
 /**
- * Handles `request` the way `apps/www/src/app/api/trpc/[trpc]/route.ts` does today: one transaction
- * around the whole request, the runtime built on it, and `fetchRequestHandler` with `appRouter`.
- *
- * #63 moves the route body into `createTRPCFetchHandler` in this package; this function then calls
- * it instead of repeating the route.
+ * Handles `request` with `createTRPCFetchHandler`, the handler the route uses, built for this one
+ * request with `db` and an `auth()` that returns `session`. To send several requests through one
+ * handler, call `createTRPCFetchHandler` directly.
  */
 export async function fetchTRPC(request: Request, options: FetchTRPCOptions): Promise<Response> {
-  return options.db.transaction(async (tx) => {
-    const runtime = createTestRuntime(tx, options.session)
-    try {
-      const createContext = await runtime.runPromise(createTRPCContext)
-      return await fetchRequestHandler({
-        endpoint: TRPC_ENDPOINT,
-        req: request,
-        router: appRouter,
-        createContext: (opts) => createContext({ runtime, ...opts }),
-        onError: (opts) => {
-          logTRPCHandlerError(opts.error, { path: opts.path, type: opts.type })
-        },
-      })
-    } finally {
-      await runtime.dispose()
-    }
+  const handler = createTRPCFetchHandler({
+    endpoint: TRPC_ENDPOINT,
+    router: options.router ?? appRouter,
+    database: options.db,
+    auth: testAuth(options.session),
   })
+  return handler(request)
 }

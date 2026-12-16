@@ -1,28 +1,19 @@
-import { appRouter, createTRPCContext, createTRPCRuntime, logTRPCHandlerError } from '@hux/trpc'
-import { fetchRequestHandler } from '@trpc/server/adapters/fetch'
-
-import { NextRequest } from 'next/server'
+import { appRouter, createTRPCFetchHandler } from '@hux/trpc'
 
 import { auth } from '@/lib/auth/server'
 import { database } from '@/lib/datasource'
 
-const handler = async (req: NextRequest) => {
-  return await database.transaction(async (tx) => {
-    const AppRuntime = createTRPCRuntime({ session: tx, auth })
-    const createContext = await AppRuntime.runPromise(createTRPCContext)
+let trpcHandler: ReturnType<typeof createTRPCFetchHandler> | undefined
 
-    const response = await fetchRequestHandler({
-      endpoint: '/api/trpc',
-      req,
-      router: appRouter,
-      createContext: (opts) => createContext({ runtime: AppRuntime, ...opts }),
-      onError: (opts) => {
-        logTRPCHandlerError(opts.error, { path: opts.path, type: opts.type })
-      },
-    })
-
-    return response
+// Built on the first request rather than at import, so importing the route reads nothing yet.
+const handler = (req: Request) => {
+  trpcHandler ??= createTRPCFetchHandler({
+    endpoint: '/api/trpc',
+    router: appRouter,
+    database,
+    auth,
   })
+  return trpcHandler(req)
 }
 
 export { handler as GET, handler as POST }
