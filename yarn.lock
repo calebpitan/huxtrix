@@ -2455,6 +2455,16 @@ __metadata:
   languageName: unknown
   linkType: soft
 
+"@hux/content@workspace:packages/content":
+  version: 0.0.0-use.local
+  resolution: "@hux/content@workspace:packages/content"
+  dependencies:
+    "@hux/eslint": "workspace:^"
+    "@hux/testing": "workspace:^"
+    "@hux/tsconfig": "workspace:^"
+  languageName: unknown
+  linkType: soft
+
 "@hux/datasource@workspace:^, @hux/datasource@workspace:packages/datasource":
   version: 0.0.0-use.local
   resolution: "@hux/datasource@workspace:packages/datasource"
