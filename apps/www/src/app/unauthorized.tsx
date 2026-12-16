@@ -1,11 +1,8 @@
-import { Metadata } from 'next'
-
 import { AdmitOneTicket } from '@/components/illustrations/AdmitOneTicket'
 import { ErrorPageLayout, ErrorState, SignInActions } from '@/compositions/error'
+import { unauthorizedMetadata } from '@/compositions/error/metadata'
 
-export const metadata: Metadata = {
-  title: 'Sign in needed — Huxtrix',
-}
+export const metadata = unauthorizedMetadata
 
 export default function Unauthorized() {
   return (

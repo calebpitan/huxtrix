@@ -1,10 +1,11 @@
-import { Metadata } from 'next'
-
 import { CreatorMain } from './main'
+import { signedInMetadata } from './sign-in'
 
-export const metadata: Metadata = {
-  title: 'Create — Huxtrix',
-  description: 'Get creative: share a useful hack or trick',
+export function generateMetadata() {
+  return signedInMetadata({
+    title: 'Create — Huxtrix',
+    description: 'Get creative: share a useful hack or trick',
+  })
 }
 
 export default function CreatorPage() {

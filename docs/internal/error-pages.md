@@ -33,6 +33,10 @@ root layout itself. Each one says what happened in plain words and offers a way 
 - The profile 404's title comes from the `generateMetadata` branch in `[username]/page.tsx`
   ("Profile not found — Huxtrix", or "Page not found — Huxtrix" for a reserved path).
   `global-error.tsx` can't export metadata, so it renders a `<title>`.
+- The 401 title lives once, as `unauthorizedMetadata` in
+  `apps/www/src/compositions/error/metadata.ts`. `unauthorized.tsx` exports it, and the create pages
+  return it from `generateMetadata` through `signedInMetadata`
+  (`apps/www/src/app/create/sign-in.ts`) when no one is signed in.
 - `error.tsx` and `global-error.tsx` use the `retry` prop (stable since Next 16.3, recommended over
   `reset`). They show the error's `digest` to the person when there is one. `getErrorDigest` in
   `apps/www/src/lib/errors.ts` reads it from the `unknown` error.
@@ -90,6 +94,11 @@ root layout itself. Each one says what happened in plain words and offers a way 
   `useCallbackPath` (`apps/www/src/hooks/use-callback-path.ts`), which joins them with
   `getCallbackPath` in `apps/www/src/lib/links.ts`. The 403 page still builds its callback on the
   server from the `x-url` header, so it has this fault until it moves to the hook.
+- **A page that may be refused returns the error's title itself.** The page's own metadata is
+  resolved even when its layout calls `unauthorized()`, and the browser takes the title from it
+  ("Create — Huxtrix" over "Sign in needed — Huxtrix"). Calling `unauthorized()` from a layout's
+  `generateMetadata` instead was tried and leaves no title at all. So, as `[username]/page.tsx` does
+  for the 404, the create pages choose the title in `generateMetadata`.
 - **The error files are sent with every page.** Next includes the root `not-found.tsx`,
   `forbidden.tsx` and `unauthorized.tsx` in the response of every route under them, not only when
   they are used, and loads their Client Components there. Because each one renders the app shell,
@@ -109,11 +118,13 @@ root layout itself. Each one says what happened in plain words and offers a way 
 - `isReservedPath` must grow with every new top-level route, and signup should refuse those names as
   usernames; it doesn't yet.
 - When a page calls `notFound()`, `forbidden()` or `unauthorized()`, the server sends Next's error
-  shell (`<html id="__next_error__">`) and the page renders in the browser. The status code and
-  title are still correct. This also happens on `main` with Next's default 404 page, so it isn't
-  caused by these pages; unmatched URLs render on the server normally. Rendering in the browser also
-  makes React log a dev-only warning about the inline `<script>` that `next-themes` renders in
-  `ThemeProvider`; the theme is still applied.
+  shell (`<html id="__next_error__">`) and the page renders in the browser. The status code is still
+  correct. The tab title is the error page's only when the refused page exports no title of its own
+  or returns the error's title from `generateMetadata`: in the browser, the refused page's own title
+  wins over the one in the error shell. This also happens on `main` with Next's default 404 page, so
+  it isn't caused by these pages; unmatched URLs render on the server normally. Rendering in the
+  browser also makes React log a dev-only warning about the inline `<script>` that `next-themes`
+  renders in `ThemeProvider`; the theme is still applied.
 - There is no maintenance (503) page. One served from the app would only work while the app is
   healthy, so it is planned at the edge instead (#60).
 - `error.tsx` can't fill the bottom bar itself: the items come from `PageAppBar`, which an error

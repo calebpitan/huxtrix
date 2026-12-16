@@ -1,10 +1,11 @@
-import type { Metadata } from 'next'
-
+import { signedInMetadata } from '../sign-in'
 import { PublishStep } from './step'
 
-export const metadata: Metadata = {
-  title: 'Publish — Huxtrix',
-  description: 'Choose where your article appears',
+export function generateMetadata() {
+  return signedInMetadata({
+    title: 'Publish — Huxtrix',
+    description: 'Choose where your article appears',
+  })
 }
 
 export default function CreatePublishPage() {

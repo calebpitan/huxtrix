@@ -15,11 +15,14 @@ the same draft, edit/preview mode, and saved snapshot, and the sidebar can read 
 A refresh clears them. [`creator.tsx`](../../apps/www/src/app/create/creator.tsx) registers
 `controller.save()` and `controller.post()`; both log the current body.
 
-[`create/layout.tsx`](../../apps/www/src/app/create/layout.tsx) reads the session with `auth()` from
-[`lib/auth/server.ts`](../../apps/www/src/lib/auth/server.ts) and calls `unauthorized()` when there
-is none. `/create`, `/create/publish`, both slots, and any route added under `create/` then answer
-401 with the sign-in page, [`unauthorized.tsx`](../../apps/www/src/app/unauthorized.tsx). See
-[Error pages](error-pages.md).
+[`create/layout.tsx`](../../apps/www/src/app/create/layout.tsx) calls `requireSignIn()` from
+[`create/sign-in.ts`](../../apps/www/src/app/create/sign-in.ts), which reads the session with
+`auth()` and calls `unauthorized()` when there is none. `/create`, `/create/publish`, both slots,
+and any route added under `create/` then answer 401 with the sign-in page,
+[`unauthorized.tsx`](../../apps/www/src/app/unauthorized.tsx). `page.tsx` and `publish/page.tsx` set
+their titles through `signedInMetadata()` from the same file, which returns the 401 page's metadata
+when no one is signed in, so the tab reads "Sign in needed — Huxtrix" and not "Create — Huxtrix". A
+page added under `create/` with a title does the same. See [Error pages](error-pages.md).
 
 `draft.body` is the serialized Plate value. An editor with no text and no image node stores `''`.
 Title and subtitle are `draft.title` and `draft.subtitle`. `channelId` is the category name from the
@@ -286,4 +289,6 @@ session that ends during a visit is noticed only by the next save or the next fu
 layout refuses, the pages and slots under `create/` still run on the server, and their output is in
 the 401 response. A page or slot that reads data on the server must check the session in that read.
 A `create/loading.tsx` would start streaming before the check runs, and the 401 would then be sent
-with status 200.
+with status 200. The pages' metadata is resolved on every navigation, so after a session ends during
+a visit, moving to another route under `/create` shows the editor with the tab title "Sign in needed
+— Huxtrix".
