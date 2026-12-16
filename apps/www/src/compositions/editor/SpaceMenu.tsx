@@ -2,17 +2,7 @@
 
 import { type ReactNode, useMemo, useState } from 'react'
 
-import {
-  Check,
-  FlaskConical,
-  Hammer,
-  House,
-  Laptop,
-  type LucideIcon,
-  Sprout,
-  Utensils,
-  Zap,
-} from 'lucide-react'
+import { Check } from 'lucide-react'
 
 import {
   Command,
@@ -26,46 +16,24 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { cn } from '@/lib/utils'
 
 import { useTextEditor } from './TextEditorProvider'
-
-export interface ChannelChoice {
-  id: string
-  name: string
-  icon: LucideIcon
-  members?: string
-}
+import { spaceChoices } from './space-choices'
 
 const FREQUENT_LIMIT = 20
 
-// Display strings copied from the home categories. This list is not a channel catalog.
-export const channelChoices: ChannelChoice[] = [
-  { id: 'Tech', name: 'Tech', icon: Laptop, members: '289k members' },
-  { id: 'Food', name: 'Food', icon: Utensils, members: '142k members' },
-  { id: 'DIY', name: 'DIY', icon: Hammer, members: '96k members' },
-  { id: 'Productivity', name: 'Productivity', icon: Zap, members: '210k members' },
-  { id: 'Home', name: 'Home', icon: House, members: '74k members' },
-  { id: 'Life', name: 'Life', icon: Sprout, members: '188k members' },
-  { id: 'Maths & Science', name: 'Maths & Science', icon: FlaskConical, members: '115k members' },
-]
-
-export function channelChoice(id: string | null) {
-  if (!id) return undefined
-  return channelChoices.find((choice) => choice.id === id)
-}
-
-interface ChannelMenuProps {
+interface SpaceMenuProps {
   align?: 'start' | 'center' | 'end'
   children: ReactNode | ((open: boolean) => ReactNode)
 }
 
-export function ChannelMenu({ align = 'start', children }: ChannelMenuProps) {
+export function SpaceMenu({ align = 'start', children }: SpaceMenuProps) {
   const { draft, updateDraft } = useTextEditor()
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
 
   const items = useMemo(() => {
     const query = search.trim().toLowerCase()
-    if (!query) return channelChoices.slice(0, FREQUENT_LIMIT)
-    return channelChoices.filter((choice) => choice.name.toLowerCase().includes(query))
+    if (!query) return spaceChoices.slice(0, FREQUENT_LIMIT)
+    return spaceChoices.filter((choice) => choice.name.toLowerCase().includes(query))
   }, [search])
 
   const handleOpenChange = (next: boolean) => {
@@ -73,8 +41,8 @@ export function ChannelMenu({ align = 'start', children }: ChannelMenuProps) {
     if (!next) setSearch('')
   }
 
-  const handleSelect = (channelId: string) => {
-    updateDraft({ channelId })
+  const handleSelect = (spaceId: string) => {
+    updateDraft({ spaceId })
     handleOpenChange(false)
   }
 
@@ -85,8 +53,8 @@ export function ChannelMenu({ align = 'start', children }: ChannelMenuProps) {
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       <PopoverContent align={align} className="w-72 p-0">
         <Command className="bg-transparent" shouldFilter={false}>
-          <CommandInput value={search} onValueChange={setSearch} placeholder="Search channels" />
-          <CommandEmpty>No channel found.</CommandEmpty>
+          <CommandInput value={search} onValueChange={setSearch} placeholder="Search spaces" />
+          <CommandEmpty>No space found.</CommandEmpty>
           <CommandList>
             <CommandGroup>
               {items.map((choice) => {
@@ -109,7 +77,7 @@ export function ChannelMenu({ align = 'start', children }: ChannelMenuProps) {
                     <Check
                       className={cn(
                         'ml-auto',
-                        choice.id === draft.channelId ? 'opacity-100' : 'opacity-0',
+                        choice.id === draft.spaceId ? 'opacity-100' : 'opacity-0',
                       )}
                     />
                   </CommandItem>

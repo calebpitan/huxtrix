@@ -53,7 +53,7 @@ export function previewAuthorInitials(user?: Record<Names, string | null> | null
   return single.slice(0, 2).toUpperCase()
 }
 
-export function previewChannelLabel(channelId: string | null): string | null {
-  if (channelId === null) return null
-  return channelId
+export function previewSpaceLabel(spaceId: string | null): string | null {
+  if (spaceId === null) return null
+  return spaceId
 }

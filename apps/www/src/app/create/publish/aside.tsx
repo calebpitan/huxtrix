@@ -1,7 +1,7 @@
 'use client'
 
 import { FeedPreviewCard } from '@/compositions/card/FeedPreview'
-import { draftExcerpt, previewChannelLabel } from '@/compositions/card/preview'
+import { draftExcerpt, previewSpaceLabel } from '@/compositions/card/preview'
 import { useTextEditor } from '@/compositions/editor'
 
 import { useSignedInAuthor } from '../signed-in-author'
@@ -24,7 +24,7 @@ export function PublishAside() {
           author={{ name: author.name, initials: author.initials, avatarUrl: author.avatarUrl }}
           title={draft.title}
           summary={draftExcerpt(draft)}
-          channel={previewChannelLabel(draft.channelId)}
+          space={previewSpaceLabel(draft.spaceId)}
           coverUrl={draft.coverUrl}
         />
         <PublishFeedNote />

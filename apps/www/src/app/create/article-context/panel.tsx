@@ -1,6 +1,6 @@
 'use client'
 
-import { ChannelGuidelines } from './channel-guidelines'
+import { SpaceGuidelines } from './SpaceGuidelines'
 import { ArticleDrafts } from './drafts'
 import { ArticleOutline } from './outline'
 import { PostingTo } from './posting-to'
@@ -10,7 +10,7 @@ export function ArticleContextPanel() {
     <div className="sticky top-0 flex w-full flex-col">
       <PostingTo />
       <div className="mt-5 empty:mt-0">
-        <ChannelGuidelines />
+        <SpaceGuidelines />
       </div>
       <div className="mt-10">
         <ArticleOutline />

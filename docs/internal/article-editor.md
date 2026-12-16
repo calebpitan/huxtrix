@@ -16,15 +16,15 @@ A refresh clears them. [`creator.tsx`](../../apps/www/src/app/create/creator.tsx
 `controller.save()` and `controller.post()`; both log the current body.
 
 `draft.body` is the serialized Plate value. An editor with no text and no image node stores `''`.
-Title and subtitle are `draft.title` and `draft.subtitle`. `channelId` is the category name from the
+Title and subtitle are `draft.title` and `draft.subtitle`. `spaceId` is the category name from the
 writing-column menu, or null. `coverUrl` is a session object URL, or null. `media` is the short-post
 gallery, documented in [Short post](short-post.md).
 
 [`creator.tsx`](../../apps/www/src/app/create/creator.tsx) puts the header and the article editor in
 one `max-w-4xl` column. When `draft.type` is `post`, that column is the short post composer instead.
 See [Short post](short-post.md).
-[`ArticleEditor.tsx`](../../apps/www/src/compositions/editor/ArticleEditor.tsx) lays the channel
-chip, the cover chip, the title, the subtitle, and the body inside it.
+[`ArticleEditor.tsx`](../../apps/www/src/compositions/editor/ArticleEditor.tsx) lays the space chip,
+the cover chip, the title, the subtitle, and the body inside it.
 [`ImageKit`](../../apps/www/src/components/editor/plugins/image-kit.tsx) mounts `ImagePlugin` with
 `disableUploadInsert: true`. [`ImageElement`](../../apps/www/src/components/editor/ImageElement.tsx)
 renders `element.url` with `img`, so a session `blob:` URL still paints.
@@ -57,7 +57,7 @@ run. Captions, resize handles, video, audio, files, and embeds are not mounted. 
 Image item calls [`insertImageFiles`](../../apps/www/src/components/editor/insert-image.ts), which
 opens a file picker and inserts each chosen image as a session blob URL. It does not ask for a URL.
 The slash menu still has no Image entry. From `lg`, that writing is inset `px-28`.
-[`ChannelChip`](../../apps/www/src/compositions/editor/channel-chip.tsx) and
+[`SpaceChip`](../../apps/www/src/compositions/editor/SpaceChip.tsx) and
 [`CoverChip`](../../apps/www/src/compositions/editor/cover-chip.tsx) render while editing. Preview
 hides them and keeps the title, subtitle, and body on that same left edge. The body is
 [`PlainEditor`](../../apps/www/src/compositions/editor/PlainEditor.tsx) with `variant="none"`, so
@@ -93,13 +93,13 @@ panel is `sticky top-0` inside the existing aside. On create that aside’s firs
 Other pages keep `w-64`. It stays hidden below `xl`.
 
 The panel is [`article-context/panel.tsx`](../../apps/www/src/app/create/article-context/panel.tsx).
-It stacks Posting to, channel guidelines, the outline, and drafts.
-[`ChannelMenu`](../../apps/www/src/compositions/editor/channel-menu.tsx) is the same popover the
-writing-column chip opens. Change is a second trigger and sets `channelId`. The posting row shows
-the channel icon, name, and member string. Maths & Science omits the count. Joined is a static
-label. Guidelines render only after a channel is chosen. Tech uses three fixed lines. Every other
-channel uses one shared placeholder. The outline reads top-level `h1`, `h2`, and `h3` nodes from the
-article editor. Drafts is the heading and “No drafts yet”.
+It stacks Posting to, space guidelines, the outline, and drafts.
+[`SpaceMenu`](../../apps/www/src/compositions/editor/SpaceMenu.tsx) is the same popover the
+writing-column chip opens. Change is a second trigger and sets `spaceId`. The posting row shows the
+space icon, name, and member string. Maths & Science omits the count. Joined is a static label.
+Guidelines render only after a space is chosen. Tech uses three fixed lines. Every other space uses
+one shared placeholder. The outline reads top-level `h1`, `h2`, and `h3` nodes from the article
+editor. Drafts is the heading and “No drafts yet”.
 
 [`draft-text.ts`](../../apps/www/src/compositions/editor/draft-text.ts) turns the title, subtitle,
 and Plate body into a word count and the status string. Preview passes `readOnly` to Plate, hides
@@ -154,12 +154,16 @@ non-empty. Routes under `/create` stay inside the draft, so `/create/publish` do
   same cell as the code, aligned to the top end. Safari drops `top` on an absolutely positioned
   control inside the editable and paints those controls under the panel. The overlay ignores pointer
   events except on the two controls.
-- **`channelId` is the category name.** The combobox copies the six home-category member strings and
+- **The community an article belongs to is a space.** The owner chose the name (#66). The rename
+  came before the spaces table (#67), so the table, its `space_id` columns, and the `space` router
+  never carry another name, and no migration renames a column. The draft lives only in React state,
+  so no value stored under the old name needed migrating.
+- **`spaceId` is the category name.** The combobox copies the six home-category member strings and
   adds Maths & Science as `115k members`. That count is a menu label, not a membership record. An
   empty search shows the first twenty in that written order, which stands in for frequently used,
   because nothing records access. A search filters the whole list, so a name past those twenty can
   still be chosen. It is not a membership catalog, and it does not import the home page.
-- **The channel and cover chips are 40px.** Both triggers are `Button` `size="lg"` (`h-10`) with
+- **The space and cover chips are 40px.** Both triggers are `Button` `size="lg"` (`h-10`) with
   `rounded-full`. Their fill is transparent, so the page color shows through the border. The outline
   variant’s dark fill is a tint, and the article screen does not use it. The empty cover chip stays
   dashed. The remove control stays a ghost icon button.
@@ -239,16 +243,16 @@ non-empty. Routes under `/create` stay inside the draft, so `/create/publish` do
   editor is read-only there, and the same select still moves the caret.
 - **Change shares the chip’s menu.** One list supplies both triggers, including the `115k members`
   label on Maths & Science. The posting row hides that count. Joined does not send a request.
-  Guidelines are placeholder copy, hidden until a channel is selected.
+  Guidelines are placeholder copy, hidden until a space is selected.
 - **The create aside is wider than the home one.** The shared layout still defaults the right-hand
   slot to `w-64`. Create passes `contextClassName` so the article panel is `w-100` (400px). The
-  writing column already shrinks, and the home channel list stays at the default width.
+  writing column already shrinks, and the home page’s Popular list stays at the default width.
 - **The panel uses the article frame’s colors.** Change is `text-cyan-600` and `dark:text-cyan-300`
   (`#67e8f9` on the dark frame). The link variant keeps the hover underline and adds no resting
   fill. The check is `text-emerald-400` (`#34d399`). The pill border is `border-primary`, which is
-  `#e4e4e7` in dark mode, with no fill. The channel mark is 48px at `bg-foreground/10`. The
-  guidelines block is `rounded-2xl bg-muted/30`, a lighter wash than the code block’s `bg-muted/50`,
-  not the bordered card. Outline rows are ghost buttons. A straight `w-0.5` rail sits flush with the
+  `#e4e4e7` in dark mode, with no fill. The space mark is 48px at `bg-foreground/10`. The guidelines
+  block is `rounded-2xl bg-muted/30`, a lighter wash than the code block’s `bg-muted/50`, not the
+  bordered card. Outline rows are ghost buttons. A straight `w-0.5` rail sits flush with the
   heading. It is `bg-foreground/15` for the list, and the active row covers its own segment with
   `bg-foreground`. A left border is not used: the ghost button is `rounded-md`, so `border-l` bends
   into a curve. Section labels are `text-sm` and sit flush left. The stack is 16px under the label,
@@ -261,7 +265,7 @@ are session blob URLs, not uploads. A single picture does not open the viewer. T
 moves only the first picture. Cell drag reorders within the group. The short-post gallery is
 unchanged. The slash menu still has no Image entry. Post does not show the format pill. The
 short-post composer is documented in [Short post](short-post.md). The publish step is documented in
-[Publish](publish.md). Drafts are not queried or listed. Channel guidelines and Joined are not
+[Publish](publish.md). Drafts are not queried or listed. Space guidelines and Joined are not
 membership records. The panel is hidden below `xl`, and there is no bottom sheet. On `/create` the
 phone bar has Cancel and Next, or Cancel and Post, and leaves out the mode choice, the word count,
 Preview, and Save draft. On `/create/publish` it is Back and Publish. The format pill does not dock

@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation'
 
 import { useTextEditor } from '@/compositions/editor'
 
-import { PublishChannelField } from './channel-field'
+import { PublishSpaceField } from './PublishSpaceField'
 import { PublishChecklist } from './checklist'
 import { PublishCoverField } from './cover-field'
 import { PublishHeader } from './header'
@@ -31,7 +31,7 @@ export function PublishStep() {
       <PublishHeader />
       <div className="flex flex-col gap-10 px-2 py-8 lg:px-28">
         <PublishIntro />
-        <PublishChannelField />
+        <PublishSpaceField />
         <PublishCoverField />
         <PublishTagsField />
         <section className="flex flex-col">

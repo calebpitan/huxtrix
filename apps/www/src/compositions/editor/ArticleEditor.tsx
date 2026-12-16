@@ -23,10 +23,10 @@ import { useBreakpoint } from '@/hooks/use-breakpoint'
 import { cn } from '@/lib/utils'
 
 import { PlainEditor, PlainEditorToolbar } from './PlainEditor'
+import { SpaceChip } from './SpaceChip'
 import { useTextEditor } from './TextEditorProvider'
 import { TitleEditor } from './TitleEditor'
 import { ArticlePreviewHeading } from './article-preview-heading'
-import { ChannelChip } from './channel-chip'
 import { CoverChip } from './cover-chip'
 import { platePlainText } from './draft-text'
 
@@ -140,7 +140,7 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
             <div className="flex flex-col gap-6 ps-6 lg:ps-0">
               {previewing ? null : (
                 <div className="flex items-center gap-2">
-                  <ChannelChip />
+                  <SpaceChip />
                   <CoverChip />
                 </div>
               )}

@@ -10,7 +10,7 @@ a short post and post from this page.
 Open Create. The page uses the same sidebar as the rest of Huxtrix.
 
 On a wide window the header, the format pill, and the writing share one column. The pill sits just
-inside the header, and the channel, the cover, the title, the subtitle, and the writing sit further
+inside the header, and the space, the cover, the title, the subtitle, and the writing sit further
 in, on one left edge. The title is large and tight. The subtitle is a medium weight and dimmer than
 the title. The pill has a faint fill. It holds undo, redo, insert, text style, bold, italic,
 strikethrough, code, highlight, link, the three lists, and indent. More holds keyboard input,
@@ -18,12 +18,12 @@ superscript, and subscript, and sits at the pill’s right end. On a narrow scre
 sideways inside the pill.
 
 While you are writing, two chips sit above the title. Each is about 40px tall, and the page color
-shows through them. The channel chip has a solid border. Add cover has a dashed border until you
-pick an image. The channel chip reads “Choose a channel” until you pick one. Opening it shows a
-search box and up to twenty channels. Today those are Tech, Food, DIY, Productivity, Home, Life, and
-Maths & Science. Each one shows a member count. Maths & Science shows 115k members. Typing a name
-finds a channel even when it was not among those twenty. The chip then shows the name you picked,
-such as Tech.
+shows through them. The space chip has a solid border. Add cover has a dashed border until you pick
+an image. The space chip reads “Choose a space” until you pick one. Opening it shows a search box
+and up to twenty spaces. Today those are Tech, Food, DIY, Productivity, Home, Life, and Maths &
+Science. Each one shows a member count. Maths & Science shows 115k members. Typing a name finds a
+space even when it was not among those twenty. The chip then shows the name you picked, such as
+Tech.
 
 Add cover picks an image from your computer and shows it on the chip. Choose the image again to
 replace it, or remove it. Reloading the page clears the image. It is not uploaded.
@@ -69,14 +69,14 @@ On a phone the top bar is Cancel and Next. After you choose Post, that button is
 same question. On the publish page that bar is Back and Publish. The mode choice, the word count,
 Preview, and Save draft stay on the wide header.
 
-On a wide window, the right side follows the article. That column is wider than the channel list on
+On a wide window, the right side follows the article. That column is wider than the Popular list on
 the home page.
 
-- Posting to names the channel you picked. Tech through Life also show a member count, such as 289k
+- Posting to names the space you picked. Tech through Life also show a member count, such as 289k
   members for Tech. Maths & Science shows the name and no count. Joined sits beside the name and
-  does not ask to join. Change opens the same channel list as the chip above the title. Until you
-  pick a channel, that row is empty.
-- Tech shows three writing guidelines. Any other channel shows “Guidelines for this channel will go
+  does not ask to join. Change opens the same space list as the chip above the title. Until you pick
+  a space, that row is empty.
+- Tech shows three writing guidelines. Any other space shows “Guidelines for this space will go
   here.”
 - Outline lists the headings in the article. A straight line runs beside them. The heading for the
   section you are writing in is marked in that line, and its words are stronger. Clicking a heading

@@ -14,7 +14,7 @@ is a `max-w-xl` stack under it: the writing card, then the convert control.
 
 The card is [`card.tsx`](../../apps/www/src/app/create/post-composer/card.tsx). The header is the
 signed-in user’s avatar and name, from
-[`useSignedInAuthor`](../../apps/www/src/app/create/signed-in-author.ts), and the existing channel
+[`useSignedInAuthor`](../../apps/www/src/app/create/signed-in-author.ts), and the existing space
 chip. The name is `previewAuthorName`: first name, then username. The avatar is `user.avatar`. When
 it is empty, the letters are `previewAuthorInitials`: the first letter of the first name and the
 first letter of the last name.
@@ -54,13 +54,13 @@ editing, each image has a remove control that revokes that blob. Nothing is uplo
 `type` to `article` and sets `body` to that paragraph followed by one `img` node per gallery URL.
 Those nodes follow each other, so the article draws them as one grid. See
 [Article editor](article-editor.md). It then sets `media` to `[]` and does not revoke those URLs,
-because the body still uses them. Title, subtitle, channel, tags, cover, visibility, rewards, and
+because the body still uses them. Title, subtitle, space, tags, cover, visibility, rewards, and
 `scheduledAt` stay.
 
 [`@sidebar/page.tsx`](../../apps/www/src/app/create/@sidebar/page.tsx) renders
 [`PostContextPanel`](../../apps/www/src/app/create/post-context/panel.tsx) for a post. From `xl`,
 that panel stacks [`InTheFeed`](../../apps/www/src/app/create/post-context/in-the-feed.tsx), the
-existing Posting to row, and the existing channel guidelines. In the feed is a Preview button that
+existing Posting to row, and the existing space guidelines. In the feed is a Preview button that
 calls `toggleMode`, then [`FeedPreviewCard`](../../apps/www/src/compositions/card/FeedPreview.tsx).
 The excerpt is `draftExcerpt`: the subtitle when it has text, otherwise the post paragraph. The card
 receives `draft.media` and uses the same gallery when that list has items. The aside stays hidden
