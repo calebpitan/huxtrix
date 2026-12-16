@@ -6,7 +6,7 @@ import { Check } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { useTextEditor } from '@/compositions/editor'
-import { channelChoices } from '@/compositions/editor/SpaceMenu'
+import { channelChoices } from '@/compositions/editor/space-choices'
 
 import { usePublishRequest } from './request'
 

@@ -3,8 +3,9 @@
 import { Check } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
-import { ChannelMenu, channelChoice } from '@/compositions/editor/SpaceMenu'
 import { useTextEditor } from '@/compositions/editor'
+import { ChannelMenu } from '@/compositions/editor/SpaceMenu'
+import { channelChoice } from '@/compositions/editor/space-choices'
 
 export function PostingTo() {
   const { draft } = useTextEditor()

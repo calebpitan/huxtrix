@@ -3,7 +3,7 @@
 import { Check, CircleDashed } from 'lucide-react'
 
 import { useTextEditor } from '@/compositions/editor'
-import { channelChoice } from '@/compositions/editor/SpaceMenu'
+import { channelChoice } from '@/compositions/editor/space-choices'
 import { cn } from '@/lib/utils'
 
 interface ChecklistMarkProps {
