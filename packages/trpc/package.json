@@ -4,12 +4,19 @@
   "packageManager": "yarn@4.6.0",
   "exports": {
     ".": {
+      "@hux/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
     "./react": {
+      "@hux/source": "./src/react/index.ts",
       "types": "./dist/react/index.d.ts",
       "default": "./dist/react/index.js"
+    },
+    "./testing": {
+      "@hux/source": "./src/testing/index.ts",
+      "types": "./dist/testing/index.d.ts",
+      "default": "./dist/testing/index.js"
     }
   },
   "scripts": {
@@ -19,6 +26,7 @@
     "build:watch": "yarn p:build:watch -p tsconfig.build.json",
     "lint": "yarn p:lint",
     "lint:fix": "yarn p:lint:fix",
+    "test": "yarn p:test",
     "typecheck": "yarn p:typecheck"
   },
   "dependencies": {
@@ -39,6 +47,7 @@
     "react": "^19"
   },
   "devDependencies": {
-    "@hux/eslint": "workspace:^"
+    "@hux/eslint": "workspace:^",
+    "@hux/testing": "workspace:^"
   }
 }

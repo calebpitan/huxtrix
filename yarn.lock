@@ -2423,6 +2423,7 @@ __metadata:
   resolution: "@hux/datasource@workspace:packages/datasource"
   dependencies:
     "@hux/eslint": "workspace:^"
+    "@hux/testing": "workspace:^"
     drizzle-kit: "npm:^0.31.11"
     drizzle-orm: "npm:^0.45.4"
     neverthrow: "npm:^8.2.0"
@@ -2461,7 +2462,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@hux/testing@workspace:packages/testing":
+"@hux/testing@workspace:^, @hux/testing@workspace:packages/testing":
   version: 0.0.0-use.local
   resolution: "@hux/testing@workspace:packages/testing"
   dependencies:
@@ -2483,6 +2484,7 @@ __metadata:
     "@hux/datasource": "workspace:^"
     "@hux/eslint": "workspace:^"
     "@hux/logger": "workspace:^"
+    "@hux/testing": "workspace:^"
     "@tanstack/react-query": "npm:^5.108.7"
     "@trpc/client": "npm:^11.36.8"
     "@trpc/server": "npm:^11.36.8"
