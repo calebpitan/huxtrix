@@ -2,8 +2,8 @@
 
 ## Purpose
 
-Every pull request and every push to `main` is typechecked, linted, and built before it can be
-trusted. Before this workflow existed, nothing checked a pull request: package lint was a silent
+Every pull request and every push to `main` is typechecked, linted, tested, and built before it can
+be trusted. Before this workflow existed, nothing checked a pull request: package lint was a silent
 no-op for months, and turbo replayed those empty lint results from its cache after the script was
 fixed.
 
@@ -34,7 +34,11 @@ The job has a 20 minute timeout. The workflow token is read-only (`permissions: 
    writes `next-env.d.ts` and `.next/types`. Without them a fresh clone fails on the `*.svg`
    imports.
 8. `yarn lint`: every workspace, through turbo.
-9. `yarn workspace @hux/www build`: the Next production build with Turbopack.
+9. `yarn test`: every workspace's Vitest tests, through turbo. Backend tests start Postgres in a
+   container on the runner's Docker; see [Testing](testing.md). The step sets
+   `TESTCONTAINERS_RYUK_DISABLED`, because the runner is discarded after the job and needs no reaper
+   container.
+10. `yarn workspace @hux/www build`: the Next production build with Turbopack.
 
 Each command exits non-zero on failure, and the job stops at the first failing step. Lint warnings
 do not fail the job. `@hux/www` has two today; see [Known warnings](#known-warnings).
@@ -98,6 +102,7 @@ yarn install --immutable
 yarn build
 yarn typecheck
 yarn lint
+yarn test
 yarn workspace @hux/www build
 ```
 
@@ -162,6 +167,10 @@ DATABASE_URL=postgres://ci:ci@localhost:5432/ci SERVER_EMAIL_ADDRESS=ci@example.
   without a build and needs no environment values.
 - **Placeholders over making routes dynamic.** The routes are already dynamic. Only module-level
   config validation needs the values, so placeholders are enough and no app code changed.
+- **No `services:` block for Postgres.** The Test step uses Testcontainers on the runner's Docker,
+  the same code path as a local run, so the way CI provides the database is the way every laptop
+  does. No secret is read, so pull requests from forks run it. The job name is unchanged, because a
+  required check may be bound to it.
 - **Actions pinned to a major version.** `checkout@v7`, `setup-node@v7`, and `cache@v6` were the
   current majors when the workflow was written.
 
@@ -169,7 +178,6 @@ DATABASE_URL=postgres://ci:ci@localhost:5432/ci SERVER_EMAIL_ADDRESS=ci@example.
 
 - Requiring the check before merging is a branch protection setting. The repository owner turns it
   on in GitHub; this workflow does not.
-- There is no test step. The repository has no test suite yet.
 - The job runs on Linux only.
 - `eslint-plugin-unused-imports` is imported by `devtools/eslint/base.js` but declared in the root
   `package.json`, not in `devtools/eslint/package.json`.

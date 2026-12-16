@@ -1,0 +1,320 @@
+# Testing
+
+## Purpose
+
+Vitest runs the tests for the packages and the web app. Backend tests run against a real Postgres in
+a container, with the repository's migrations applied, and never against a mock or the development
+database. Several checkouts (git worktrees) on one machine can run the tests at the same moment
+without sharing a port, a container, or a database.
+
+## Implementation
+
+### Running the tests
+
+From the repository root, with the Node in `.nvmrc`:
+
+```sh
+yarn test                                       # every workspace, through turbo
+yarn workspace @hux/trpc test                   # one workspace
+yarn workspace @hux/trpc test src/server        # files whose path contains src/server
+yarn workspace @hux/www test --project dom      # only the jsdom project, which needs no Docker
+cd packages/trpc && yarn run -T vitest          # watch mode
+```
+
+`yarn test` runs `turbo run test --continue`. Every workspace's failures are shown, and the command
+exits non-zero if any test failed. The `test` task is never cached (`turbo.json`), so a run never
+replays another worktree's result.
+
+Backend tests need a running Docker engine: Docker Desktop, OrbStack, or colima. The first run pulls
+`postgres:17-alpine` and `testcontainers/ryuk`. Nothing else has to be started by hand. When no
+engine can be reached, the run stops with a `DockerUnavailableError` that says so.
+
+### Where tests live
+
+- Test files sit next to the code they test, named `*.test.ts`. In `apps/www`, a test that renders
+  is named `*.test.tsx`.
+- Helpers for one workspace's tests go in that workspace's `test/` folder, outside `src`.
+- The package builds use `tsconfig.build.json`, which leaves test files out of `dist`. The barrels
+  (`yarn brl`) skip `*.test.ts` and `testing/` folders. `tsconfig.json` includes the tests, so
+  `yarn typecheck` and `yarn lint` cover them.
+
+| Workspace         | Config                                  | Projects                                                                             |
+| ----------------- | --------------------------------------- | ------------------------------------------------------------------------------------ |
+| `@hux/testing`    | `packages/testing/vitest.config.ts`     | one, node, with the database                                                         |
+| `@hux/datasource` | `packages/datasource/vitest.config.mts` | one, node, with the database                                                         |
+| `@hux/trpc`       | `packages/trpc/vitest.config.mts`       | one, node, with the database                                                         |
+| `@hux/www`        | `apps/www/vitest.config.ts`             | `node` (`*.test.ts`, with the database) and `dom` (`*.test.tsx`, jsdom, no database) |
+
+Each config calls `defineHuxProject` from `@hux/testing/vitest`. It gives every project:
+
+- the `@hux/source` resolve condition;
+- empty modules for `server-only` and `client-only`;
+- the automatic JSX runtime;
+- `LOG_LEVEL=fatal`;
+- the guard `DATABASE_URL`;
+- the container `globalSetup` when `database: true`.
+
+### How the database is started
+
+`packages/testing/src/global-setup.ts` runs once per Vitest process that has a project with the
+database:
+
+1. It checks that a Docker engine answers, and stops with `DockerUnavailableError` if none does.
+2. It starts `POSTGRES_IMAGE` (`postgres:17-alpine`, set in that file only) through
+   `@testcontainers/postgresql`. The data directory is on tmpfs, `fsync` and `synchronous_commit`
+   are off, and `max_connections` is 300. Docker picks the host port and the container name. On a
+   local engine the port is published on `127.0.0.1` only.
+3. It creates `hux_template` and applies `./drizzle` with drizzle-orm's migrator. Migrations go in
+   `public.__drizzle_migrations`, as `drizzle.config.ts` sets.
+4. It hands the address to the workers with `provide('huxPostgres', ...)`, and stops the container
+   on teardown. Testcontainers' reaper removes the container if the process dies first.
+
+A full `yarn test` starts one container per workspace with database tests, four today. Each test
+file then gets its own database, `hux_test_<random>`, copied from the template by
+`createTestDatabase()` in `packages/testing/src/database.ts`.
+
+Measured on a development laptop with the image cached:
+
+| Step                                | Time                                    |
+| ----------------------------------- | --------------------------------------- |
+| Container start                     | 1.2 to 2.5 s (about 6 s the first time) |
+| Migrations                          | about 90 ms                             |
+| Copy of the template, per test file | 35 to 50 ms                             |
+| Rollback, per test                  | about 1 ms                              |
+| Truncate, per test                  | about 10 ms                             |
+| Full `yarn test`                    | about 10 s                              |
+
+### The two isolation modes
+
+Each workspace's `test/database.ts` builds a `test` with `createDatabaseTest`, bound to the real
+client:
+
+```ts
+export const test = createDatabaseTest({
+  open: (url) => datasource(url),
+  close: (db) => db.$client.end(),
+})
+```
+
+A test asks for a fixture by name, and only the fixtures it names are set up.
+
+| Fixture    | Scope | What it is                                                                                                             | Use it for                                                                                                                                                    |
+| ---------- | ----- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `database` | file  | `{ db, handle }`: the root handle on the file's database, and its name, URL, `truncate()`, and `drop()`                | reading from a second connection, or truncating by hand                                                                                                       |
+| `tx`       | test  | a transaction that is rolled back after the test                                                                       | repositories, use cases, and procedures that take a session and do not open their own transaction. A nested `tx.transaction()` becomes a savepoint and works. |
+| `db`       | test  | the root handle (`Database`). Writes commit, and every table except the migrations journal is truncated after the test | code that commits or opens its own transaction: the route handler, concurrent saves, publish                                                                  |
+
+Rules for commit mode:
+
+- Do not mark a test in a commit-mode file `test.concurrent`. The truncate runs between tests.
+- Concurrency inside one test, such as `Promise.all` of two saves, is fine.
+- Files never share a database, so files run in parallel safely.
+
+`withRollback(db, run)` from `@hux/testing/database` is the rollback mode as a plain function.
+
+### Rows
+
+`@hux/datasource/testing` has plain functions with no Vitest import. They work on either handle.
+
+- `insertUser(db, overrides)` inserts a `users` row and returns it as stored. Every column can be
+  set. The defaults derive from a fresh ULID, so they are unique within a database:
+  - the id;
+  - the email `user-<id>@example.test`;
+  - the username `user_<id>`.
+
+  Pass `username: null` for a user without one. Set the timestamps when an assertion depends on
+  them.
+
+- `insertAccount(db, userId, overrides)` inserts a Google OIDC `accounts` row for that user.
+
+To read a row back with raw SQL:
+
+```ts
+import { sql } from '@hux/datasource'
+
+const [row] = await db.execute<{ username: string }>(
+  sql`SELECT username FROM users WHERE id = ${id}`,
+)
+```
+
+### A repository test
+
+```ts
+import { test } from '../../test/database'
+import { insertUser } from '../testing'
+import { UserRepository } from './user'
+
+test('finds a taken username', async ({ tx }) => {
+  await insertUser(tx, { username: 'ada' })
+  expect(await new UserRepository(tx).existsByUsername('ada')).toBe(true)
+})
+```
+
+See `packages/datasource/src/repositories/user.test.ts`.
+
+### A procedure test
+
+`createTestCaller({ db, session })` from `@hux/trpc/testing` builds the runtime with `db` as the
+database and an `auth()` that returns `session`. It then goes through the real `createTRPCContext`,
+so `apiProcedure` and `protectedProcedure` run as they do in production. `db` may be the commit-mode
+`db` or the rollback `tx`. `session: null` is a signed-out caller, and `testSession(user)` is a
+signed-in one. `testAuth(session)` returns the `auth` function alone.
+
+```ts
+test('updates the profile', async ({ tx }) => {
+  const user = await insertUser(tx)
+  const { caller, dispose } = await createTestCaller({ db: tx, session: testSession(user) })
+  onTestFinished(dispose)
+  await caller.user.updateProfile({
+    id: user.id,
+    data: { firstName: 'Ada', lastName: 'L', socials: [] },
+  })
+})
+```
+
+See `packages/trpc/src/server/trpc.test.ts`.
+
+### A request test
+
+`@hux/trpc/testing` builds standard `Request` objects in the wire format of `httpBatchLink`, the
+link the app's client uses:
+
+- `trpcQueryRequest(path, input)` is one query over GET, sent the way the client sends it (a batch
+  of one).
+- `trpcBatchRequest(calls, { method })` is several calls. POST is the default, as for mutations. GET
+  is for queries.
+
+`readTRPCResponse(response)` returns:
+
+- `status` and `headers`;
+- `text`, the body exactly as sent;
+- `results`, one entry per call, decoded with superjson: `{ ok: true, data }` or
+  `{ ok: false, error: { code, message, httpStatus, path } }`.
+
+There are two ways to send the request.
+
+- **`fetchTRPC(request, { db, session })`** handles it the way the route does today: one transaction
+  around the request, then `fetchRequestHandler` with `appRouter`. Use the commit-mode `db`. See
+  `packages/trpc/src/testing/http.test.ts`.
+- **The route itself.** In `apps/www`, mock the two modules the route reads, wrap the request in a
+  `NextRequest`, and call `GET` or `POST`:
+
+```ts
+const state = vi.hoisted(() => ({ database: undefined as Database | undefined, session: null as TRPCSession | null }))
+vi.mock('@/lib/datasource', () => ({ get database() { return state.database } }))
+vi.mock('@/lib/auth/server', () => ({ auth: () => Promise.resolve(state.session) }))
+
+test('...', async ({ db }) => {
+  state.database = db
+  const response = await readTRPCResponse(await POST(new NextRequest(trpcBatchRequest([...]))))
+})
+```
+
+See `apps/www/src/app/api/trpc/[trpc]/route.test.ts`. It must be commit mode, because the route
+opens its own transaction, which would not see rows written inside a rollback `tx`.
+
+### The app's config module
+
+`apps/www/src/lib/config/server.ts` parses `process.env` when it is imported. `@/lib/datasource` and
+`@/lib/auth/server` import it.
+
+Inside a test, `DATABASE_URL` is the guard value `postgres://hux-test-guard.invalid:1/never`, and
+`SERVER_EMAIL_ADDRESS` is unset. So:
+
+- **Mock what imports it**, as the route test does with `@/lib/datasource` and `@/lib/auth/server`.
+  This is the usual way, and the config module is then never loaded.
+- **When the code under test needs the config itself**, set the variables before importing it:
+  `vi.stubEnv('SERVER_EMAIL_ADDRESS', 'test@example.test')`, and
+  `vi.stubEnv('DATABASE_URL', database.handle.url)` if it must reach this file's database. Then load
+  the module with `await import(...)`. A static import runs before the test body.
+
+  Use `vi.mock('@/lib/config/server', () => ({ config: { ... } }))` when only a few values matter.
+
+- **If a test imports it by accident**, it fails: zod rejects the missing `SERVER_EMAIL_ADDRESS`, or
+  a query fails to resolve the `.invalid` host. It cannot reach the development database.
+
+### Component and hook tests
+
+The `dom` project runs `*.test.tsx` in jsdom with Testing Library. `test/setup-dom.ts` cleans up the
+DOM after each test.
+
+- **`next/navigation`.** Mock it per file with the helper in `apps/www/test/next-navigation.ts`:
+  ```ts
+  vi.mock('next/navigation', () => mockNextNavigation())
+  setNavigation({ pathname: '/create', search: 'next=%2Fdrafts' })
+  ```
+  `usePathname` and `useSearchParams` follow `setNavigation`, the `router` methods are spies, and
+  everything else comes from the real module. The state resets after each test. See
+  `src/compositions/appbar/BottomBarItems.test.tsx`.
+- **Styles and assets.** CSS imports load as empty modules. `*.svg` imports become a stub component,
+  and `*.svg?url` a stub URL (`apps/www/test/stubs/`), matching the SVGR rules in `next.config.ts`.
+- **Timers.** Use `vi.useFakeTimers()` instead of waiting, as `src/hooks/use-debounce.test.tsx`
+  does.
+
+### Why the development database cannot be reached
+
+- The harness gets its connection string only from the container (`inject('huxPostgres')`). No
+  harness module reads `DATABASE_URL`, and Vitest does not load `.env*` files into `process.env`.
+- `defineHuxProject` sets `DATABASE_URL` in every worker to a guard URL on the reserved `.invalid`
+  domain, which never resolves. It replaces whatever the shell or turbo passed.
+- `createTestDatabase()` refuses a database name without the `hux_test_` prefix, and any server
+  other than the container this run started.
+- `yarn test` was run with `DATABASE_URL` pointing at an unreachable address and passed, so nothing
+  in the suite reads it.
+
+### Keeping test helpers out of the app
+
+- `@hux/testing` is never built. `@hux/datasource/testing` and `@hux/trpc/testing` are built, but no
+  barrel re-exports them, so Next bundles them only if app code imports them.
+- In `apps/www`, `no-restricted-imports` forbids `@hux/testing`, `@hux/*/testing`, and `test/`
+  outside `*.test.*` files.
+
+### Logs
+
+Tests set `LOG_LEVEL=fatal`, so `@hux/logger` prints nothing. To see logs while debugging, run with
+`LOG_LEVEL=debug`. To assert on a log line, spy on the logger with `vi.spyOn`.
+
+## Decisions
+
+- **Testcontainers, not a compose file.** A compose file with a fixed port collides when two
+  worktrees run at once. Pinning one compose project instead makes the worktrees share a server,
+  where branches with different migrations overwrite each other. Testcontainers gives every run its
+  own container on a port Docker picks, and removes it afterwards.
+- **No `services:` container in CI.** CI runs the same code path as a laptop, using the runner's
+  Docker. Pull requests from forks need no secret.
+- **A database per test file, copied from a migrated template.** Copying takes about 40 ms, much
+  less than migrating again. Files run in parallel without sharing state. Rollback mode costs about
+  1 ms per test. Commit mode costs about 10 ms per test, and it is the only way to test code that
+  opens its own transaction.
+- **`@hux/*` loads from source under Vitest.** Each package's `exports` lists an `@hux/source`
+  condition first, and only Vitest asks for it. Tests need no build first (a build takes about 13
+  s), edits are picked up in watch mode, and stack traces point at the `.ts` line. Next, tsc, and
+  Node ignore the condition and keep using `dist`. Aliases would do the same, but they would have to
+  repeat every subpath.
+- **jsdom over happy-dom.** The editor relies on `contenteditable`, `Selection`, and `Range`, which
+  jsdom implements more completely.
+- **The `test` task is not cached.** Declaring its inputs means the migrations, `@hux/testing`, and
+  every upstream package's source. A run takes about 10 s, so the cache would save little, and a
+  replayed result from another worktree is worse.
+- **The port is published on `127.0.0.1`.** `@testcontainers/postgresql` has no option for the host
+  address. `LoopbackPostgreSqlContainer` sets the port binding before the container is created. On a
+  remote Docker engine it keeps the library's default, because loopback there would be unreachable.
+- **The test helpers are split by what they import.** `@hux/testing` imports no `@hux` package, so
+  `datasource`, `trpc`, and `www` can all depend on it without a cycle. Helpers that need the schema
+  or the router live in `@hux/datasource/testing` and `@hux/trpc/testing`. They are plain functions
+  with no Vitest import.
+
+## Limits
+
+- Backend tests need Docker. Without it, only `--project dom` in `apps/www` runs.
+- When `DOCKER_HOST` names a socket that does not answer, Testcontainers silently falls back to
+  `/var/run/docker.sock` if that one works.
+- There is no coverage report.
+- `fetchTRPC` repeats the body of `apps/www/src/app/api/trpc/[trpc]/route.ts`. #63 moves that body
+  into `createTRPCFetchHandler` in `packages/trpc`, and `fetchTRPC` then calls it.
+  `createTestRuntime` in `packages/trpc/src/testing/caller.ts` is the one place that builds the
+  runtime for tests.
+- `createTRPCRuntime` types its handle as a transaction, so `createTestRuntime` casts the root
+  database to that type. #63 changes the signature to take the root database.
+- Docker Hub limits anonymous image pulls. If CI hits the limit, point `POSTGRES_IMAGE` at a mirror
+  such as `public.ecr.aws/docker/library/postgres:17-alpine`.

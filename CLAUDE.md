@@ -22,10 +22,10 @@ Run from the repo root.
 - `yarn build`: build the workspace packages
 - `yarn typecheck`
 - `yarn lint` and `yarn lint:fix`
+- `yarn test`: Vitest in every workspace. Backend tests need Docker running; see
+  `docs/internal/testing.md`
 - `yarn format`: Prettier over `ts`, `tsx`, and `md`
 - `yarn ds:generate` and `yarn ds:migrate`: Drizzle migrations
-
-There is no root test script.
 
 ## Workflow
 
