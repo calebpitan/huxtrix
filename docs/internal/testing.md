@@ -181,22 +181,25 @@ See `packages/datasource/src/repositories/user.test.ts`.
 `createTestCaller({ db, session })` from `@hux/trpc/testing` builds the runtime with `db` as the
 database and an `auth()` that returns `session`. It then goes through the real `createTRPCContext`,
 so `apiProcedure` and `protectedProcedure` run as they do in production. `db` may be the commit-mode
-`db` or the rollback `tx`. `session: null` is a signed-out caller, and `testSession(user)` is a
-signed-in one. `testAuth(session)` returns the `auth` function alone.
+`db` or the rollback `tx`: on `db` each mutation runs in its own transaction, as in production; on
+`tx` it runs in a savepoint inside the test's transaction. `session: null` is a signed-out caller,
+and `testSession(user)` is a signed-in one. `testAuth(session)` returns the `auth` function alone.
+
+To call a router of the test's own procedures, build the context with `createTestContext` and pass
+it to `createCallerFactory(router)`. `updateProfileInput(userId, firstName)` builds the input of
+`user.updateProfile` in one place.
 
 ```ts
 test('updates the profile', async ({ tx }) => {
   const user = await insertUser(tx)
   const { caller, dispose } = await createTestCaller({ db: tx, session: testSession(user) })
   onTestFinished(dispose)
-  await caller.user.updateProfile({
-    id: user.id,
-    data: { firstName: 'Ada', lastName: 'L', socials: [] },
-  })
+  await caller.user.updateProfile(updateProfileInput(user.id, 'Ada'))
 })
 ```
 
-See `packages/trpc/src/server/trpc.test.ts`.
+See `packages/trpc/src/server/trpc.test.ts`, and `packages/trpc/src/server/transaction.test.ts` for
+a test router.
 
 ### A request test
 
@@ -217,9 +220,11 @@ link the app's client uses:
 
 There are two ways to send the request.
 
-- **`fetchTRPC(request, { db, session })`** handles it the way the route does today: one transaction
-  around the request, then `fetchRequestHandler` with `appRouter`. Use the commit-mode `db`. See
-  `packages/trpc/src/testing/http.test.ts`.
+- **`fetchTRPC(request, { db, session, router })`** handles it with `createTRPCFetchHandler`, the
+  handler the route uses, built for that one request. `router` defaults to `appRouter`. Use the
+  commit-mode `db`: each mutation opens its own transaction, which must see the rows the test wrote.
+  To send several requests through one handler, call `createTRPCFetchHandler` directly. See
+  `packages/trpc/src/testing/http.test.ts` and `packages/trpc/src/server/transaction.test.ts`.
 - **The route itself.** In `apps/www`, mock the two modules the route reads, wrap the request in a
   `NextRequest`, and call `GET` or `POST`:
 
@@ -234,8 +239,10 @@ test('...', async ({ db }) => {
 })
 ```
 
-See `apps/www/src/app/api/trpc/[trpc]/route.test.ts`. It must be commit mode, because the route
-opens its own transaction, which would not see rows written inside a rollback `tx`.
+See `apps/www/src/app/api/trpc/[trpc]/route.test.ts`. It must be commit mode, because each mutation
+opens its own transaction, which would not see rows written inside a rollback `tx`. The route builds
+its handler on the first request, so a static import reads nothing from the mocks; the handler then
+keeps the first `state.database` it saw, which is the same handle for every test in the file.
 
 ### The app's config module
 
@@ -372,11 +379,8 @@ assert on a log line, spy on the logger with `vi.spyOn`.
 - When `DOCKER_HOST` names a socket that does not answer, Testcontainers silently falls back to
   `/var/run/docker.sock` if that one works.
 - There is no coverage report.
-- `fetchTRPC` repeats the body of `apps/www/src/app/api/trpc/[trpc]/route.ts`. #63 moves that body
-  into `createTRPCFetchHandler` in `packages/trpc`, and `fetchTRPC` then calls it.
-  `createTestRuntime` in `packages/trpc/src/testing/caller.ts` is the one place that builds the
-  runtime for tests.
-- `createTRPCRuntime` types its handle as a transaction, so `createTestRuntime` casts the root
-  database to that type. #63 changes the signature to take the root database.
+- `fetchTRPC` builds a new handler for each request, so state a handler keeps across requests (its
+  runtime and context factory) is tested by calling `createTRPCFetchHandler` once and sending
+  several requests through it.
 - Docker Hub limits anonymous image pulls. If CI hits the limit, point `POSTGRES_IMAGE` at a mirror
   such as `public.ecr.aws/docker/library/postgres:17-alpine`.

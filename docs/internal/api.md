@@ -41,13 +41,22 @@ A procedure's resolver calls `ctx.runEffect(effect)`. Use cases and services rea
 
 ### Runtime and context
 
+The route builds its handler on the first request, not at import, and keeps it.
 `createTRPCFetchHandler` builds one Effect `ManagedRuntime` per handler, so once per server process
-for the route. It holds the root database handle (`DatabaseDep`), the session reader
+for the route. It holds the database handle (`DatabaseDep`), the session reader
 (`AuthMiddlewareDep`), and the logger layer. None of these is per request, and none holds a resource
 that needs releasing, so the runtime is never disposed; it lives as long as the handler.
 
-Per request, `createContext` reads the session with `auth()` and builds the tRPC context: `session`,
-`req`, `res`, `info`, and `runtime`. The context holds no database handle.
+The handler makes its context factory from `createTRPCContext` on the first request and keeps it
+once it has resolved. If making it fails, the failure is not kept: the next request tries again.
+
+Per request, the context factory reads the session with `auth()` and builds the tRPC context:
+`session`, `req`, `res`, `info`, and `runtime`. The context holds no database handle. The factory is
+shared by every request a handler serves, and holds no request's data.
+
+The handle is typed `DatabaseSession`: anything that can open a transaction. The app passes the root
+database. A test may pass its rollback transaction, and each mutation then runs in a savepoint
+inside it.
 
 Per call, `publicProcedure` picks the session the call runs on and builds its services with
 `createSessionContext(session)`: `DatabaseSessionDep`, `UserRepositoryDep`, and
@@ -99,6 +108,15 @@ with the message `Unknown error`. `publicProcedure` writes one log line per fail
 for a client error, an error for a server fault. The handler's `onError` skips an error that line
 already recorded.
 
+### Tests
+
+[`packages/trpc/src/server/transaction.test.ts`](../../packages/trpc/src/server/transaction.test.ts)
+pins the boundary on a router of test procedures, against the Postgres container: what commits, what
+rolls back, what the client sees, batches in both orders, savepoints on a rollback-mode transaction,
+in-process callers, queries without a transaction, one log line per failed call, and one handler
+keeping each request's identity apart. The route's own test sends a batched save beside a refused
+one. See [Testing](testing.md) for the harness.
+
 ## Decisions
 
 - **One transaction per mutation, opened in the procedure chain.** The route used to run the whole
@@ -122,6 +140,11 @@ already recorded.
   `DatabaseDep`.
 - **The runtime is built once per handler.** It held the request's transaction before; now nothing
   in it is per request.
+- **The context factory is made on the first request and kept once resolved.** Made at import, a
+  failure would be cached for the life of the process, and importing the route would already read
+  the database. A failure is retried on the next request.
+- **The runtime takes any handle that can open a transaction.** On the root database each mutation
+  gets a transaction; on a transaction, a savepoint. Tests use both without a cast.
 - **`DatabaseSession` is the common supertype** of the root handle and a transaction
   (`PgDatabase<PostgresJsQueryResultHKT, Schema>`), so repositories accept either.
 - **The transaction opens before the session check.** It sits in `publicProcedure`, ahead of
