@@ -31,6 +31,10 @@
       "dependsOn": ["^lint:fix"],
       "cache": false
     },
+    "test": {
+      "cache": false,
+      "passThroughEnv": ["DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "TESTCONTAINERS_*"]
+    },
     "typecheck": {
       "dependsOn": ["^typecheck"],
       "cache": false

@@ -1,0 +1,30 @@
+{
+  "name": "@hux/testing",
+  "private": true,
+  "type": "module",
+  "packageManager": "yarn@4.6.0",
+  "exports": {
+    "./database": "./src/database.ts",
+    "./fixtures": "./src/fixtures.ts",
+    "./global-setup": "./src/global-setup.ts",
+    "./vitest": "./src/vitest.ts"
+  },
+  "scripts": {
+    "lint": "yarn p:lint",
+    "lint:fix": "yarn p:lint:fix",
+    "test": "yarn p:test",
+    "typecheck": "yarn p:typecheck"
+  },
+  "dependencies": {
+    "@testcontainers/postgresql": "^12.2.3",
+    "drizzle-orm": "^0.45.4",
+    "postgres": "^4.3.0",
+    "testcontainers": "^12.2.3"
+  },
+  "devDependencies": {
+    "@hux/eslint": "workspace:^",
+    "@hux/tsconfig": "workspace:^",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}
