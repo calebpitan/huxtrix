@@ -25,6 +25,11 @@ cd packages/trpc && yarn run -T vitest          # watch mode
 exits non-zero if any test failed. The `test` task is never cached (`turbo.json`), so a run never
 replays another worktree's result.
 
+Turbo passes a task only the variables `turbo.json` names (`globalEnv`, and `passThroughEnv` on the
+`test` task), so `SOME_FLAG=1 yarn test` does not reach the tests. Run the workspace's script
+instead, `SOME_FLAG=1 yarn workspace @hux/trpc test`, which does not go through turbo. `LOG_LEVEL`
+is in `globalEnv` and works either way.
+
 Backend tests need a running Docker engine: Docker Desktop, OrbStack, or colima. The first run pulls
 `postgres:17-alpine` and `testcontainers/ryuk`. Nothing else has to be started by hand. When no
 engine can be reached, the run stops with a `DockerUnavailableError` that says so.
@@ -50,7 +55,7 @@ Each config calls `defineHuxProject` from `@hux/testing/vitest`. It gives every 
 - the `@hux/source` resolve condition;
 - empty modules for `server-only` and `client-only`;
 - the automatic JSX runtime;
-- `LOG_LEVEL=fatal`;
+- `LOG_LEVEL=fatal`, unless `LOG_LEVEL` is set where the tests are run;
 - the guard `DATABASE_URL`;
 - the container `globalSetup` when `database: true`.
 
@@ -67,7 +72,9 @@ database:
 3. It creates `hux_template` and applies `./drizzle` with drizzle-orm's migrator. Migrations go in
    `public.__drizzle_migrations`, as `drizzle.config.ts` sets.
 4. It hands the address to the workers with `provide('huxPostgres', ...)`, and stops the container
-   on teardown. Testcontainers' reaper removes the container if the process dies first.
+   on teardown. Testcontainers' reaper removes the container if the process dies first. The reaper
+   container itself stays for about 10 seconds after the run and then exits, so `docker ps` shows it
+   briefly.
 
 A full `yarn test` starts one container per workspace with database tests, four today. Each test
 file then gets its own database, `hux_test_<random>`, copied from the template by
@@ -109,6 +116,23 @@ Rules for commit mode:
 - Do not mark a test in a commit-mode file `test.concurrent`. The truncate runs between tests.
 - Concurrency inside one test, such as `Promise.all` of two saves, is fine.
 - Files never share a database, so files run in parallel safely.
+
+A failed statement in rollback mode: after a statement fails inside a transaction, a unique
+violation for example, Postgres refuses every later statement in that transaction with
+`current transaction is aborted` (drizzle reports it as `Failed query: ...`, with the Postgres error
+as `cause`). In a `tx` test, the assertions after the failure would then fail too. Either:
+
+- use commit mode (`db`), where each statement runs in its own transaction, or
+- wrap the call that fails in `tx.transaction(async (sp) => ...)`. Drizzle makes that a savepoint,
+  rolls back to it when the call throws, and `tx` stays usable:
+
+```ts
+await expect(tx.transaction((sp) => insertUser(sp, { username: 'ada' }))).rejects.toThrow()
+expect(await new UserRepository(tx).existsByUsername('ada')).toBe(true)
+```
+
+Code under test that catches the error itself and carries on inside the same transaction cannot be
+tested in rollback mode. Use commit mode.
 
 `withRollback(db, run)` from `@hux/testing/database` is the rollback mode as a plain function.
 
@@ -271,8 +295,43 @@ DOM after each test.
 
 ### Logs
 
-Tests set `LOG_LEVEL=fatal`, so `@hux/logger` prints nothing. To see logs while debugging, run with
-`LOG_LEVEL=debug`. To assert on a log line, spy on the logger with `vi.spyOn`.
+Tests default to `LOG_LEVEL=fatal`, so `@hux/logger` prints nothing. A level set where the tests run
+wins: `LOG_LEVEL=debug yarn test`, or the same before a workspace's script, prints debug lines. To
+assert on a log line, spy on the logger with `vi.spyOn`.
+
+### Adding tests to a workspace that has none
+
+`packages/auth` and `packages/logger` have no tests yet. For a package like them:
+
+1. **Dependencies.** Add `"@hux/testing": "workspace:^"` to `devDependencies` and run
+   `yarn install`.
+2. **Config.** Add `vitest.config.mts` (`vitest.config.ts` when the package is `"type": "module"`):
+
+   ```ts
+   import { defineHuxProject } from '@hux/testing/vitest'
+
+   export default defineHuxProject({ database: false, include: ['src/**/*.test.ts'] })
+   ```
+
+   Set `database: true` when its tests need Postgres.
+
+3. **Script.** Add `"test": "yarn p:test"` to `scripts`. The root `yarn test` picks it up through
+   turbo.
+4. **Database fixture**, only with `database: true`: add `test/database.ts`, the five lines in
+   [The two isolation modes](#the-two-isolation-modes), and import `test` from it.
+5. **Split the build from the typecheck**, as `packages/datasource` does:
+   - `tsconfig.json` sets `"noEmit": true` and includes `["src", "test", "vitest.config.mts"]`, so
+     `yarn typecheck` and ESLint see the tests, and a bare `tsc` cannot write to `dist`.
+   - A new `tsconfig.build.json` extends it with `"noEmit": false`, `"rootDir": "src"`,
+     `"tsBuildInfoFile": "dist/tsconfig.build.tsbuildinfo"`, `"include": ["src"]`, and
+     `"exclude": ["src/**/*.test.ts", "src/**/*.test.tsx"]`.
+   - `build` becomes `yarn p:build -p tsconfig.build.json`, `build:watch` becomes
+     `yarn p:build:watch -p tsconfig.build.json`, and `dev` becomes `yarn build:watch`. A `dev` or
+     `build:watch` left on the bare `tsc` reads `tsconfig.json` and emits nothing.
+6. **Barrels.** Nothing to change: `scripts/brl.sh` already skips `*.test.ts(x)` and `testing/`
+   folders. Put test helpers the package exports for others in `src/testing/`, with a `./testing`
+   entry in `exports` that lists `@hux/source` first, as `@hux/datasource` does.
+7. **Check.** Run `yarn build` and confirm `dist` has no `src`, `test`, or `*.test.js`.
 
 ## Decisions
 
@@ -307,6 +366,9 @@ Tests set `LOG_LEVEL=fatal`, so `@hux/logger` prints nothing. To see logs while 
 ## Limits
 
 - Backend tests need Docker. Without it, only `--project dom` in `apps/www` runs.
+- The tmpfs mount names the data directory of the `postgres` image (`/var/lib/postgresql/data`).
+  When `POSTGRES_IMAGE` changes, check that the new image still keeps its data there, or the suite
+  runs on disk and slows down.
 - When `DOCKER_HOST` names a socket that does not answer, Testcontainers silently falls back to
   `/var/run/docker.sock` if that one works.
 - There is no coverage report.
