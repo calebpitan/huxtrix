@@ -4,6 +4,7 @@
 
 export * from './createContext'
 export * from './createRuntime'
+export * from './handler'
 export * from './mapEffectError'
 export * from './middlewares'
 export * from './server'
