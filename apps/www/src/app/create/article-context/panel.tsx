@@ -1,6 +1,6 @@
 'use client'
 
-import { ChannelGuidelines } from './channel-guidelines'
+import { ChannelGuidelines } from './SpaceGuidelines'
 import { ArticleDrafts } from './drafts'
 import { ArticleOutline } from './outline'
 import { PostingTo } from './posting-to'

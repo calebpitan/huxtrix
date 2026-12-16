@@ -3,7 +3,7 @@
 import { Check } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
-import { ChannelMenu, channelChoice } from '@/compositions/editor/channel-menu'
+import { ChannelMenu, channelChoice } from '@/compositions/editor/SpaceMenu'
 import { useTextEditor } from '@/compositions/editor'
 
 export function PostingTo() {

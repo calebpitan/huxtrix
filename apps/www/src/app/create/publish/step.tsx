@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation'
 
 import { useTextEditor } from '@/compositions/editor'
 
-import { PublishChannelField } from './channel-field'
+import { PublishChannelField } from './PublishSpaceField'
 import { PublishChecklist } from './checklist'
 import { PublishCoverField } from './cover-field'
 import { PublishHeader } from './header'

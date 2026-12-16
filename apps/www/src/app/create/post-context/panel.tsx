@@ -1,4 +1,4 @@
-import { ChannelGuidelines } from '../article-context/channel-guidelines'
+import { ChannelGuidelines } from '../article-context/SpaceGuidelines'
 import { PostingTo } from '../article-context/posting-to'
 import { InTheFeed } from './in-the-feed'
 

@@ -2,7 +2,7 @@
 
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
-import { ChannelChip } from '@/compositions/editor/channel-chip'
+import { ChannelChip } from '@/compositions/editor/SpaceChip'
 
 import { useSignedInAuthor } from '../signed-in-author'
 import { PostComposerActions } from './actions'

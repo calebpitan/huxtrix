@@ -4,7 +4,7 @@ import { ChevronDown } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 
-import { ChannelMenu, channelChoice } from './channel-menu'
+import { ChannelMenu, channelChoice } from './SpaceMenu'
 import { useTextEditor } from './TextEditorProvider'
 
 export function ChannelChip() {

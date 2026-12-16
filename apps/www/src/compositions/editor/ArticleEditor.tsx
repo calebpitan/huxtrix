@@ -26,7 +26,7 @@ import { PlainEditor, PlainEditorToolbar } from './PlainEditor'
 import { useTextEditor } from './TextEditorProvider'
 import { TitleEditor } from './TitleEditor'
 import { ArticlePreviewHeading } from './article-preview-heading'
-import { ChannelChip } from './channel-chip'
+import { ChannelChip } from './SpaceChip'
 import { CoverChip } from './cover-chip'
 import { platePlainText } from './draft-text'
 
