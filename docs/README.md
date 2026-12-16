@@ -18,6 +18,7 @@ other technical work a person using the app never sees belong here.
 - [Error pages](internal/error-pages.md)
 - [Issue tracking](internal/issue-tracking.md)
 - [CI](internal/ci.md)
+- [Testing](internal/testing.md)
 
 ## User
 

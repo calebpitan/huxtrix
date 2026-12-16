@@ -4,10 +4,12 @@
   "packageManager": "yarn@4.6.0",
   "exports": {
     ".": {
+      "@hux/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
     "./react": {
+      "@hux/source": "./src/react/index.ts",
       "types": "./dist/react/index.d.ts",
       "default": "./dist/react/index.js"
     }

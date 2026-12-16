@@ -55,6 +55,14 @@ jobs:
       - name: Lint
         run: yarn lint
 
+      # Testcontainers starts Postgres on the runner's Docker; no services block and no secrets.
+      # See docs/internal/testing.md.
+      - name: Test
+        run: yarn test
+        env:
+          # The runner is discarded after the job, so the reaper container is not needed.
+          TESTCONTAINERS_RYUK_DISABLED: 'true'
+
       # Placeholders, not secrets. apps/www/src/lib/config/server.ts validates these when
       # `next build` collects page data; nothing connects to them. See docs/internal/ci.md.
       - name: Build www

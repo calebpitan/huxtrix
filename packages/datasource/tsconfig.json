@@ -5,7 +5,8 @@
     "incremental": true,
     "moduleResolution": "bundler",
     "module": "ESNext",
-    "outDir": "dist"
+    "outDir": "dist",
+    "noEmit": true
   },
-  "include": ["src"]
+  "include": ["src", "test", "vitest.config.mts"]
 }

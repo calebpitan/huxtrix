@@ -4,21 +4,29 @@
   "packageManager": "yarn@4.6.0",
   "exports": {
     ".": {
+      "@hux/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
     "./schema": {
+      "@hux/source": "./src/schema/index.ts",
       "types": "./dist/schema/index.d.ts",
       "default": "./dist/schema/index.js"
+    },
+    "./testing": {
+      "@hux/source": "./src/testing/index.ts",
+      "types": "./dist/testing/index.d.ts",
+      "default": "./dist/testing/index.js"
     }
   },
   "scripts": {
-    "dev": "yarn p:dev",
+    "dev": "yarn build:watch",
     "brl": "yarn p:brl",
-    "build": "yarn p:build",
-    "build:watch": "yarn p:build:watch",
+    "build": "yarn p:build -p tsconfig.build.json",
+    "build:watch": "yarn p:build:watch -p tsconfig.build.json",
     "lint": "yarn p:lint",
     "lint:fix": "yarn p:lint:fix",
+    "test": "yarn p:test",
     "typecheck": "yarn p:typecheck"
   },
   "dependencies": {
@@ -30,6 +38,7 @@
   },
   "devDependencies": {
     "@hux/eslint": "workspace:^",
+    "@hux/testing": "workspace:^",
     "drizzle-kit": "^0.31.11"
   }
 }
