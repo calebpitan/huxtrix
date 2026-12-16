@@ -292,3 +292,7 @@ A `create/loading.tsx` would start streaming before the check runs, and the 401 
 with status 200. The pages' metadata is resolved on every navigation, so after a session ends during
 a visit, moving to another route under `/create` shows the editor with the tab title "Sign in needed
 — Huxtrix".
+
+A production build run outside Vercel (`next start`) needs `AUTH_TRUST_HOST=true` or `AUTH_URL`.
+Without either, Auth.js rejects the host, `auth()` returns null for everyone, and `/create` answers
+401 even to a signed-in author.
