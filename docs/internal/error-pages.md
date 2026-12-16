@@ -86,7 +86,10 @@ root layout itself. Each one says what happened in plain words and offers a way 
   `callbackUrl` (`Links.signin`, `Links.signup`), now URL-encoded so a callback with two query
   parameters isn't cut at the `&`. `/signin` and `/signup` read it through `getSafeCallbackUrl`
   (`apps/www/src/lib/links.ts`), which accepts only a path on this site, and pass it to `SignIn` /
-  `SignUp` as `redirectTo`. The bottom bar's signed-out Profile link benefits too.
+  `SignUp` as `redirectTo`. The bottom bar's signed-out Profile link benefits too. The switch links
+  between the two pages ("Create account" on `/signin`, "Sign into your account" on `/signup`) pass
+  `redirectTo` on with `Links.signup` and `Links.signin`, so going from one to the other keeps the
+  way back.
 - **The 401 page builds its links in the browser.** The error pages are sent with the page that came
   before them (see the next decision), so after a client navigation (the sidebar's Create link, for
   one) a callback built on the server would name the earlier page. `SignInActions`

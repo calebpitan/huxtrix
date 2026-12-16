@@ -2,6 +2,7 @@ import { CircleExclamationPointIcon } from 'lucide-react'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Separator } from '@/components/ui/separator'
+import { Links } from '@/lib/links'
 
 import * as Surface from './surface'
 import { Alternate } from './alternate'
@@ -47,7 +48,11 @@ export function SignIn({ error, redirectTo = '/' }: SignInProps) {
       </Surface.Surface>
 
       <Surface.Surface type="extension">
-        <Alternate cta="Create account" message="Dont't have an account?" href="/signup" />
+        <Alternate
+          cta="Create account"
+          message="Don't have an account?"
+          href={Links.signup(redirectTo)}
+        />
       </Surface.Surface>
     </Surface.Backdrop>
   )
