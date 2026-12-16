@@ -16,6 +16,9 @@ export const SOURCE_CONDITION = '@hux/source'
  */
 export const GUARD_DATABASE_URL = 'postgres://hux-test-guard.invalid:1/never'
 
+/** The `@hux/logger` level in test workers when `LOG_LEVEL` is not set where the tests are run. */
+export const DEFAULT_LOG_LEVEL = 'fatal'
+
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 
 const EMPTY_MODULE = here('./stubs/empty.ts')
@@ -49,7 +52,8 @@ export function defineHuxProject(options: HuxProjectOptions): UserWorkspaceConfi
     globalSetup: options.database ? [GLOBAL_SETUP] : [],
     env: {
       DATABASE_URL: GUARD_DATABASE_URL,
-      LOG_LEVEL: 'fatal',
+      // Quiet unless the person running the tests asks for a level, as in `LOG_LEVEL=debug`.
+      LOG_LEVEL: process.env.LOG_LEVEL ?? DEFAULT_LOG_LEVEL,
     },
   }
 
