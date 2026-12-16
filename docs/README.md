@@ -9,6 +9,7 @@ records how the feature is implemented and the decisions behind that implementat
 other technical work a person using the app never sees belong here.
 
 - [Logger](internal/logger.md)
+- [API layer](internal/api.md)
 - [Article editor](internal/article-editor.md)
 - [Feed preview](internal/feed-preview.md)
 - [Short post](internal/short-post.md)

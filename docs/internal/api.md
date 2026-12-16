@@ -1,0 +1,140 @@
+# API layer
+
+## Purpose
+
+`@hux/trpc` serves the app's API. This doc covers how a request reaches a procedure, what database
+handle the procedure runs on, and where a mutation's transaction starts and ends. It is a technical
+feature with no user doc.
+
+## Implementation
+
+### Files
+
+| File                                                                                             | Role                                                                         |
+| ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| [`apps/www/src/app/api/trpc/[trpc]/route.ts`](../../apps/www/src/app/api/trpc/[trpc]/route.ts)   | Mounts the handler at `/api/trpc` with the app's database and session reader |
+| [`packages/trpc/src/server/handler.ts`](../../packages/trpc/src/server/handler.ts)               | `createTRPCFetchHandler`: builds the runtime and serves requests             |
+| [`packages/trpc/src/server/createRuntime.ts`](../../packages/trpc/src/server/createRuntime.ts)   | `createTRPCRuntime` and `createSessionContext`                               |
+| [`packages/trpc/src/server/createContext.ts`](../../packages/trpc/src/server/createContext.ts)   | The tRPC context: session, request, response headers, runtime                |
+| [`packages/trpc/src/server/trpc.ts`](../../packages/trpc/src/server/trpc.ts)                     | `publicProcedure`, `apiProcedure`, `protectedProcedure`, failure logging     |
+| [`packages/trpc/src/server/transaction.ts`](../../packages/trpc/src/server/transaction.ts)       | `runInTransaction`: one transaction per mutation                             |
+| [`packages/trpc/src/server/mapEffectError.ts`](../../packages/trpc/src/server/mapEffectError.ts) | Maps an Effect failure to a `TRPCError`                                      |
+| [`packages/trpc/src/services/injection.ts`](../../packages/trpc/src/services/injection.ts)       | Effect service tags: `DatabaseDep`, `DatabaseSessionDep`, repositories, auth |
+| [`packages/datasource/src/type.ts`](../../packages/datasource/src/type.ts)                       | `Database` (the root handle) and `DatabaseSession`                           |
+
+### Request path
+
+```mermaid
+flowchart LR
+  route["route.ts"] --> handler["createTRPCFetchHandler"]
+  handler --> context["createContext (auth)"]
+  context --> pub["publicProcedure: session, transaction, logging"]
+  pub --> api["apiProcedure: needs req and res"]
+  api --> prot["protectedProcedure: needs a session"]
+  prot --> proc["procedure: input, resolver, output"]
+  proc --> uc["use case / service"]
+  uc --> repo["repository"]
+```
+
+A procedure's resolver calls `ctx.runEffect(effect)`. Use cases and services read
+`DatabaseSessionDep` and the repository tags; they never see the root handle.
+
+### Runtime and context
+
+`createTRPCFetchHandler` builds one Effect `ManagedRuntime` per handler, so once per server process
+for the route. It holds the root database handle (`DatabaseDep`), the session reader
+(`AuthMiddlewareDep`), and the logger layer. None of these is per request, and none holds a resource
+that needs releasing, so the runtime is never disposed; it lives as long as the handler.
+
+Per request, `createContext` reads the session with `auth()` and builds the tRPC context: `session`,
+`req`, `res`, `info`, and `runtime`. The context holds no database handle.
+
+Per call, `publicProcedure` picks the session the call runs on and builds its services with
+`createSessionContext(session)`: `DatabaseSessionDep`, `UserRepositoryDep`, and
+`AccountRepositoryDep`. `ctx.runEffect` runs the effect on the runtime with those services provided,
+and maps a failure through `mapEffectError`.
+
+### Transactions
+
+- **Mutation**: `runInTransaction` opens a transaction on the root handle and runs the rest of the
+  chain inside it: `apiProcedure`, `protectedProcedure`, input parsing, the resolver, and output
+  parsing. When the chain succeeds, the transaction commits. When it fails for any reason (a tagged
+  error, a defect, a refused session, invalid input, output that fails its schema), the transaction
+  rolls back and the call's own error goes to the client unchanged.
+- **Commit failure**: when the chain succeeded but the transaction cannot commit, the call fails
+  with `INTERNAL_SERVER_ERROR` and the message `Unknown error`; the cause is logged, not sent. The
+  usual reason is a statement that failed while the use case caught the error and went on: Postgres
+  aborts the transaction at the first failed statement, and postgres.js then refuses to commit.
+- **Query**: runs on the root handle, with no transaction.
+- **A nested boundary**: a use case that wants to try a statement and carry on if it fails calls
+  `session.transaction(fn)` on `DatabaseSessionDep`. Inside a mutation that is a savepoint: a failed
+  statement inside it is rolled back to the savepoint, and the mutation's other writes still commit.
+  The alternative is a statement that cannot fail, such as `on conflict do nothing`.
+
+### Batching
+
+The web client sends calls made in the same tick as one HTTP request (`httpBatchLink`). tRPC runs
+the calls in a batch concurrently, each with the same context. Each mutation gets its own
+transaction and its own pooled connection, so one call's failure does not change another's outcome.
+A batch with a failed call answers with status 207 and one result or error per call.
+
+### Callers
+
+- **Browser**: `httpBatchLink` to `/api/trpc`.
+- **Server components**: today they call the API over an HTTP loopback to the same route, through
+  `createExternalTRPC` in
+  [`apps/www/src/lib/trpc/server.ts`](../../apps/www/src/lib/trpc/server.ts). That request forwards
+  no cookies, so it carries no session: a protected procedure answers `UNAUTHORIZED`.
+- **In process**: `createCallerFactory` (in `trpc.ts`) and `createServerTRPC` (in `server.tsx`) call
+  procedures through the same middleware chain, so they get the same transaction boundary. Nothing
+  calls them yet. The caller builds the context with `createTRPCRuntime({ database, auth })` and
+  `createTRPCContext`. `apiProcedure` refuses a call whose context has no `req` or `res`, so an
+  in-process caller has to supply both.
+
+### Errors and logging
+
+Use cases fail with tagged errors (`Data.TaggedError`). `mapEffectError` turns a lone typed failure
+into its `TRPCError` code; anything else (a defect, several failures) is `INTERNAL_SERVER_ERROR`
+with the message `Unknown error`. `publicProcedure` writes one log line per failed call: a warning
+for a client error, an error for a server fault. The handler's `onError` skips an error that line
+already recorded.
+
+## Decisions
+
+- **One transaction per mutation, opened in the procedure chain.** The route used to run the whole
+  request in one transaction. tRPC turns a failed call into a response, so the transaction committed
+  a failed call's writes; and one failed statement rolled back every call in the batch and failed
+  the request with a bare 500 (#63). A boundary in the chain makes every mutation atomic by default,
+  keeps batched calls independent, and holds for in-process callers, which never pass through the
+  route.
+- **Rejected: one transaction per request, rolled back when any call fails.** Batched calls stay
+  coupled, so a successful call's writes would be undone by its neighbour. A savepoint per call does
+  not fix it: the calls run concurrently on the one connection, and savepoints nest as a stack.
+  In-process callers would need their own wrapper.
+- **Rejected: no default transaction; use cases opt in.** A use case that writes twice and forgets
+  to opt in is not atomic. The unit of work that existed for this (`UnitOfWorkFactory`,
+  `UserUoWDep`) was unused and was removed: its rollback threw synchronously, which inside
+  `Effect.promise` became a defect and so a 500.
+- **Queries run without a transaction.** A query does not need one, and it should not hold a
+  connection for longer than its statements.
+- **The root handle stays off `ctx`.** The context used to expose the session as `ctx.db`; nothing
+  read it, and it would let a procedure bypass its transaction. Only `publicProcedure` reads
+  `DatabaseDep`.
+- **The runtime is built once per handler.** It held the request's transaction before; now nothing
+  in it is per request.
+- **`DatabaseSession` is the common supertype** of the root handle and a transaction
+  (`PgDatabase<PostgresJsQueryResultHKT, Schema>`), so repositories accept either.
+- **The transaction opens before the session check.** It sits in `publicProcedure`, ahead of
+  `protectedProcedure`, so a signed-out or invalid mutation opens and rolls back an empty
+  transaction. Accepted for now.
+
+## Limits
+
+- Postgres's default isolation, read committed. No retry on a serialization failure or a deadlock;
+  such a call fails with a server fault.
+- Each in-flight mutation holds one pooled connection. The pool is postgres.js's default of 10
+  connections per process, and the handler sets no batch size limit, so a large batch of mutations
+  queues for connections.
+- A refused mutation (no session, invalid input) still opens and rolls back a transaction.
+- Work outside the database, such as an upload or an email, is not rolled back with the transaction.
+- Subscriptions are not covered; the app has none.
