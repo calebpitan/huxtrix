@@ -19,7 +19,7 @@ export function queryUserByID(id: string) {
       return yield* Effect.fail(new UserNotFoundError({ info: { label: 'id', value: id } }))
     }
 
-    return UserReadEntityMapper.fromDict(user)
+    return UserReadEntityMapper.publicFromDict(user)
   })
 }
 
@@ -45,6 +45,6 @@ export function queryUserByUsername(username: string) {
       )
     }
 
-    return UserReadEntityMapper.fromDict(user)
+    return UserReadEntityMapper.publicFromDict(user)
   })
 }
