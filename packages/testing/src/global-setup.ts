@@ -10,8 +10,13 @@ import type { TestProject } from 'vitest/node'
 
 import { type HuxPostgres, postgresUrl } from './provided'
 
-/** The one place the Postgres image is named. */
+/**
+ * The one place the Postgres image is named. When it changes, check that the image still keeps its
+ * data in `DATA_DIRECTORY`: the tmpfs mount below names that path, and a mount on the wrong path
+ * leaves the suite running on disk, several times slower.
+ */
 export const POSTGRES_IMAGE = 'postgres:17-alpine'
+const DATA_DIRECTORY = '/var/lib/postgresql/data'
 
 const MIGRATIONS_FOLDER = fileURLToPath(new URL('../../../drizzle', import.meta.url))
 const ADMIN_DATABASE = 'hux_admin'
@@ -96,7 +101,7 @@ export default async function setup(project: TestProject) {
     : new PostgreSqlContainer(POSTGRES_IMAGE)
   const container = await builder
     .withDatabase(ADMIN_DATABASE)
-    .withTmpFs({ '/var/lib/postgresql/data': 'rw' })
+    .withTmpFs({ [DATA_DIRECTORY]: 'rw' })
     .withCommand([
       'postgres',
       '-c',
