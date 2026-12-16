@@ -15,8 +15,8 @@
   "scripts": {
     "dev": "yarn p:dev",
     "brl": "yarn p:brl",
-    "build": "yarn p:build",
-    "build:watch": "yarn p:build:watch",
+    "build": "yarn p:build -p tsconfig.build.json",
+    "build:watch": "yarn p:build:watch -p tsconfig.build.json",
     "lint": "yarn p:lint",
     "lint:fix": "yarn p:lint:fix",
     "typecheck": "yarn p:typecheck"

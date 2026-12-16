@@ -7,5 +7,10 @@
     "module": "ESNext",
     "outDir": "dist",
     "jsx": "react"
-  }
+  },
+  "include": [
+    "src",
+    "test",
+    "vitest.config.mts"
+  ]
 }
