@@ -16,13 +16,19 @@ import { BaseReadEntity } from './base'
 
 export type UserSocials = Array<{ name: SocialTypes; url: string }>
 
-export type BaseUserReadInput = z.input<typeof BaseUserReadEntity>
+export type PublicUserReadInput = z.input<typeof PublicUserReadEntity>
 export type UserReadInput = z.input<typeof UserReadEntity>
 
-export type BaseUserReadEntity = z.infer<typeof BaseUserReadEntity> & Record<string, unknown>
+export type PublicUserReadEntity = z.infer<typeof PublicUserReadEntity>
 export type UserReadEntity = z.infer<typeof UserReadEntity> & Record<string, unknown>
 
-export const BaseUserReadEntity = z.object({
+/**
+ * Everything a public response may hold about a user. A field added here becomes public.
+ *
+ * The public user queries declare this as their tRPC output schema, which strips every other key,
+ * so the email address and the linked accounts in {@link UserReadEntity} never reach them.
+ */
+export const PublicUserReadEntity = z.object({
   ...BaseReadEntity.shape,
   avatar: z.url().nullable(),
   names: NameVObject.transform((o) => ({
@@ -35,7 +41,7 @@ export const BaseUserReadEntity = z.object({
 })
 
 export const UserReadEntity = z.object({
-  ...BaseUserReadEntity.shape,
+  ...PublicUserReadEntity.shape,
   email: EmailVObject,
   accounts: z
     .object({
@@ -47,8 +53,8 @@ export const UserReadEntity = z.object({
 })
 
 export const UserReadEntityMapper = {
-  baseFromAggregate: (agg: UserEntity): BaseUserReadEntity => {
-    return BaseUserReadEntity.parse({
+  publicFromAggregate: (agg: UserEntity): PublicUserReadEntity => {
+    return PublicUserReadEntity.parse({
       id: agg.id,
       avatar: agg.avatar,
       names: agg.name,
@@ -57,11 +63,11 @@ export const UserReadEntityMapper = {
       username: agg.username,
       createdAt: agg.createdAt,
       updatedAt: agg.updatedAt,
-    } satisfies BaseUserReadInput)
+    } satisfies PublicUserReadInput)
   },
 
-  baseFromDict: (dict: UserDict): BaseUserReadEntity => {
-    return BaseUserReadEntity.parse({
+  publicFromDict: (dict: UserDict): PublicUserReadEntity => {
+    return PublicUserReadEntity.parse({
       id: dict.id,
       avatar: dict.image,
       names: {
@@ -73,12 +79,12 @@ export const UserReadEntityMapper = {
       username: dict.username,
       createdAt: dict.createdAt,
       updatedAt: dict.updatedAt,
-    } satisfies BaseUserReadInput)
+    } satisfies PublicUserReadInput)
   },
 
   fromAggregate: (agg: UserEntity): UserReadEntity => {
     return UserReadEntity.parse({
-      ...UserReadEntityMapper.baseFromAggregate(agg),
+      ...UserReadEntityMapper.publicFromAggregate(agg),
       email: agg.email,
       accounts: agg.accounts?.map((a) => ({ provider: a.provider.name, type: a.type })),
     } satisfies UserReadInput)
@@ -86,7 +92,7 @@ export const UserReadEntityMapper = {
 
   fromDict: (dict: UserDict): UserReadEntity => {
     return UserReadEntity.parse({
-      ...UserReadEntityMapper.baseFromDict(dict),
+      ...UserReadEntityMapper.publicFromDict(dict),
       email: {
         address: dict.email,
         verified: dict.emailVerified !== null,
