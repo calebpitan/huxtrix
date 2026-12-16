@@ -1,4 +1,4 @@
-import { AccountRepository, Database, DatabaseSession, UserRepository } from '@hux/datasource'
+import { AccountRepository, DatabaseSession, UserRepository } from '@hux/datasource'
 import { LoggerLayer } from '@hux/logger/effect'
 
 import { Context, Layer, ManagedRuntime } from 'effect'
@@ -13,8 +13,11 @@ import {
 import type { TRPCSessionFn } from './createContext'
 
 interface TRPCRuntimeOptions<F extends TRPCSessionFn = TRPCSessionFn> {
-  /** The root database handle. */
-  database: Database
+  /**
+   * What each mutation opens its transaction on: the root database in the app. A transaction works
+   * too, and each mutation then runs in a savepoint inside it.
+   */
+  database: DatabaseSession
   auth: F
 }
 

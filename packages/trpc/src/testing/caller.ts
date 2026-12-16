@@ -1,15 +1,18 @@
-import type { Database, DatabaseSession } from '@hux/datasource'
+import type { DatabaseSession } from '@hux/datasource'
 
-import type { TRPCSession } from '../server/createContext'
+import type { Context, TRPCSession } from '../server/createContext'
 import { createTRPCRuntime } from '../server/createRuntime'
 import { appRouter } from '../server/routers/app'
 import { createCallerFactory, createTRPCContext } from '../server/trpc'
 import { testAuth } from './session'
 
-/** The commit-mode root database or a rollback-mode transaction. Either works. */
-export type TestDatabaseHandle = Database | DatabaseSession
+/**
+ * The commit-mode root database or a rollback-mode transaction. Either works: on the root, each
+ * mutation runs in its own transaction; on a transaction, in its own savepoint.
+ */
+export type TestDatabaseHandle = DatabaseSession
 
-export interface TestCallerOptions {
+export interface TestContextOptions {
   db: TestDatabaseHandle
   /** The signed-in session, or `null` for a signed-out caller */
   session: TRPCSession | null
@@ -17,35 +20,34 @@ export interface TestCallerOptions {
   req?: Request
 }
 
+export type TestCallerOptions = TestContextOptions
+
 const createAppCaller = createCallerFactory(appRouter)
 
 export type AppCaller = ReturnType<typeof createAppCaller>
 
-export interface TestCaller {
-  caller: AppCaller
+export interface TestContext {
+  context: Context
   runtime: ReturnType<typeof createTRPCRuntime>
   /** Disposes the runtime. Register it with `onTestFinished(dispose)`. */
   dispose: () => Promise<void>
 }
 
-/**
- * Builds the runtime the way the route does, with `db` as the database and `session` as what
- * `auth()` returns. It may be handed either test handle.
- *
- * #63 changes `createTRPCRuntime` to take the root database and open a transaction per mutation.
- * This function and `fetchTRPC` in `./http` are the only places in the helpers that build it.
- */
+export interface TestCaller extends Omit<TestContext, 'context'> {
+  caller: AppCaller
+}
+
+/** Builds the runtime the way the route's handler does, with `db` and `session` as `auth()`. */
 export function createTestRuntime(db: TestDatabaseHandle, session: TRPCSession | null) {
-  // createTRPCRuntime types its handle as a transaction, while the commit-mode handle is the root
-  // database. Repositories only call methods both have.
-  return createTRPCRuntime({ session: db as DatabaseSession, auth: testAuth(session) })
+  return createTRPCRuntime({ database: db, auth: testAuth(session) })
 }
 
 /**
- * A server-side caller for `appRouter` that goes through the real context: `auth()`, then the
- * `req` and `res` that `apiProcedure` requires, then `protectedProcedure`'s session check.
+ * The context a server-side caller gets, built through the real `createTRPCContext`: `auth()`, and
+ * the `req` and `res` that `apiProcedure` requires. Pass it to `createCallerFactory(router)` to call
+ * a router other than `appRouter`.
  */
-export async function createTestCaller(options: TestCallerOptions): Promise<TestCaller> {
+export async function createTestContext(options: TestContextOptions): Promise<TestContext> {
   const req = options.req ?? new Request('http://localhost/api/trpc', { method: 'POST' })
   const runtime = createTestRuntime(options.db, options.session)
   const createContext = await runtime.runPromise(createTRPCContext)
@@ -65,9 +67,14 @@ export async function createTestCaller(options: TestCallerOptions): Promise<Test
     },
   })
 
-  return {
-    caller: createAppCaller(context),
-    runtime,
-    dispose: () => runtime.dispose(),
-  }
+  return { context, runtime, dispose: () => runtime.dispose() }
+}
+
+/**
+ * A server-side caller for `appRouter` that goes through the real context: `auth()`, then the
+ * `req` and `res` that `apiProcedure` requires, then `protectedProcedure`'s session check.
+ */
+export async function createTestCaller(options: TestCallerOptions): Promise<TestCaller> {
+  const { context, runtime, dispose } = await createTestContext(options)
+  return { caller: createAppCaller(context), runtime, dispose }
 }

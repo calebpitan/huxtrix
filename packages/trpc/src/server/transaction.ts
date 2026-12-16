@@ -1,4 +1,4 @@
-import { Database, DatabaseSession } from '@hux/datasource'
+import { DatabaseSession } from '@hux/datasource'
 import { TRPCError } from '@trpc/server'
 
 interface ProcedureResult {
@@ -21,7 +21,7 @@ class RollbackSignal extends Error {
  * server-fault `TRPCError`.
  */
 export async function runInTransaction<R extends ProcedureResult>(
-  database: Database,
+  database: DatabaseSession,
   run: (session: DatabaseSession) => Promise<R>,
 ): Promise<R> {
   const failed: { result?: R } = {}
