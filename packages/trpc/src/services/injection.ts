@@ -1,4 +1,4 @@
-import { AccountRepository, DatabaseSession, UnitOfWork, UserRepository } from '@hux/datasource'
+import { AccountRepository, DatabaseSession, UserRepository } from '@hux/datasource'
 
 import { Context } from 'effect'
 
@@ -22,8 +22,3 @@ export class AccountRepositoryDep extends Context.Service<
   AccountRepositoryDep,
   AccountRepository<DatabaseSession>
 >()('AccountRepositoryDep') {}
-
-export class UserUoWDep extends Context.Service<
-  UserUoWDep,
-  UnitOfWork<UserRepository<DatabaseSession>>
->()('UserUoWDep') {}
