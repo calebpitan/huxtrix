@@ -14,9 +14,7 @@ export class AuthMiddlewareDep extends Context.Service<
  * transaction works; on a transaction, a mutation's own transaction becomes a savepoint. Only the
  * procedure middleware reads it. Services and use cases read `DatabaseSessionDep`.
  */
-export class DatabaseDep extends Context.Service<DatabaseDep, DatabaseSession>()(
-  'DatabaseDep',
-) {}
+export class DatabaseDep extends Context.Service<DatabaseDep, DatabaseSession>()('DatabaseDep') {}
 
 /** The session the current procedure runs on: a mutation's transaction, or the root handle. */
 export class DatabaseSessionDep extends Context.Service<DatabaseSessionDep, DatabaseSession>()(
