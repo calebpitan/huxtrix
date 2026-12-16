@@ -15,12 +15,14 @@ root layout itself. Each one says what happened in plain words and offers a way 
 | 404    | `apps/www/src/app/not-found.tsx`            | A path of two or more segments matches no route, or a page calls `notFound()` outside `[username]`. |
 | 404    | `apps/www/src/app/[username]/not-found.tsx` | `[username]/page.tsx` calls `notFound()`: any one-segment path with no account behind it.           |
 | 403    | `apps/www/src/app/forbidden.tsx`            | A page calls `forbidden()`.                                                                         |
-| 401    | `apps/www/src/app/unauthorized.tsx`         | A page calls `unauthorized()`.                                                                      |
+| 401    | `apps/www/src/app/unauthorized.tsx`         | A page or layout calls `unauthorized()`: `create/layout.tsx` for a signed-out visitor.              |
 | 500    | `apps/www/src/app/error.tsx`                | A route segment throws while rendering.                                                             |
 | 500    | `apps/www/src/app/global-error.tsx`         | The root layout itself throws.                                                                      |
 
 - `forbidden()` and `unauthorized()` need `experimental.authInterrupts` in
-  `apps/www/next.config.ts`, which is on. No page calls them yet.
+  `apps/www/next.config.ts`, which is on. `apps/www/src/app/create/layout.tsx` calls
+  `unauthorized()` when there is no session, for `/create` and every route under it. Nothing calls
+  `forbidden()` yet.
 - `[username]/not-found.tsx` gets no params, so it reads the username from the first segment of the
   `x-pathname` header that `proxy.ts` sets. It URI-decodes it and drops a leading `@`. If decoding
   fails, the title falls back to "Nobody here goes by that name".
@@ -89,8 +91,8 @@ root layout itself. Each one says what happened in plain words and offers a way 
 
 ## Limits
 
-- No page calls `forbidden()` or `unauthorized()` yet. Likely places: `[username]/edit` (401 signed
-  out, 403 for someone else's profile) and `/create` (401 signed out).
+- Nothing calls `forbidden()` yet. Likely place: `[username]/edit` (401 signed out, 403 for someone
+  else's profile).
 - `/search` and `/bookmarks` have no routes yet, so "Find people", "Search Huxtrix", the Bookmarks
   tile and those bottom-bar tabs lead to the page 404.
 - A one-segment typo that isn't in the reserved list (`/abuot`) shows the profile 404, since it

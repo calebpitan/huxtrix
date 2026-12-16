@@ -1,5 +1,8 @@
+import { unauthorized } from 'next/navigation'
+
 import { TextEditorProvider } from '@/compositions/editor'
 import { PageLayout } from '@/compositions/layout'
+import { auth } from '@/lib/auth/server'
 
 import { CreateNavigationGuard } from './navigation-guard'
 import { CreatePlateController } from './plate-controller'
@@ -11,7 +14,13 @@ export interface CreateLayoutProps {
   appbar: React.ReactNode
 }
 
-export default function CreateLayout({ children, sidebar, appbar }: CreateLayoutProps) {
+export default async function CreateLayout({ children, sidebar, appbar }: CreateLayoutProps) {
+  // Keeps signed-out visitors out of an editor that cannot save. Not the security boundary: every
+  // draft procedure checks the session itself, and this layout does not run again on navigation
+  // between the routes under it.
+  const session = await auth()
+  if (!session) unauthorized()
+
   return (
     <TextEditorProvider>
       <CreatePlateController>
