@@ -1,13 +1,18 @@
-import type { Database } from '@hux/datasource'
+import { type Database, sql } from '@hux/datasource'
 import { insertUser } from '@hux/datasource/testing'
 import type { TRPCSession } from '@hux/trpc'
-import { readTRPCResponse, trpcBatchRequest } from '@hux/trpc/testing'
+import {
+  readTRPCResponse,
+  testSession,
+  trpcBatchRequest,
+  updateProfileInput,
+} from '@hux/trpc/testing'
 
 import { NextRequest } from 'next/server'
-import { expect, vi } from 'vitest'
+import { expect, onTestFinished, vi } from 'vitest'
 
 import { test } from '../../../../../test/database'
-import { GET } from './route'
+import { GET, POST } from './route'
 
 // The route reads `database` and `auth` from these two modules. The mocks hand it this file's
 // test database and the session the test picks.
@@ -47,4 +52,32 @@ test('a batched request through the route handler answers every call', async ({ 
     { ok: true, data: expect.objectContaining({ id: ada.id, username: 'ada' }) as unknown },
     { ok: true, data: expect.objectContaining({ id: grace.id, username: 'grace' }) as unknown },
   ])
+})
+
+test('a batched save and a refused save: the save is committed, the refusal has its own error', async ({
+  db,
+}) => {
+  state.database = db
+  const ada = await insertUser(db, { givenName: 'Before', username: 'ada' })
+  await insertUser(db, { username: 'grace' })
+  state.session = testSession(ada)
+  onTestFinished(() => {
+    state.session = null
+  })
+
+  const request = trpcBatchRequest([
+    { path: 'user.updateProfile', input: updateProfileInput(ada.id, 'After') },
+    { path: 'user.updateUsername', input: { id: ada.id, data: { username: 'grace' } } },
+  ])
+  const response = await readTRPCResponse(await POST(new NextRequest(request)))
+
+  expect(response.status).toBe(207)
+  expect(response.results).toEqual([
+    { ok: true, data: expect.objectContaining({ id: ada.id }) as unknown },
+    { ok: false, error: expect.objectContaining({ code: 'CONFLICT' }) as unknown },
+  ])
+  const [row] = await db.execute<{ given_name: string; username: string }>(
+    sql`SELECT given_name, username FROM users WHERE id = ${ada.id}`,
+  )
+  expect(row).toEqual({ given_name: 'After', username: 'ada' })
 })
