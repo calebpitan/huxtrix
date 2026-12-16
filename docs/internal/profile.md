@@ -16,6 +16,8 @@ beside that account's posts.
   (`packages/trpc/src/entities/user.ts`) as its tRPC output schema: the id, the names, the username,
   the avatar, the summary, the social links, `createdAt`, and `updatedAt`. The output schema strips
   any other key. `UserReadEntity` is that shape plus the email address and the linked accounts.
+  `packages/trpc/src/server/routers/user/get.test.ts` checks the body as sent, signed out and as
+  another user, and `packages/trpc/src/entities/user.test.ts` checks the schema.
 - When the account is `null`, the page calls `notFound()` before it renders anything, so the
   response status is 404, and `apps/www/src/app/[username]/not-found.tsx` renders the profile 404
   page (see [Error pages](error-pages.md)). `generateMetadata` returns the title
@@ -43,11 +45,12 @@ beside that account's posts.
 - **The anchor registers itself.** `AnimatedProfile` used to `cloneElement` its child to pass it a
   ref and `y`. The anchor now gets both from the provider, so any child works and no props are
   injected.
-- **A public user response holds no email address and no linked accounts.** The address goes only to
-  its owner, through the update procedures, which act on the user in the session (#64). The public
-  shape is a named schema that the public queries use as their output schema, so a field added to
-  the full entity does not reach a public response. A field added to `PublicUserReadEntity` is
-  public by definition (#81).
+- **A public user response holds no email address and no linked accounts.** The update procedures
+  (`user.update`, `user.updateProfile`, `user.updateUsername`) are the only ones that return the
+  email address. Until #64 is fixed they accept any user id, so a signed-in user can still reach
+  another user's address that way; that path closes with #64. The public shape is a named schema
+  that the public queries use as their output schema, so a field added to the full entity does not
+  reach a public response. A field added to `PublicUserReadEntity` is public by definition (#81).
 - **A user id is public.** `user.getByUsername` returns it, and `user.getByID` stays open because
   server components call tRPC without a session. Nothing may authorize a request by an id the client
   sends.
