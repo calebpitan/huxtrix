@@ -1,45 +1,45 @@
-import { AccountRepository, DatabaseSession, UserRepository } from '@hux/datasource'
+import { AccountRepository, Database, DatabaseSession, UserRepository } from '@hux/datasource'
 import { LoggerLayer } from '@hux/logger/effect'
 
-import { Effect, Layer, ManagedRuntime } from 'effect'
+import { Context, Layer, ManagedRuntime } from 'effect'
 
-import { AccountRepositoryDep, AuthMiddlewareDep, DatabaseSessionDep } from '../services/injection'
-import { UserRepositoryDep } from '../services/injection'
+import {
+  AccountRepositoryDep,
+  AuthMiddlewareDep,
+  DatabaseDep,
+  DatabaseSessionDep,
+  UserRepositoryDep,
+} from '../services/injection'
 import type { TRPCSessionFn } from './createContext'
 
 interface TRPCRuntimeOptions<F extends TRPCSessionFn = TRPCSessionFn> {
-  session: DatabaseSession
+  /** The root database handle. */
+  database: Database
   auth: F
 }
 
+/**
+ * Builds the runtime shared by every request a handler serves. It holds nothing per request: the
+ * database session each procedure runs on is provided per call by `createSessionContext`.
+ */
 export function createTRPCRuntime(options: TRPCRuntimeOptions) {
-  const DatabaseSessionLayer = Layer.succeed(DatabaseSessionDep, options.session)
-  const AuthMiddlewareLayer = Layer.succeed(AuthMiddlewareDep, { auth: options.auth })
-  const BaseLayer = Layer.mergeAll(DatabaseSessionLayer, AuthMiddlewareLayer)
-
-  const AccountRepositoryLayer = Layer.effect(
-    AccountRepositoryDep,
-    Effect.gen(function* () {
-      const session = yield* DatabaseSessionDep
-      return new AccountRepository(session)
-    }),
-  ).pipe(Layer.provide(BaseLayer))
-
-  const UserRepositoryLayer = Layer.effect(
-    UserRepositoryDep,
-    Effect.gen(function* () {
-      const session = yield* DatabaseSessionDep
-      return new UserRepository(session)
-    }),
-  ).pipe(Layer.provide(BaseLayer))
-
   const AppLayer = Layer.mergeAll(
-    AccountRepositoryLayer,
-    UserRepositoryLayer,
-    BaseLayer,
+    Layer.succeed(DatabaseDep, options.database),
+    Layer.succeed(AuthMiddlewareDep, { auth: options.auth }),
     LoggerLayer,
   )
-  const AppRuntime = ManagedRuntime.make(AppLayer)
 
-  return AppRuntime
+  return ManagedRuntime.make(AppLayer)
+}
+
+export type TRPCRuntime = ReturnType<typeof createTRPCRuntime>
+
+/** The services a procedure gets for the session it runs on. */
+export type SessionServices = DatabaseSessionDep | UserRepositoryDep | AccountRepositoryDep
+
+/** Builds the session services on `session`: a mutation's transaction, or the root handle. */
+export function createSessionContext(session: DatabaseSession): Context.Context<SessionServices> {
+  const withSession = Context.make(DatabaseSessionDep, session)
+  const withUsers = Context.add(withSession, UserRepositoryDep, new UserRepository(session))
+  return Context.add(withUsers, AccountRepositoryDep, new AccountRepository(session))
 }
