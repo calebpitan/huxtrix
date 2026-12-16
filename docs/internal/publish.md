@@ -2,7 +2,7 @@
 
 ## Purpose
 
-An article draft opens a page that sets channel, cover, tags, visibility, rewards, and an optional
+An article draft opens a page that sets space, cover, tags, visibility, rewards, and an optional
 time, then confirms before the existing post handler. A short post does not stay on this page.
 
 ## Implementation
@@ -30,22 +30,22 @@ the saved marker stay on the wide header.
 [`PublishRequestProvider`](../../apps/www/src/app/create/publish/request.tsx) sits on the create
 layout, inside `TextEditorProvider`, because the page and the phone bar are siblings.
 `requestPublish()` reads `draftRef`. A non-article returns without posting. An empty trimmed title
-or a null `channelId` sets `attempted` and does not call `controller.post()`. Both present opens
+or a null `spaceId` sets `attempted` and does not call `controller.post()`. Both present opens
 [`ConfirmPostDialog`](../../apps/www/src/app/create/confirm-post-dialog.tsx) with “Publish this?”
 and a Publish label. Confirm still calls `controller.post()` and stays on the page. Cancel leaves
 the draft as it is. The short-post call sites keep “Post this?” and Post.
 
 Errors render only while `attempted` is set and the field is still invalid. The title message sits
 under the intro in [`intro.tsx`](../../apps/www/src/app/create/publish/intro.tsx), because this page
-has no title input. The channel message sits on the radio group.
+has no title input. The space message sits on the radio group.
 
 The form, top to bottom:
 
-- [`channel-field.tsx`](../../apps/www/src/app/create/publish/channel-field.tsx) is a `radiogroup`
-  of [`channelChoices`](../../apps/www/src/compositions/editor/channel-menu.tsx). Each option is a
-  `Button` at `font-semibold`. The selected one is `variant="default"` with a check. The others are
-  `variant="outline"`. Arrow keys move the selection. The pills are names only. The heading is
-  `text-base`. The helper says the article appears in this channel’s feed.
+- [`PublishSpaceField.tsx`](../../apps/www/src/app/create/publish/PublishSpaceField.tsx) is a
+  `radiogroup` of [`spaceChoices`](../../apps/www/src/compositions/editor/space-choices.ts). Each
+  option is a `Button` at `font-semibold`. The selected one is `variant="default"` with a check. The
+  others are `variant="outline"`. Arrow keys move the selection. The pills are names only. The
+  heading is `text-base`. The helper says the article appears in this space’s feed.
 - [`cover-field.tsx`](../../apps/www/src/app/create/publish/cover-field.tsx) is a drop zone and a
   browse button. A chosen image is a session `blob:` URL on `coverUrl`, shown with `img`. Replace
   and remove call [`revokeBlob`](../../apps/www/src/app/create/post-composer/blob.ts). Nothing is
@@ -58,7 +58,7 @@ The form, top to bottom:
   to 5. The counter reads `n of 5`.
 - [`visibility-field.tsx`](../../apps/www/src/app/create/publish/visibility-field.tsx) is an inset
   `rounded-full` track with radio semantics. In dark mode the fill is `foreground/20`, lighter than
-  the Post | Article track. Everyone and Channel members write `everyone` and `channel`.
+  the Post | Article track. Everyone and Space members write `everyone` and `space`.
 - [`rewards-field.tsx`](../../apps/www/src/app/create/publish/rewards-field.tsx) binds the shadcn
   Switch to `rewardsEnabled`. The draft already defaults that on.
 - [`schedule-field.tsx`](../../apps/www/src/app/create/publish/schedule-field.tsx) opens a popover
@@ -80,30 +80,30 @@ the feed” and
 [`PublishPreviewButton`](../../apps/www/src/app/create/publish/PublishPreviewButton.tsx), an outline
 pill. Preview turns the draft to preview mode if it is not already, then routes to `/create`, so the
 article column is the read-only view. The card uses the signed-in author, `draftExcerpt`,
-`previewChannelLabel`, and `coverUrl`.
+`previewSpaceLabel`, and `coverUrl`.
 [`PublishFeedNote`](../../apps/www/src/app/create/publish/feed-note.tsx) sits under the card when
 the subtitle is empty or `coverUrl` is null, and hides when both are set. The same checklist renders
 under the form with `xl:hidden`. The card and the note stay in the aside.
 
 The checklist is a status list. A done row is a filled green disc with a check. An open row is a
 dashed circle. A row is done only when its value is present. Title and subtitle are both non-empty.
-Channel names the choice. Tags show the count once there is at least one. Cover is done only when
+Space names the choice. Tags show the count once there is at least one. Cover is done only when
 `coverUrl` is set, and an empty cover is not an error.
 
 ## Decisions
 
-- **Publish confirms, and the button stays enabled.** The missing title or channel is an inline
+- **Publish confirms, and the button stays enabled.** The missing title or space is an inline
   message after the press. Disabling Publish would hide that press. Confirm is the existing dialog,
   with article labels, and it still calls `controller.post()`.
 - **The attempt lives on the layout.** The phone bar and the column header are siblings, so neither
   can own the other’s error flag. The provider holds `attempted` and the dialog. Errors are derived
   from that flag and the live draft, so a field clears its message as soon as it becomes valid.
-- **The title message sits under the intro.** This page does not edit the title. The channel message
+- **The title message sits under the intro.** This page does not edit the title. The space message
   sits on the radio group, which is the field.
-- **Channel pills are buttons with radio semantics.** shadcn Radio Group is a list of circles. The
+- **Space pills are buttons with radio semantics.** shadcn Radio Group is a list of circles. The
   design is a wrap of name pills, with a check on the selected one. The names are semibold. The list
-  is `channelChoices`, in that order, and the pills do not repeat the menu’s member counts.
-- **Section titles sit above the helpers.** Channel, Cover image, Tags, and Options are `text-base`.
+  is `spaceChoices`, in that order, and the pills do not repeat the menu’s member counts.
+- **Section titles sit above the helpers.** Space, Cover image, Tags, and Options are `text-base`.
   The helper, the tag count, and Required or Optional stay `text-sm`.
 - **Visibility reuses the inset track.** It is the same capsule of buttons as the Post | Article
   control, with `role="radiogroup"`. Its dark-mode fill is lighter, so the track reads against the
@@ -128,6 +128,6 @@ Channel names the choice. Tags show the count once there is at least one. Cover 
 ## Limits
 
 Nothing is uploaded, stored, or scheduled. Publish logs through `controller.post()`. There is no
-highlights control and no membership check. The inline errors are the title, the channel, and a
-sixth tag. The phone bar is Back and Publish. Save draft, the saved marker, and the feed card are on
-the wide layout only. Below `xl` the aside is hidden and the checklist sits under the form.
+highlights control and no membership check. The inline errors are the title, the space, and a sixth
+tag. The phone bar is Back and Publish. Save draft, the saved marker, and the feed card are on the
+wide layout only. Below `xl` the aside is hidden and the checklist sits under the form.
