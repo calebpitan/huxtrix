@@ -15,6 +15,15 @@ the same draft, edit/preview mode, and saved snapshot, and the sidebar can read 
 A refresh clears them. [`creator.tsx`](../../apps/www/src/app/create/creator.tsx) registers
 `controller.save()` and `controller.post()`; both log the current body.
 
+[`create/layout.tsx`](../../apps/www/src/app/create/layout.tsx) calls `requireSignIn()` from
+[`create/sign-in.ts`](../../apps/www/src/app/create/sign-in.ts), which reads the session with
+`auth()` and calls `unauthorized()` when there is none. `/create`, `/create/publish`, both slots,
+and any route added under `create/` then answer 401 with the sign-in page,
+[`unauthorized.tsx`](../../apps/www/src/app/unauthorized.tsx). `page.tsx` and `publish/page.tsx` set
+their titles through `signedInMetadata()` from the same file, which returns the 401 page's metadata
+when no one is signed in, so the tab reads "Sign in needed — Huxtrix" and not "Create — Huxtrix". A
+page added under `create/` with a title does the same. See [Error pages](error-pages.md).
+
 `draft.body` is the serialized Plate value. An editor with no text and no image node stores `''`.
 Title and subtitle are `draft.title` and `draft.subtitle`. `spaceId` is the category name from the
 writing-column menu, or null. `coverUrl` is a session object URL, or null. `media` is the short-post
@@ -118,6 +127,13 @@ non-empty. Routes under `/create` stay inside the draft, so `/create/publish` do
 
 ## Decisions
 
+- **Sign-in is checked in the create layout.** The options were a redirect in `proxy.ts` or
+  `unauthorized()` in `create/layout.tsx`. The layout was chosen: the 401 page says why the editor
+  is closed and offers Sign in and Create account with the way back, where a redirect would skip
+  that explanation. `unauthorized()` cannot be called from the root layout, and `create/layout.tsx`
+  is not the root layout.
+- **The check is not the security boundary.** It keeps a signed-out visitor out of an editor that
+  cannot save. Each draft procedure checks the session itself (#69).
 - **Saved is a snapshot on the provider.** `markSaved()` copies the draft after `controller.save()`.
   The header shows Saved while the live draft still matches that copy, so a write of the same body
   keeps the marker, and a trip to `/create/publish` keeps it too. Any real field change drops it.
@@ -270,3 +286,17 @@ membership records. The panel is hidden below `xl`, and there is no bottom sheet
 phone bar has Cancel and Next, or Cancel and Post, and leaves out the mode choice, the word count,
 Preview, and Save draft. On `/create/publish` it is Back and Publish. The format pill does not dock
 above the keyboard.
+
+The sign-in check runs when a request loads the page or a navigation enters `/create` from outside
+it. Next does not render a layout again when the visitor moves between the routes under it, so a
+session that ends during a visit is noticed only by the next save or the next full load. When the
+layout refuses, the pages and slots under `create/` still run on the server, and their output is in
+the 401 response. A page or slot that reads data on the server must check the session in that read.
+A `create/loading.tsx` would start streaming before the check runs, and the 401 would then be sent
+with status 200. The pages' metadata is resolved on every navigation, so after a session ends during
+a visit, moving to another route under `/create` shows the editor with the tab title "Sign in needed
+— Huxtrix".
+
+A production build run outside Vercel (`next start`) needs `AUTH_TRUST_HOST=true` or `AUTH_URL`.
+Without either, Auth.js rejects the host, `auth()` returns null for everyone, and `/create` answers
+401 even to a signed-in author.

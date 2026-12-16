@@ -4,6 +4,7 @@ import { PageLayout } from '@/compositions/layout'
 import { CreateNavigationGuard } from './navigation-guard'
 import { CreatePlateController } from './plate-controller'
 import { PublishRequestProvider } from './publish/request'
+import { requireSignIn } from './sign-in'
 
 export interface CreateLayoutProps {
   children: React.ReactNode
@@ -11,7 +12,11 @@ export interface CreateLayoutProps {
   appbar: React.ReactNode
 }
 
-export default function CreateLayout({ children, sidebar, appbar }: CreateLayoutProps) {
+export default async function CreateLayout({ children, sidebar, appbar }: CreateLayoutProps) {
+  // Runs on a full load and when a navigation enters /create, not on navigation between the routes
+  // under it.
+  await requireSignIn()
+
   return (
     <TextEditorProvider>
       <CreatePlateController>

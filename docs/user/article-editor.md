@@ -9,6 +9,9 @@ a short post and post from this page.
 
 Open Create. The page uses the same sidebar as the rest of Huxtrix.
 
+You need to be signed in. Signed out, Create and the publish page show “Got your ticket?” with Sign
+in and Create account. After you sign in or create an account, you come back to the page you opened.
+
 On a wide window the header, the format pill, and the writing share one column. The pill sits just
 inside the header, and the space, the cover, the title, the subtitle, and the writing sit further
 in, on one left edge. The title is large and tight. The subtitle is a medium weight and dimmer than
