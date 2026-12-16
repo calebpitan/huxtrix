@@ -9,6 +9,7 @@
     "start": "next start",
     "lint": "yarn p:lint",
     "lint:fix": "yarn p:lint:fix",
+    "test": "yarn p:test",
     "format": "prettier --write .",
     "typecheck": "next typegen && yarn p:typecheck"
   },
@@ -87,7 +88,11 @@
   },
   "devDependencies": {
     "@hux/eslint": "workspace:^",
+    "@hux/testing": "workspace:^",
     "@hux/tsconfig": "workspace:^",
-    "@types/is-hotkey": "^0"
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@types/is-hotkey": "^0",
+    "jsdom": "^31.3.0"
   }
 }
