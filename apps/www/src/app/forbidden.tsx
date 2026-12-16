@@ -52,7 +52,7 @@ export default async function Forbidden() {
         illustration={<VelvetRope />}
         eyebrow="Error 403 · Private"
         title="This one's backstage"
-        description="Only the author, or members of the channel it was posted in, can see this. If someone shared it with you, check you're signed in to the right account."
+        description="Only the author, or members of the space it was posted in, can see this. If someone shared it with you, check you're signed in to the right account."
         status={
           user?.username && avatar ? <SignedInAs username={user.username} {...avatar} /> : null
         }

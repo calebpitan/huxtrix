@@ -48,16 +48,16 @@ export function PublishSpaceField() {
     <section className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
         <h2 className="text-base font-bold">
-          Channel <span className="text-muted-foreground text-sm font-normal">Required</span>
+          Space <span className="text-muted-foreground text-sm font-normal">Required</span>
         </h2>
         <p id="publish-space-help" className="text-muted-foreground text-sm">
-          Your article appears in this channel&apos;s feed.
+          Your article appears in this space&apos;s feed.
         </p>
       </div>
 
       <div
         role="radiogroup"
-        aria-label="Channel"
+        aria-label="Space"
         aria-invalid={showError || undefined}
         aria-describedby={
           showError ? 'publish-space-help publish-space-error' : 'publish-space-help'
@@ -93,7 +93,7 @@ export function PublishSpaceField() {
 
       {showError ? (
         <p id="publish-space-error" role="alert" className="text-destructive text-sm">
-          Choose a channel.
+          Choose a space.
         </p>
       ) : null}
     </section>

@@ -8,7 +8,7 @@ const TECH_GUIDELINES = [
   'Keep promotion out of the main post.',
 ]
 
-const SHARED_PLACEHOLDER = 'Guidelines for this channel will go here.'
+const SHARED_PLACEHOLDER = 'Guidelines for this space will go here.'
 
 export function SpaceGuidelines() {
   const { draft } = useTextEditor()
@@ -18,7 +18,7 @@ export function SpaceGuidelines() {
 
   return (
     <section className="bg-muted/30 rounded-2xl p-5">
-      <h2 className="text-sm font-semibold">Channel guidelines</h2>
+      <h2 className="text-sm font-semibold">Space guidelines</h2>
       <ul className="text-muted-foreground mt-3 list-disc space-y-3 pl-4 text-sm leading-snug">
         {lines.map((line) => (
           <li key={line}>{line}</li>

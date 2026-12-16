@@ -53,8 +53,8 @@ export function SpaceMenu({ align = 'start', children }: SpaceMenuProps) {
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       <PopoverContent align={align} className="w-72 p-0">
         <Command className="bg-transparent" shouldFilter={false}>
-          <CommandInput value={search} onValueChange={setSearch} placeholder="Search channels" />
-          <CommandEmpty>No channel found.</CommandEmpty>
+          <CommandInput value={search} onValueChange={setSearch} placeholder="Search spaces" />
+          <CommandEmpty>No space found.</CommandEmpty>
           <CommandList>
             <CommandGroup>
               {items.map((choice) => {

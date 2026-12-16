@@ -24,7 +24,7 @@ export function SpaceChip() {
           role="combobox"
         >
           {SelectedIcon ? <SelectedIcon /> : null}
-          {selected ? selected.name : (draft.spaceId ?? 'Choose a channel')}
+          {selected ? selected.name : (draft.spaceId ?? 'Choose a space')}
           <ChevronDown />
         </Button>
       )}

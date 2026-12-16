@@ -47,7 +47,7 @@ export function PublishChecklist({ className }: PublishChecklistProps) {
     {
       id: 'space',
       done: space !== undefined,
-      label: space ? `Channel: ${space.name}` : 'Channel',
+      label: space ? `Space: ${space.name}` : 'Space',
     },
     {
       id: 'tags',

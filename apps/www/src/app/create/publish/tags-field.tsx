@@ -96,7 +96,7 @@ export function PublishTagsField() {
           {count} of {TAG_LIMIT}
         </p>
       </div>
-      <p className="text-muted-foreground text-sm">Help people find it beyond the channel.</p>
+      <p className="text-muted-foreground text-sm">Help people find it beyond the space.</p>
 
       <Command shouldFilter={false} className="relative h-auto overflow-visible bg-transparent">
         <div
