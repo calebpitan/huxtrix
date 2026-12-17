@@ -300,6 +300,27 @@ DOM after each test.
   and `*.svg?url` a stub URL (`apps/www/test/stubs/`), matching the SVGR rules in `next.config.ts`.
 - **Timers.** Use `vi.useFakeTimers()` instead of waiting, as `src/hooks/use-debounce.test.tsx`
   does.
+- **tRPC and React Query.** `createTestTRPC()` from `apps/www/test/trpc.tsx` returns a `wrapper`
+  that renders under `QueryClientProvider` and `TRPCProvider` from `@hux/trpc/react`, as the app
+  does, with a client whose only link hands each call to the test. Nothing reaches a network.
+  `calls` lists every call in order, and `callsTo(path)` those to one procedure. Each call has
+  `input`, `resolve(data)`, and `reject(message)`, so the test answers calls in any order, which is
+  how a race between two requests is tested. Queries do not retry, so a rejected call fails at once.
+  ```tsx
+  const trpc = createTestTRPC()
+  const { result } = renderHook(() => useSpaces(), { wrapper: trpc.wrapper })
+  await waitFor(() => expect(trpc.callsTo('space.list')).toHaveLength(1))
+  act(() => trpc.callsTo('space.list')[0]?.resolve(rows))
+  ```
+  See `src/app/create/publish/use-suggested-tags.test.tsx` and
+  `src/compositions/editor/use-spaces.test.tsx`. A component test may instead mock the hook it
+  reads.
+- **The draft.** `EditorTestProvider` from `apps/www/test/editor.tsx` is the real
+  `TextEditorProvider`, starting from the default draft with a `draft` prop applied, and renders the
+  draft as JSON; `readDraft(screen.getByTestId('draft'))` reads it back. `apps/www/test/spaces.ts`
+  holds the seven spaces as `space.list` sends them.
+- **Layout APIs.** `test/setup-dom.ts` stubs `ResizeObserver` and `scrollIntoView`, which jsdom
+  lacks and cmdk and Radix call.
 
 ### Why the development database cannot be reached
 

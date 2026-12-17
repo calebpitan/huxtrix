@@ -14,12 +14,16 @@ also has Save draft, and Draft saved after you have saved and not changed the dr
 The page asks where the article appears.
 
 - Space is required. The choices are Tech, Food, DIY, Productivity, Home, Life, and Maths & Science.
-  The one you pick is filled and shows a check.
+  The one you pick is filled and shows a check. While the spaces load, grey pills stand in for them.
+  If they cannot be loaded, the page says “Couldn't load spaces.” and offers Try again.
 - Cover image is optional. You can drop a picture or browse for one. It shows in the box. You can
   replace it or remove it. Reloading the page clears it. It is not uploaded. 16:9 works best.
-- Tags take up to five. The field suggests tags as you type, and you can create one that is not in
-  the list. Press space to finish a tag. Each tag has an X that removes it. The count reads how many
-  of five you have used. A sixth tag is refused.
+- Tags take up to five. As you type, the field suggests tags that start with what you typed, and you
+  can create one that is not in the list. Press space to finish a tag. A tag is kept in lower case,
+  and a leading # is dropped, so “Git”, “ git ” and “#git” are all the tag git. A tag is at most 40
+  characters. Each tag has an X that removes it. The count reads how many of five you have used. A
+  sixth tag is refused. If suggestions cannot be loaded, the list says “Suggestions unavailable”,
+  and you can still create the tag.
 - Visibility is Everyone or Space members.
 - Allow rewards is on when you arrive. You can turn it off.
 - Publish now is immediate. Schedule picks a date and a time. Clear removes that time. Nothing is
