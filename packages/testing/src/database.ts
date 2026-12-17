@@ -17,11 +17,14 @@ export interface TestDatabase {
    * nothing else.
    */
   truncate(): Promise<void>
-  /** Closes this helper's connection and drops the database, closing any connection left open */
+  /** Drops the database, ending any session left on it, then closes this helper's connection */
   drop(): Promise<void>
 }
 
 const quiet = { max: 1, onnotice: () => undefined } as const
+
+/** How long closing the truncate connection may wait for a statement before it is cut, in seconds */
+const CLEANER_CLOSE_TIMEOUT_S = 5
 
 function containerTarget(): HuxPostgres {
   // inject() returns undefined when the project has no database globalSetup.
@@ -94,12 +97,14 @@ export async function createTestDatabase(): Promise<TestDatabase> {
       })
     },
     async drop() {
-      await cleaner?.end()
+      // Dropped before the cleaner is closed: `FORCE` ends every session on the database, the
+      // cleaner's included, so a truncate stuck behind a lock cannot hold the file's teardown.
       const dropper = postgres(postgresUrl(target, target.adminDatabase), quiet)
       try {
         await dropper.unsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`)
       } finally {
         await dropper.end()
+        await cleaner?.end({ timeout: CLEANER_CLOSE_TIMEOUT_S })
       }
     },
   }
