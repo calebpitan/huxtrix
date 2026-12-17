@@ -184,6 +184,13 @@ hand over HTTP and checks that the next request through the same handler still s
   their session reader (the request's cookie for the route, the render's for the caller). `caller`
   returns data the server renders; `trpc` and `queryClient` prefetch queries that `RootLayout`
   dehydrates for the browser, under the same keys the browser's `useQuery` reads.
+
+  Use `queryClient` only for a query the browser reads too (`user.getByID`, `space.list`). Every
+  query in it is dehydrated into the page, a pending one included, and one that then rejects is
+  thrown again in the browser and logged by Next as `Error: redacted`. `getUserByUsername` reads
+  through `caller` for that reason: a profile's lookup is rendered on the server only, and a name no
+  one has is the 404 page with nothing left in the query client.
+
 - **A refused call in a Server Component**: the error is a `TRPCError` thrown in the render.
   `routeRefusal(error)` in
   [`apps/www/src/lib/trpc/refusal.ts`](../../apps/www/src/lib/trpc/refusal.ts) answers
