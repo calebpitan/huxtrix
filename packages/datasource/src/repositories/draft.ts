@@ -115,6 +115,8 @@ export class DraftRepository<S extends DatabaseSession> {
         ...values,
         revision: sql`${drafts.revision} + 1`,
         lastSaveId: input.saveId,
+        // The database's clock, the same one every save uses. Without this line the column's
+        // $onUpdate would write the app server's clock instead.
         updatedAt: sql`now()`,
       })
       .where(

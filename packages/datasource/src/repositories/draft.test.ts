@@ -240,4 +240,44 @@ describe('DraftRepository reads and deletes', () => {
     expect(await repo.listByAuthor(user.id, { limit: 2 })).toHaveLength(2)
     expect(await repo.listByAuthor(user.id, { limit: 10_000 })).toHaveLength(3)
   })
+
+  test(`listByAuthor returns ${DRAFT_LIST_LIMIT} of ${DRAFT_LIST_LIMIT + 1} drafts when asked for 1000`, async ({
+    tx,
+  }) => {
+    const user = await insertUser(tx)
+    // One statement for all the rows. The ids start with the user's, so they are unique to this test.
+    await tx.execute(sql`
+      INSERT INTO drafts (id, author_id)
+      SELECT left(${user.id}, 20) || lpad(i::text, 6, '0'), ${user.id}
+      FROM generate_series(1, ${DRAFT_LIST_LIMIT + 1}) AS i`)
+
+    const list = await new DraftRepository(tx).listByAuthor(user.id, { limit: 1000 })
+
+    expect(list).toHaveLength(DRAFT_LIST_LIMIT)
+  })
+})
+
+describe('DraftRepository.save in separate transactions', () => {
+  test('each save writes the time of its own transaction to updated_at', async ({ db }) => {
+    const user = await insertUser(db)
+    const id = ulid()
+    const saveIn = (baseRevision: number) =>
+      db.transaction((t) =>
+        new DraftRepository(t).save({
+          id,
+          authorId: user.id,
+          baseRevision,
+          saveId: ulid(),
+          changes: {},
+        }),
+      )
+
+    const first = await saveIn(0)
+    const second = await saveIn(1)
+
+    expect(first.kind).toBe('applied')
+    expect(second.kind).toBe('applied')
+    if (first.kind !== 'applied' || second.kind !== 'applied') return
+    expect(second.draft.updatedAt.getTime()).toBeGreaterThan(first.draft.updatedAt.getTime())
+  })
 })

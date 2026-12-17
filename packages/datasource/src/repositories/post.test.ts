@@ -3,7 +3,7 @@ import { describe, expect } from 'vitest'
 import { test } from '../../test/database'
 import { sql } from '../drizzle'
 import { constraintViolation } from '../errors'
-import { ulid } from '../schema'
+import { PostTagModel, ulid } from '../schema'
 import { insertArticle, insertPost, insertSpace, insertTag, insertUser } from '../testing'
 import { PostRepository } from './post'
 import { PostTagRepository } from './postTag'
@@ -78,6 +78,17 @@ describe('PostRepository', () => {
     expect(await repo.find(post.id)).toBeUndefined()
     expect((await repo.findByDraftId(user.id, post.draftId))?.id).toBe(post.id)
   })
+
+  test('findByAuthorSlug skips an unpublished article', async ({ tx }) => {
+    const user = await insertUser(tx)
+    const space = await insertSpace(tx)
+    await insertArticle(tx, user.id, space.id, {
+      slug: 'gone-ab12',
+      deletedAt: new Date('2026-12-01T00:00:00Z'),
+    })
+
+    expect(await new PostRepository(tx).findByAuthorSlug(user.id, 'gone-ab12')).toBeUndefined()
+  })
 })
 
 describe('PostTagRepository', () => {
@@ -95,6 +106,22 @@ describe('PostTagRepository', () => {
 
     await repo.replaceForPost(post.id, [])
     expect(await repo.tagIdsOf(post.id)).toEqual([])
+  })
+
+  test('tagIdsOf reads in position order, not in the order the rows were stored', async ({
+    tx,
+  }) => {
+    const user = await insertUser(tx)
+    const post = await insertPost(tx, user.id)
+    const [a, b, c] = [await insertTag(tx), await insertTag(tx), await insertTag(tx)]
+    // Stored in reverse position order, in one statement.
+    await tx.insert(PostTagModel.table).values([
+      { postId: post.id, tagId: c.id, position: 2 },
+      { postId: post.id, tagId: b.id, position: 1 },
+      { postId: post.id, tagId: a.id, position: 0 },
+    ])
+
+    expect(await new PostTagRepository(tx).tagIdsOf(post.id)).toEqual([a.id, b.id, c.id])
   })
 
   test('refuses a sixth tag', async ({ tx }) => {

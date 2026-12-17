@@ -119,6 +119,26 @@ describe('DraftRepository: a save racing a publish', { timeout: RACE_TIMEOUT }, 
     expect(await draftExists(db, draft.id)).toBe(false)
   })
 
+  test('lockForPublish gives another author nothing, and leaves the row unlocked', async ({
+    db,
+  }) => {
+    const owner = await insertUser(db)
+    const other = await insertUser(db)
+    const draft = await insertDraft(db, owner.id)
+
+    await db.transaction(async (publish) => {
+      expect(
+        await new DraftRepository(publish).lockForPublish(draft.id, other.id, 1),
+      ).toBeUndefined()
+
+      // While that transaction is open, another connection can still take the row's lock.
+      const locked = await db.transaction((b) =>
+        b.execute(sql`SELECT id FROM drafts WHERE id = ${draft.id} FOR UPDATE NOWAIT`),
+      )
+      expect(locked).toHaveLength(1)
+    })
+  })
+
   test('a save that lands first makes the publish stale', async ({ db }) => {
     const user = await insertUser(db)
     const draft = await insertDraft(db, user.id)

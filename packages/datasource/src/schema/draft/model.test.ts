@@ -3,8 +3,9 @@ import { describe, expect } from 'vitest'
 
 import { test } from '../../../test/database'
 import { CHECK_VIOLATION, expectRefused, refusalCode } from '../../../test/errors'
+import { FOREIGN_KEY_VIOLATION } from '../../../test/errors'
 import { sql } from '../../drizzle'
-import { insertAsset, insertDraft, insertUser } from '../../testing'
+import { insertAsset, insertDraft, insertPost, insertSpace, insertUser } from '../../testing'
 import { MEDIA_LIMIT, SUBTITLE_MAX_LENGTH, TAG_LIMIT, TITLE_MAX_LENGTH } from '../limits'
 import { type BodyNode, DraftModel } from './model'
 
@@ -178,5 +179,28 @@ describe('drafts', () => {
     await tx.update(drafts).set({ coverAssetId: cover.id }).where(eq(drafts.id, draft.id))
 
     expect(await counts()).toEqual({ updated: 11, hot: 10 })
+  })
+
+  test('a space a draft uses cannot be removed', async ({ tx }) => {
+    const user = await insertUser(tx)
+    const space = await insertSpace(tx)
+    await insertDraft(tx, user.id, { spaceId: space.id })
+
+    await expectRefused(
+      tx.transaction((sp) => sp.execute(sql`DELETE FROM spaces WHERE id = ${space.id}`)),
+      FOREIGN_KEY_VIOLATION,
+      'fk_drafts_space_id_spaces',
+    )
+  })
+
+  test("removing a post clears the draft's post_id", async ({ tx }) => {
+    const user = await insertUser(tx)
+    const post = await insertPost(tx, user.id)
+    const draft = await insertDraft(tx, user.id, { postId: post.id })
+
+    await tx.execute(sql`DELETE FROM posts WHERE id = ${post.id}`)
+
+    const [row] = await tx.select().from(drafts).where(eq(drafts.id, draft.id))
+    expect(row?.postId).toBeNull()
   })
 })
