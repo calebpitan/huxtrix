@@ -74,10 +74,24 @@ test('a loaded short post opens in the post composer with its text', () => {
   expect(screen.getByText('Saved words.')).toBeTruthy()
 })
 
-test('a body the editor cannot open shows the notice, and no editor', () => {
-  renderCreator({ ...loaded, bodyFormat: 99 })
+test.for(['an article', 'a short post'] as const)(
+  'a body the editor cannot open, in %s: the notice names the draft, and nothing else is offered',
+  (kind) => {
+    renderCreator({ ...loaded, type: kind === 'an article' ? 'article' : 'post', bodyFormat: 99 })
 
-  expect(screen.getByRole('heading', { name: "This draft can't be opened here" })).toBeTruthy()
-  expect(screen.queryByText('Saved words.')).toBeNull()
-  expect(document.querySelector('[data-slate-editor]')).toBeNull()
+    expect(
+      screen.getByRole('heading', { name: '“A saved title” can’t be opened here' }),
+    ).toBeTruthy()
+    expect(screen.queryByText('Saved words.')).toBeNull()
+    expect(document.querySelector('[data-slate-editor]')).toBeNull()
+    // No type switch, Preview, Save draft, Next or Post; no word count.
+    expect(screen.queryAllByRole('button')).toEqual([])
+    expect(screen.queryByText(/\bwords?\b/)).toBeNull()
+  },
+)
+
+test('an untitled draft the editor cannot open is "This draft"', () => {
+  renderCreator({ ...loaded, title: '', bodyFormat: 99 })
+
+  expect(screen.getByRole('heading', { name: 'This draft can’t be opened here' })).toBeTruthy()
 })

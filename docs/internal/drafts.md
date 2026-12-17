@@ -472,9 +472,18 @@ returned into a session copy (`copyFromLoaded`):
 When the body is unreadable, the session's `bodyIssue` is `unreadable`, `useTextEditor()` returns
 it, and [`creator.tsx`](../../apps/www/src/app/create/creator.tsx) shows
 [`DraftBodyUnreadable`](../../apps/www/src/app/create/DraftBodyUnreadable.tsx) in place of the
-editor: "This draft can't be opened here. Its text was saved in a form this page can't read. Nothing
-has been changed." The title and the other fields load as usual. Autosave (#71) must not save a
-session whose `bodyIssue` is set: its body is `''`, not what the server holds.
+editor: "“Title” can’t be opened here" (or "This draft" when it has no title), "Its text was saved
+in a form this page can’t read. Nothing has been changed." The title and the other fields load as
+usual. Autosave (#71) must not save a session whose `bodyIssue` is set: its body is `''`, not what
+the server holds.
+
+Such a draft is inert. `useDraftOpenable()`, in the notice's file, is the one place that decides it,
+and every create control reads it: the page shows the notice and nothing else (no type switch, word
+count, Preview, Save draft, Next or Post), the sidebar shows no panel, the app bar offers only
+Cancel or Back, the controller's `save` and `post` handlers do nothing, and `/create/<id>/publish`
+goes to `/create/<id>` (as a short post's does), with nothing beside it meanwhile. Each of those
+could otherwise write over a body the page never read. The copy lives in
+[`DraftBodyUnreadable.tsx`](../../apps/www/src/app/create/DraftBodyUnreadable.tsx).
 
 The body crosses to the browser as the stored node array, not as a JSON string. Measured with a 500
 KB body: the array is 500,011 bytes in the payload, the string 566,681 (12% more, from the escaped

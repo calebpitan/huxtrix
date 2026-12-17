@@ -94,6 +94,10 @@ Preview, Save draft, and Next stay in the column header.
 Leaving the page with writing in the body asks you to save a draft or discard it. Moving between
 Create and the publish page keeps the draft and does not ask.
 
+A saved draft whose text this page can’t read opens to a notice instead of the editor: “Your title
+can’t be opened here”, and that nothing has been changed. The page then offers only Cancel, so
+nothing you do there can change the draft. Its publish page takes you back to the notice.
+
 ## Decisions
 
 - On a wide window, the mode choice and the actions sit on the edges of the column header. The

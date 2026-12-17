@@ -39,3 +39,19 @@ test.for([
 
   expect(router.replace).toHaveBeenCalledExactlyOnceWith(editor)
 })
+
+test('an article the editor cannot open goes from its publish step back to its editor', () => {
+  setNavigation({ pathname: `/create/${id}/publish` })
+  const trpc = createTestTRPC()
+
+  const { container } = render(
+    <EditorTestProvider draft={{ type: 'article', title: 'T' }} draftId={id} bodyIssue="unreadable">
+      <PublishStep />
+    </EditorTestProvider>,
+    { wrapper: trpc.wrapper },
+  )
+
+  expect(router.replace).toHaveBeenCalledExactlyOnceWith(`/create/${id}`)
+  // Nothing of the form, only the provider's probe.
+  expect(container.querySelectorAll('section, header, button')).toHaveLength(0)
+})

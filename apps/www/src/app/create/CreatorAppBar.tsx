@@ -8,11 +8,15 @@ import { Button } from '@/components/ui/button'
 import { AppBarPortal, TopBarContent } from '@/compositions/appbar'
 import { useTextEditor } from '@/compositions/editor/TextEditorProvider'
 
+import { useDraftOpenable } from './DraftBodyUnreadable'
 import { ConfirmPostDialog } from './confirm-post-dialog'
 import { createPaths, createRouteOf } from './paths'
 import { usePublishRequest } from './publish/request'
 
-/** The create routes' app bar: Cancel or Back, and Next, Post or Publish. */
+/**
+ * The create routes' app bar: Cancel or Back, and Next, Post or Publish. A draft the page cannot
+ * open gets only Cancel or Back.
+ */
 export function CreatorAppBar() {
   const router = useRouter()
   const pathname = usePathname()
@@ -25,6 +29,7 @@ export function CreatorAppBar() {
   const onPublish = route?.step === 'publish'
   const primaryIsPost = onCreate && editor.draft.type === 'post'
   const paths = createPaths(editor.scopeKey)
+  const openable = useDraftOpenable()
 
   const handleLeading = useCallback(() => {
     if (onPublish) {
@@ -67,13 +72,20 @@ export function CreatorAppBar() {
             {onPublish ? 'Back' : 'Cancel'}
           </Button>
 
-          <Button className="rounded-full px-5" variant="default" size="sm" onClick={handlePrimary}>
-            {onPublish ? 'Publish' : primaryIsPost ? 'Post' : 'Next'}
-          </Button>
+          {openable && (
+            <Button
+              className="rounded-full px-5"
+              variant="default"
+              size="sm"
+              onClick={handlePrimary}
+            >
+              {onPublish ? 'Publish' : primaryIsPost ? 'Post' : 'Next'}
+            </Button>
+          )}
         </TopBarContent>
       </AppBarPortal>
 
-      {onCreate && <ConfirmPostDialog open={postOpen} onOpenChange={setPostOpen} />}
+      {onCreate && openable && <ConfirmPostDialog open={postOpen} onOpenChange={setPostOpen} />}
 
       <AppBarPortal slots={['bottombar', 'bottombar-lg']}>{null}</AppBarPortal>
     </Fragment>
