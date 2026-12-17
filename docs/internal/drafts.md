@@ -295,8 +295,9 @@ Inside the mutation's transaction:
    whenever the body is saved. `body_format` is never in the input.
 4. A first save (base 0) that carries an image is refused without a query: an image can only be
    uploaded to a draft that has a row.
-5. A first save by an author who has `DRAFT_LIST_LIMIT` drafts is refused, unless the id is already
-   theirs (a retry or a second tab), which the write then answers.
+5. A first save by an author who has `DRAFT_LIST_LIMIT` drafts is refused when the id is free
+   (`isIdInUse`). A taken id goes on to the write, which answers it as it does below the cap: the
+   author's own draft (a retry or a second tab), their published draft, or someone else's.
 6. `DraftRepository.save`: one conditional write, and one read only when nothing was written.
 7. Only when the write applied and the save carries a cover or a gallery:
    `AssetRepository.lockUsableForDraft`. An image that publish would not attach fails the save, and
@@ -317,6 +318,10 @@ Inside the mutation's transaction:
 A retry with the same save id must carry the identical request: if the first attempt applied, the
 retry answers `repeated` and applies nothing of its own. Every refusal is "stop and show", never a
 retry with the same save id.
+
+The save id is looked at only when the base is not the current revision, so an id reused on the
+current base with other changes is applied again. A retry is the identical request, and a new piece
+of work takes a new save id.
 
 Only the SQLSTATE and the constraint name are read from a refused write (`constraintViolation`). The
 tagged error holds nothing of the driver's error, so neither the answer nor the log line can.
@@ -499,6 +504,10 @@ constraint's name.
 - `repositories/scope.test.ts`, `post.test.ts`, `asset.test.ts`, and `entities/*.test.ts`.
 
 ## Decisions
+
+- A save id is checked only when the write found a stale base, not as part of the write's condition.
+  Refusing a reused id on the current base would answer `saved` to a client that wrongly reused it
+  for new work while dropping that work, which is worse than a second write.
 
 - The draft API takes the author from the session only; save is create and update in one procedure;
   one conditional write decides; not found and not yours are one answer on save and delete.

@@ -103,8 +103,9 @@ function write(input: DraftSaveInput) {
  * 1. The body is cleaned and measured, before any query.
  * 2. A first save carrying an image is refused without a query: an image can only be uploaded to a
  *    draft that already has a row.
- * 3. A first save by an author at {@link DRAFT_LIST_LIMIT} drafts is refused, unless the id is
- *    already theirs (a retry, or a second tab), which the write then answers.
+ * 3. A first save by an author at {@link DRAFT_LIST_LIMIT} drafts is refused when the id is free.
+ *    A taken id (theirs, their published draft's, or someone else's) goes on to the write, which
+ *    answers it as it does below the cap.
  * 4. One conditional write (`DraftRepository.save`).
  * 5. Only when it applied and the save writes images: the images are checked and locked
  *    (`AssetRepository.lockUsableForDraft`). The draft row is locked first and its assets after,
@@ -122,8 +123,11 @@ export function saveDraftUseCase(authorId: string, input: SaveDraftInput) {
 
       const count = yield* Effect.promise(() => drafts.countByAuthor(authorId))
       if (count >= DRAFT_LIST_LIMIT) {
-        const theirs = yield* Effect.promise(() => drafts.isAuthor(input.id, authorId))
-        if (!theirs) return yield* Effect.fail(new DraftLimitReachedError())
+        // The limit answers only a save that would create a row. A taken id goes on to the
+        // write, which answers it as it does below the cap: the author's draft, their published
+        // draft, or someone else's.
+        const taken = yield* Effect.promise(() => drafts.isIdInUse(input.id))
+        if (!taken) return yield* Effect.fail(new DraftLimitReachedError())
       }
     }
 

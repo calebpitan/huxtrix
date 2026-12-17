@@ -216,16 +216,6 @@ export class DraftRepository<S extends DatabaseSession> {
     return row?.used === true
   }
 
-  /** True when a draft with this id exists and is the author's. */
-  async isAuthor(id: string, authorId: string): Promise<boolean> {
-    const [row] = await this.#session
-      .select({ id: drafts.id })
-      .from(drafts)
-      .where(and(eq(drafts.id, id), eq(drafts.authorId, authorId)))
-
-    return row !== undefined
-  }
-
   /**
    * For publish: the author's draft at exactly `revision`, with its row locked until the
    * transaction ends (`SELECT ... FOR UPDATE`). A save that comes after waits, and finds no row
