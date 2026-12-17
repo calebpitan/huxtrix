@@ -127,3 +127,35 @@ export function greyProfile(description: string, gamma: number): Buffer {
     ['cprt', textTag('No copyright, test profile')],
   ])
 }
+
+/**
+ * A profile of a header, one tag entry, and a description of `length` letters: what an upload can
+ * carry in a few kilobytes, since the PNG chunk deflates it.
+ */
+export function profileWithLongDescription(length: number, type: 'desc' | 'mluc'): Buffer {
+  const tagSize = type === 'desc' ? 12 + length : 28 + length
+  const size = 144 + tagSize
+  const profile = Buffer.alloc(size, 0x41)
+  profile.fill(0, 0, 144)
+  profile.writeUInt32BE(size, 0)
+  profile.write('RGB XYZ ', 16, 'latin1')
+  profile.write('acsp', 36, 'latin1')
+  profile.writeUInt32BE(1, 128)
+  profile.write('desc', 132, 'latin1')
+  profile.writeUInt32BE(144, 136)
+  profile.writeUInt32BE(tagSize, 140)
+  if (type === 'desc') {
+    profile.write('desc', 144, 'latin1')
+    profile.writeUInt32BE(0, 148)
+    profile.writeUInt32BE(length, 152)
+  } else {
+    profile.write('mluc', 144, 'latin1')
+    profile.writeUInt32BE(0, 148)
+    profile.writeUInt32BE(1, 152)
+    profile.writeUInt32BE(12, 156)
+    profile.write('enUS', 160, 'latin1')
+    profile.writeUInt32BE(length, 164)
+    profile.writeUInt32BE(28, 168)
+  }
+  return profile
+}

@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'vitest'
 
-import { PRIMARIES, greyProfile, rgbProfile } from '../../testing/icc'
+import {
+  PRIMARIES,
+  greyProfile,
+  profileWithLongDescription,
+  rgbProfile,
+} from '../../testing/icc'
 import {
   SVG,
   animation,
@@ -16,7 +21,7 @@ import {
 import { embedIccProfile } from '../../testing/png'
 import { iccDescription } from './icc'
 import { MAX_UPLOAD_BYTES } from './limits'
-import { processImage } from './process'
+import { isImageRefusal, processImage } from './process'
 import { loadSharp } from './sharp'
 import { isLosslessWebp } from './sniff'
 
@@ -224,6 +229,24 @@ describe('processImage colour', () => {
       expect(icc?.includes(DEVICE)).toBe(false)
     }
   })
+
+  test.each(['desc', 'mluc'] as const)(
+    'a 1 KB PNG whose profile has a %s of a million letters: a result or a refusal, never a fault',
+    async (type) => {
+      const png = embedIccProfile(
+        await solidPng({ width: 8, height: 8 }, [10, 200, 30]),
+        profileWithLongDescription(1_000_000, type),
+      )
+      expect(png.length).toBeLessThan(2_000)
+
+      const outcome = await processImage(png, 'image/png').then(
+        (image) => ({ image, error: undefined }),
+        (error: unknown) => ({ image: undefined, error }),
+      )
+      if (outcome.error === undefined) expect(outcome.image?.contentType).toBe('image/png')
+      else expect(isImageRefusal(outcome.error)).toBe(true)
+    },
+  )
 
   test('a grey image with a grey profile converted through it, as one channel with no profile', async () => {
     // Gray Gamma 1.8: a stored 128 is (128/255)^1.8 = 0.290 linear light, which sRGB's curve

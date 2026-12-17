@@ -1,8 +1,13 @@
 import { describe, expect, test } from 'vitest'
 
-import { PRIMARIES, greyProfile, rgbProfile } from '../../testing/icc'
+import {
+  PRIMARIES,
+  greyProfile,
+  profileWithLongDescription,
+  rgbProfile,
+} from '../../testing/icc'
 import { solidPng } from '../../testing/images'
-import { iccDescription, isSrgbOrNone } from './icc'
+import { MAX_DESCRIPTION_CHARS, iccDescription, isSrgbOrNone } from './icc'
 import { loadSharp } from './sharp'
 
 const sharp = loadSharp()
@@ -43,5 +48,55 @@ describe('isSrgbOrNone', () => {
     expect(isSrgbOrNone(rgbProfile('Display P3', PRIMARIES.displayP3))).toBe(false)
     expect(isSrgbOrNone(rgbProfile('ZqxMonitor9 Pro 777', PRIMARIES.adobeRgb))).toBe(false)
     expect(isSrgbOrNone(new Uint8Array(10))).toBe(false)
+  })
+})
+
+describe('author-sized profiles', () => {
+  test.each(['desc', 'mluc'] as const)(
+    'read at most the start of a %s description of millions of letters',
+    (type) => {
+      const profile = profileWithLongDescription(8_000_000, type)
+      const started = performance.now()
+      const description = iccDescription(profile)
+
+      expect(description?.length).toBeLessThanOrEqual(MAX_DESCRIPTION_CHARS)
+      expect(performance.now() - started).toBeLessThan(50)
+    },
+  )
+
+  /** A seeded generator, so a failure repeats */
+  function random(seed: number) {
+    let state = seed
+    return () => {
+      state = (state + 0x6d2b79f5) | 0
+      let t = Math.imul(state ^ (state >>> 15), 1 | state)
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    }
+  }
+
+  test('never throw on any prefix of a real profile, or on random bytes after a valid header', async () => {
+    const png = await solidPng({ width: 2, height: 2 }, [0, 255, 0])
+    const p3 = (await sharp(await sharp(png).withIccProfile('p3').png().toBuffer()).metadata()).icc
+    const real = [rgbProfile('ZqxMonitor9 Pro 777', PRIMARIES.adobeRgb), Buffer.from(p3 ?? [])]
+
+    for (const profile of real) {
+      for (let length = 0; length <= profile.length; length += 1) {
+        expect(() => isSrgbOrNone(profile.subarray(0, length))).not.toThrow()
+      }
+    }
+
+    const next = random(75)
+    for (let round = 0; round < 400; round += 1) {
+      const header = real[round % 2] ?? Buffer.alloc(0)
+      const size = 132 + Math.floor(next() * 600)
+      const bytes = Buffer.alloc(size)
+      header.copy(bytes, 0, 0, 132)
+      for (let at = 132; at < size; at += 1) bytes[at] = Math.floor(next() * 256)
+      // Half the rounds name a small tag count, so the entries and their offsets are read.
+      if (round % 2 === 0) bytes.writeUInt32BE(1 + Math.floor(next() * 8), 128)
+      if (round % 4 === 0) bytes.write('desc', 132, 'latin1')
+      expect(() => isSrgbOrNone(bytes)).not.toThrow()
+    }
   })
 })
