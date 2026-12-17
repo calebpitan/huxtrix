@@ -14,7 +14,10 @@ export class KeepaliveBudgetError extends Error {
   override readonly name = 'KeepaliveBudgetError'
 
   constructor(
-    /** The encoded size of the request refused */
+    /**
+     * The encoded size of the request refused, or, when its length alone was over, that length: a
+     * lower bound, since a string takes at least one byte per UTF-16 unit
+     */
     readonly bytes: number,
     /** The keepalive bytes already in flight */
     readonly inFlightBytes: number,
@@ -42,6 +45,11 @@ export function createKeepaliveFetch(
 
   return async (input, init) => {
     const body = init?.body
+    // A string takes at least one UTF-8 byte per UTF-16 unit, so one longer than the room left is
+    // over without encoding it.
+    if (typeof body === 'string' && body.length > budget - inFlightBytes) {
+      throw new KeepaliveBudgetError(body.length, inFlightBytes)
+    }
     const bytes =
       body === undefined || body === null
         ? 0

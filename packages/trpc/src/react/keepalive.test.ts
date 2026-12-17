@@ -81,6 +81,22 @@ describe('createKeepaliveFetch', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(4)
   })
 
+  test('a body longer than the room left is refused without encoding it', async () => {
+    const { fetchImpl } = deferredFetch()
+    const keepaliveFetch = createKeepaliveFetch(fetchImpl, 100)
+    const encode = vi.spyOn(TextEncoder.prototype, 'encode')
+    try {
+      await expect(keepaliveFetch(URL_, { body: 'x'.repeat(101) })).rejects.toMatchObject({
+        bytes: 101,
+        inFlightBytes: 0,
+      })
+      expect(encode).not.toHaveBeenCalled()
+      expect(fetchImpl).not.toHaveBeenCalled()
+    } finally {
+      encode.mockRestore()
+    }
+  })
+
   test('a body that is not a string is refused, not guessed at', async () => {
     const { fetchImpl } = deferredFetch()
     const keepaliveFetch = createKeepaliveFetch(fetchImpl)
