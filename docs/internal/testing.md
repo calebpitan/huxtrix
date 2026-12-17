@@ -169,6 +169,9 @@ tested in rollback mode. Use commit mode.
 - `insertTag(db, overrides)` inserts a `tags` row with the slug `tag-<id>` and `name` equal to the
   slug. Seeded tags (`git`, `vscode`, ...) are already there; choose slugs that do not start with a
   seeded slug when a test counts prefix matches.
+- `insertSpaces(db, rows)` and `insertTags(db, rows)` insert many rows in one statement, with the
+  same defaults. `rows` is a count, or one `overrides` object per row. Use them instead of a loop of
+  single inserts: on a busy machine, 120 single inserts took more than the 5 s test timeout.
 
 To read a row back with raw SQL:
 

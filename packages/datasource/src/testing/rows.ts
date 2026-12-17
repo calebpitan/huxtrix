@@ -82,16 +82,30 @@ export async function insertSpace(
   db: RowWriter,
   overrides: Partial<SpaceRowInput> = {},
 ): Promise<SpaceRow> {
-  const id = overrides.id ?? ulid()
-  const key = id.toLowerCase()
-
-  const [row] = await db
-    .insert(SpaceModel.table)
-    .values({ slug: `space-${key}`, name: `Space ${key}`, ...overrides, id })
-    .returning()
+  const [row] = await db.insert(SpaceModel.table).values(spaceRowInput(overrides)).returning()
 
   if (!row) throw new Error('insertSpace: the insert returned no row')
   return row
+}
+
+/**
+ * Inserts many `spaces` rows in one statement and returns them as stored, in the order given. Pass
+ * a count for rows with `insertSpace`'s defaults, or one `overrides` object per row. Use it rather
+ * than `insertSpace` in a loop: one insert per row is slow on a busy machine.
+ */
+export async function insertSpaces(
+  db: RowWriter,
+  rows: number | Partial<SpaceRowInput>[],
+): Promise<SpaceRow[]> {
+  const values = manyRows(rows).map(spaceRowInput)
+  if (values.length === 0) return []
+  return db.insert(SpaceModel.table).values(values).returning()
+}
+
+function spaceRowInput(overrides: Partial<SpaceRowInput> = {}): SpaceRowInput {
+  const id = overrides.id ?? ulid()
+  const key = id.toLowerCase()
+  return { slug: `space-${key}`, name: `Space ${key}`, ...overrides, id }
 }
 
 /**
@@ -104,14 +118,32 @@ export async function insertTag(
   db: RowWriter,
   overrides: Partial<TagRowInput> = {},
 ): Promise<TagRow> {
-  const id = overrides.id ?? ulid()
-  const slug = overrides.slug ?? `tag-${id.toLowerCase()}`
-
-  const [row] = await db
-    .insert(TagModel.table)
-    .values({ name: slug, ...overrides, slug, id })
-    .returning()
+  const [row] = await db.insert(TagModel.table).values(tagRowInput(overrides)).returning()
 
   if (!row) throw new Error('insertTag: the insert returned no row')
   return row
+}
+
+/**
+ * Inserts many `tags` rows in one statement and returns them as stored, in the order given. Pass a
+ * count for rows with `insertTag`'s defaults, or one `overrides` object per row. Use it rather
+ * than `insertTag` in a loop: one insert per row is slow on a busy machine.
+ */
+export async function insertTags(
+  db: RowWriter,
+  rows: number | Partial<TagRowInput>[],
+): Promise<TagRow[]> {
+  const values = manyRows(rows).map(tagRowInput)
+  if (values.length === 0) return []
+  return db.insert(TagModel.table).values(values).returning()
+}
+
+function tagRowInput(overrides: Partial<TagRowInput> = {}): TagRowInput {
+  const id = overrides.id ?? ulid()
+  const slug = overrides.slug ?? `tag-${id.toLowerCase()}`
+  return { name: slug, ...overrides, slug, id }
+}
+
+function manyRows<Row>(rows: number | Partial<Row>[]): Partial<Row>[] {
+  return typeof rows === 'number' ? Array.from({ length: rows }, () => ({})) : rows
 }

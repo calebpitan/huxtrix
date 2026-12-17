@@ -6,24 +6,29 @@ import { test } from '../../test/database'
 import { CHECK_VIOLATION, UNIQUE_VIOLATION, expectRefused } from '../../test/errors'
 import { sql } from '../drizzle'
 import { TAG_SLUG_MAX_LENGTH, TagModel } from '../schema'
-import { insertTag } from '../testing'
+import { insertTag, insertTags } from '../testing'
 import { TagRepository } from './tag'
 
 const slugsOf = (tags: ReadonlyArray<{ slug: string }>) => tags.map((tag) => tag.slug)
 
 describe('TagRepository.suggest', () => {
   test('returns the tags whose slug starts with the prefix', async ({ tx }) => {
-    await insertTag(tx, { slug: 'zgit' })
-    await insertTag(tx, { slug: 'zgithub' })
-    await insertTag(tx, { slug: 'zgo' })
-    await insertTag(tx, { slug: 'xzgit' })
+    await insertTags(tx, [
+      { slug: 'zgit' },
+      { slug: 'zgithub' },
+      { slug: 'zgo' },
+      { slug: 'xzgit' },
+    ])
 
     expect(slugsOf(await new TagRepository(tx).suggest('zgi', 10))).toEqual(['zgit', 'zgithub'])
   })
 
   test('orders by byte order and stops at the limit', async ({ tx }) => {
     const slugs = Array.from({ length: 15 }, (_, i) => `zga${String(i).padStart(2, '0')}`)
-    for (const slug of [...slugs].reverse()) await insertTag(tx, { slug })
+    await insertTags(
+      tx,
+      [...slugs].reverse().map((slug) => ({ slug })),
+    )
 
     expect(slugsOf(await new TagRepository(tx).suggest('zga', 10))).toEqual(slugs.slice(0, 10))
   })
@@ -122,10 +127,11 @@ describe('the tags table', () => {
       'Ｃ＋＋',
     ].map(normalizeTag)
 
-    for (const slug of samples) {
-      expect(slug).not.toBe('')
-      await insertTag(tx, { slug, name: slug })
-    }
+    expect(samples).not.toContain('')
+    await insertTags(
+      tx,
+      samples.map((slug) => ({ slug })),
+    )
 
     const stored = await tx.execute<{ slug: string; length: number }>(
       sql`SELECT slug, char_length(slug) AS length FROM tags WHERE slug IN ${samples}`,
@@ -143,14 +149,17 @@ interface PlanRow {
   'QUERY PLAN': string
 }
 
-describe('the suggest query on 50,000 tags', () => {
+// 5,000 rows: a smaller table is the harder case for the index, since a sequential scan and a sort
+// get cheaper. At 100 rows Postgres picks Seq Scan and Sort, and this test fails; at 1,000 and up
+// it picks the index. The doc's plan output is from a one-off run on 50,000.
+describe('the suggest query on 5,000 tags', () => {
   // Commit mode: the plan is read on a connection of its own, which must see the rows.
   test('reads uq_tags_slug in order, with the prefix bound, in the custom and the generic plan', async ({
     db,
   }) => {
     await db.execute(sql`
       INSERT INTO tags (id, slug, name)
-      SELECT lpad(i::text, 26, '0'), md5(i::text), md5(i::text) FROM generate_series(1, 50000) AS i
+      SELECT lpad(i::text, 26, '0'), md5(i::text), md5(i::text) FROM generate_series(1, 5000) AS i
     `)
     await db.execute(sql`ANALYZE tags`)
 
