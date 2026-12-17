@@ -56,6 +56,7 @@ describe('cleanupAssets', () => {
     ]
     storage.seed('uploads', `u/${stalePending.id}`, new Uint8Array(1))
     storage.seed('uploads', `u/${halfDone.id}`, new Uint8Array(1))
+    storage.seed('uploads', `u/${staleRefused.id}`, new Uint8Array(1))
     for (const key of ['i/half.png', 'i/orphan.png', 'i/in-draft.png', 'i/in-post.png']) {
       storage.seed('images', key, new Uint8Array(1))
     }
