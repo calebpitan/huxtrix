@@ -221,7 +221,8 @@ and `testSession(user)` is a signed-in one. `testAuth(session)` returns the `aut
 
 To call a router of the test's own procedures, build the context with `createTestContext` and pass
 it to `createCallerFactory(router)`. `updateProfileInput(userId, firstName)` builds the input of
-`user.updateProfile` in one place.
+`user.updateProfile` in one place. `draftSave(id, overrides)` builds a `draft.save` input: base
+revision 0, a new save id, and no changes, unless `overrides` says otherwise.
 
 ```ts
 test('updates the profile', async ({ tx }) => {
@@ -234,6 +235,15 @@ test('updates the profile', async ({ tx }) => {
 
 See `packages/trpc/src/server/trpc.test.ts`, and `packages/trpc/src/server/transaction.test.ts` for
 a test router.
+
+### Reading what was logged
+
+In `packages/trpc`, `captureLogs()` from `test/logs.ts` spies on the logger's `debug`, `info`,
+`warn` and `error`, and on console writes, until the test ends. `levels` holds the four logger
+spies, `count()` the number of calls and writes, and `text()` every argument of every call,
+inspected with hidden fields shown, so a test can check that a marker it sent appears nowhere. See
+`packages/trpc/src/server/leak.test.ts` and
+`packages/trpc/src/server/routers/draft/logging.test.ts`.
 
 ### A request test
 

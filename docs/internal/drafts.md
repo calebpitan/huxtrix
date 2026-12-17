@@ -5,8 +5,8 @@
 The tables and repositories that the server keeps an author's work in: `drafts` while it is being
 written, `posts` once it is published, `post_tags` for a post's tags, and `assets` for uploaded
 images. They are the storage half of draft persistence (#61). The procedures that use them are later
-tickets: save and load (#69, #70), uploads (#74, #75), and publish (#77, #78). Nothing here is
-reachable from the app yet.
+tickets: save and load (#69, #70), uploads (#74, #75), and publish (#77, #78). The draft API (#69)
+is described below; the app does not call it yet.
 
 ## Implementation
 
@@ -254,6 +254,165 @@ ordered by `updated_at DESC, created_at DESC, id DESC`. The id carries the brows
 never decides the order; it is the last key only so that rows with equal times come back in a fixed
 order. The limit is clamped to 1 to 200: a larger one returns 200, and 0 or less returns one.
 
+### The draft API
+
+Four procedures in `packages/trpc/src/server/routers/draft/`, all on `protectedProcedure`. The
+author is `ctx.session.user.id`; no input names an author, and the inputs are strict objects, so an
+`authorId` key is `BAD_REQUEST`. The procedures and their use cases read nothing else from the
+request (no headers, no `ctx.req`), so an in-process caller with no HTTP request gets the same
+answers. Writes go through `usecases/draft/`, reads through `services/draft/`.
+
+| Procedure      | Input                                   | Answers                                                                             |
+| -------------- | --------------------------------------- | ----------------------------------------------------------------------------------- |
+| `draft.get`    | `{ id }`                                | `{ status: 'draft', draft }`, `{ status: 'published', post }`, `{ status: 'none' }` |
+| `draft.list`   | none                                    | up to `DRAFT_LIST_LIMIT` (200) rows of `{ id, type, title, updatedAt }`, no body    |
+| `draft.save`   | `{ id, baseRevision, saveId, changes }` | `{ status: 'saved', id, revision, savedAt }` or `{ status: 'conflict', draft }`     |
+| `draft.delete` | `{ id }`                                | nothing                                                                             |
+
+A `draft` sent to the client is `DraftReadEntity` (`packages/trpc/src/entities/draft.ts`): every
+column except `authorId`, `lastSaveId`, `postId`, and `deletedAt`. The output schemas strip any
+other key.
+
+#### `draft.get`
+
+1. The caller's draft: `draft`.
+2. Else a post the caller published from this id (`PostRepository.findByDraftId`): `published`, with
+   the post's `{ id, type, slug }`, so the editor can send the author to it.
+3. Else `DraftRepository.isIdInUse(id)`: taken by someone else (another author's draft, or a post
+   another author published from it) is `NOT_FOUND draft-not-found`; free is `none`.
+
+`none` means a first save on the id would create the draft; the editor opens empty. A draft deleted
+with `draft.delete` is gone for real, so its id is free again and answers `none`.
+
+#### `draft.save`
+
+Inside the mutation's transaction:
+
+1. tRPC reads the request (byte cap) and decodes it (depth guard, `__proto__` keys dropped); see
+   [API layer](api.md), Request limits.
+2. zod checks the shape and cleans the title, subtitle, and tags.
+3. The use case cleans and measures the body (`cleanBody`), and sets `body_format` to `BODY_FORMAT`
+   whenever the body is saved. `body_format` is never in the input.
+4. A first save (base 0) that carries an image is refused without a query: an image can only be
+   uploaded to a draft that has a row.
+5. A first save by an author who has `DRAFT_LIST_LIMIT` drafts is refused, unless the id is already
+   theirs (a retry or a second tab), which the write then answers.
+6. `DraftRepository.save`: one conditional write, and one read only when nothing was written.
+7. Only when the write applied and the save carries a cover or a gallery:
+   `AssetRepository.lockUsableForDraft`. An image that publish would not attach fails the save, and
+   the write is rolled back.
+
+| Repository outcome                                    | Answer                                         | The client                                            |
+| ----------------------------------------------------- | ---------------------------------------------- | ----------------------------------------------------- |
+| `applied`                                             | `saved`, with the new revision                 | next save: this revision as base, a new save id       |
+| `repeated`                                            | the same `saved` answer as the first time      | as above                                              |
+| `stale`                                               | `conflict`, with the stored copy               | stop autosave, show the conflict (#72)                |
+| `not-found`, and the caller published a post from it  | `NOT_FOUND draft-published`                    | stop; `draft.get` says where the post is              |
+| `not-found`                                           | `NOT_FOUND draft-not-found`                    | stop; offer to save as a new draft                    |
+| `fk_drafts_space_id_spaces` refused the write         | `UNPROCESSABLE_CONTENT draft-space-not-found`  | let the author choose another space, then save again  |
+| `fk_drafts_cover_asset_id_assets`, or the asset check | `UNPROCESSABLE_CONTENT draft-image-not-usable` | drop the image; the author adds it again              |
+| any other database error                              | `INTERNAL_SERVER_ERROR`, `Unknown error`       | retry with the same save id and the identical request |
+| no answer                                             |                                                | retry with the same save id and the identical request |
+
+A retry with the same save id must carry the identical request: if the first attempt applied, the
+retry answers `repeated` and applies nothing of its own. Every refusal is "stop and show", never a
+retry with the same save id.
+
+Only the SQLSTATE and the constraint name are read from a refused write (`constraintViolation`). The
+tagged error holds nothing of the driver's error, so neither the answer nor the log line can.
+
+#### Lock order
+
+A save locks the draft row (its `UPDATE`), and only then its images (`FOR SHARE`, after the write
+applied). Publish locks the draft row (`lockForPublish`, `FOR UPDATE`) and then updates the same
+images (`attachToPost`). Both take the draft row first, so they never deadlock: a save that arrives
+while publish holds the draft waits, then finds no draft and answers `draft-published`.
+`routers/draft/race.test.ts` runs #68's publish sequence on a second connection against a save that
+sets the very image publish attaches.
+
+#### Input rules
+
+| Field                           | Rule                                                                                                                                                    | Refused as                                                     |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `id`, `saveId`                  | a ULID (`ID`); a retry sends the same `saveId`                                                                                                          | `BAD_REQUEST`                                                  |
+| `baseRevision`                  | a whole number, 0 to 2,147,483,647 (int4)                                                                                                               | `BAD_REQUEST`                                                  |
+| `changes.type`                  | `post` or `article`, on any save                                                                                                                        | `BAD_REQUEST`                                                  |
+| `changes.title`, `subtitle`     | cleaned, then at most 192 and 128 code points, as `char_length` counts; the raw text at most four times that                                            | `BAD_REQUEST`                                                  |
+| `changes.body`                  | an array of plain objects; cleaned at any depth; only JSON values; at most 128 levels, `DRAFT_BODY_MAX_VALUES` values and 1,000,000 UTF-8 bytes as JSON | `draft-body-invalid`, `draft-body-too-deep`, `draft-too-large` |
+| `changes.spaceId`               | an id or `null`; the foreign key decides                                                                                                                | `draft-space-not-found`                                        |
+| `changes.coverAssetId`, `media` | an id or `null`; at most 10 in the gallery, none twice; each the caller's, `ready`, uploaded for this draft, on no post                                 | `BAD_REQUEST`, `draft-image-not-usable`                        |
+| `changes.tags`                  | at most 5, each at most 200 UTF-16 units raw; then `normalizeTag`, empty ones and repeats dropped                                                       | `BAD_REQUEST` (six tags)                                       |
+| `changes.visibility`            | `everyone` or `space`                                                                                                                                   | `BAD_REQUEST`                                                  |
+| `changes.rewardsEnabled`        | a boolean                                                                                                                                               | `BAD_REQUEST`                                                  |
+
+A key left out of `changes`, or sent as `undefined`, is not written. An empty `changes` is allowed:
+a first save of only an id creates an empty draft. A short post over 280 characters, an empty
+article, or `space` visibility without a space all save; publish refuses them.
+
+**Cleaning.** `cleanText` removes every NUL and replaces each unpaired surrogate with U+FFFD, so an
+emoji cut in half becomes one replacement character rather than a refused save. It runs on the
+title, the subtitle, each tag, and every string and object key in the body. In the body, `cleanBody`
+also:
+
+- accepts only JSON values: null, booleans, finite numbers, strings, arrays and plain objects. A
+  date, a map, a set, a bigint, `undefined`, `NaN`, or a class instance is `draft-body-invalid`; the
+  editor never sends one, and the client must not retry it;
+- drops a `__proto__` key at any depth. `constructor` and `prototype` stay ordinary keys;
+- keeps the later value when two keys clean to the same key (`"a"` and `"a\u0000"`);
+- copies every object, so a cycle or a shared reference cannot make the copy larger than the values
+  counted;
+- stops at `DRAFT_BODY_MAX_VALUES`, half of `DRAFT_BODY_MAX_BYTES`: every JSON value takes at least
+  two bytes with its separator, so a body within the byte cap never holds more.
+
+The walk is iterative, so no depth overflows the stack. zod's record already drops a `__proto__` key
+at the top level of a body node; `cleanBody` drops it at every level, and the API's transformer has
+removed it from anything that came over HTTP before superjson could make it a prototype.
+
+#### Refusals
+
+Each is a tagged error in `packages/trpc/src/server/errors/draft/`, with a fixed message and the
+reason in `data.reason`:
+
+| Error                      | Code (HTTP)                   | Reason                   | Message                                             |
+| -------------------------- | ----------------------------- | ------------------------ | --------------------------------------------------- |
+| `DraftNotFoundError`       | `NOT_FOUND` (404)             | `draft-not-found`        | Draft not found.                                    |
+| `DraftPublishedError`      | `NOT_FOUND` (404)             | `draft-published`        | This draft has been published.                      |
+| `DraftTooLargeError`       | `PAYLOAD_TOO_LARGE` (413)     | `draft-too-large`        | This draft is too large to save. The limit is 1 MB. |
+| `DraftBodyTooDeepError`    | `UNPROCESSABLE_CONTENT` (422) | `draft-body-too-deep`    | This draft is nested too deeply to save.            |
+| `DraftBodyInvalidError`    | `UNPROCESSABLE_CONTENT` (422) | `draft-body-invalid`     | This draft holds content that cannot be saved.      |
+| `DraftSpaceNotFoundError`  | `UNPROCESSABLE_CONTENT` (422) | `draft-space-not-found`  | This space no longer exists. Choose another.        |
+| `DraftImageNotUsableError` | `UNPROCESSABLE_CONTENT` (422) | `draft-image-not-usable` | This image can't be used. Add it again.             |
+| `DraftLimitReachedError`   | `UNPROCESSABLE_CONTENT` (422) | `draft-limit-reached`    | You have 200 drafts. Delete one to start another.   |
+
+Bad input is `BAD_REQUEST` with no reason: the editor cannot produce it, so it means a bug. Over
+HTTP, a request over the byte cap is `request-too-large` and an input nested past 256 levels is
+`input-too-deep` (see [API layer](api.md)).
+
+#### `draft.delete`
+
+`deleteOwned(id, author)`: done, or `NOT_FOUND draft-not-found` when the caller has no draft with
+the id. A second delete of the same id answers `draft-not-found` too: **`draft-not-found` from
+delete means done**, since either way the draft is not the caller's now. A network error or a 5xx
+means retry. The draft's images keep their rows with `draft_id` null; the upload cleanup (#75)
+removes them.
+
+#### Logging
+
+`draft.save` sets `.meta({ completedLog: 'debug' })`: production logs at info, so an autosave writes
+no line when it succeeds. Every failed call writes the failure line described in
+[API layer](api.md), which never holds an author's words. `routers/draft/logging.test.ts` puts a
+marker in the title, a tag, and the body of failing saves (a database refusal, refused input, a
+stale save, an unknown space, over the caller and over HTTP) and finds it in no log call and no
+answer.
+
+#### API tests
+
+In `packages/trpc/src/server/routers/draft/`: `get.test.ts`, `save.test.ts`, `delete.test.ts`,
+`ownership.test.ts` (get and a first save pinned together, case by case, by who holds the id),
+`race.test.ts` (commit mode, two connections), `http.test.ts` (through the handler, hand-written
+payloads included), and `logging.test.ts`. `usecases/draft/sanitize.test.ts` covers the cleaning
+with no database.
+
 ### What may leave the server
 
 Each entity's doc comment lists it. In short: a draft goes to its author only, without `lastSaveId`,
@@ -280,6 +439,23 @@ constraint's name.
 
 ## Decisions
 
+- The draft API takes the author from the session only; save is create and update in one procedure;
+  one conditional write decides; not found and not yours are one answer on save and delete.
+- `draft.get` tells a free id (`none`) from one someone else holds (`draft-not-found`), so the
+  editor can open an empty draft for one and the 404 page for the other (#70).
+- A conflict is a result of `draft.save` (`{ status: 'conflict', draft }`), not an error. This
+  departs from the ticket's structural plan (`DraftConflictError`): the copy stays typed on the
+  client, it never travels in an error object that a log serializer could print, and a conflict does
+  not reach TanStack Query's error handlers.
+- Text and body are cleaned, not refused: a NUL or a cut emoji never fails a save.
+- `body_format` is the server's: written whenever a body is saved.
+- An image a save writes must be one publish would attach: the caller's, `ready`, uploaded for this
+  draft, and on no post.
+- The request guards sit before the procedure, in the handler and the transformer (see
+  [API layer](api.md)).
+- An author has at most `DRAFT_LIST_LIMIT` drafts, the same constant as the list's limit, so the
+  list is always complete.
+
 - Two tables, `drafts` and `posts`, not one with a status: a draft and a post have different
   readers, different checks, and different ids.
 - The draft id comes from the browser; the post id from the server at publish.
@@ -300,6 +476,24 @@ constraint's name.
   removes them.
 
 ## Limits
+
+- `draft.get` and a first save tell a caller whether an id is taken: someone else's id answers
+  `draft-not-found`, a free one `none` (or creates the draft). The answer says nothing about the
+  draft or its author: not whose it is, its content, its revision, or whether it was published. The
+  id is a ULID made by the author's browser, with 80 random bits; it cannot be guessed, only learned
+  from a URL its author shared.
+- `findByDraftId` also finds a soft-deleted post, so after the author deletes the post the draft id
+  still answers `published` and a save on it `draft-published`.
+- Image nodes inside a body are not checked at save. Only the cover and the gallery are; publish
+  (#78) checks the body's images.
+- A soft-deleted space is accepted at save (the foreign key holds) and refused at publish.
+- The per-author cap is soft: two first saves at 199 drafts in parallel can both pass. The overshoot
+  is bounded by the author's own concurrency.
+- No rate limiter: one author can hold several pooled connections with parallel saves. A follow-up.
+- The stored revision is an int4. It reaches its limit after 68 years of a save every second.
+- `z.ulid()` accepts lower case, so two ids differing only in case are two drafts.
+- On Vercel the platform refuses a request over 4.5 MB itself, with a 413 that is not shaped as a
+  tRPC answer.
 
 - A failed query's error is not safe to log as it is. drizzle's `DrizzleQueryError` message is
   `Failed query: <sql>\nparams: <values>`, which holds the draft's content, and a check violation's
