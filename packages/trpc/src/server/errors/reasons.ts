@@ -6,8 +6,15 @@
  * A new tagged error class adds its reason here and declares it as `readonly reason`.
  * `reasons.test.ts` checks that every exported error class has a reason from this list, and that
  * no two classes share one.
+ *
+ * One reason per line, grouped under a comment per domain, so reasons added on different branches
+ * merge without conflict.
  */
-export const ERROR_REASONS = ['user-exists', 'user-not-found'] as const
+export const ERROR_REASONS = [
+  // user
+  'user-exists',
+  'user-not-found',
+] as const
 
 export type ErrorReason = (typeof ERROR_REASONS)[number]
 
