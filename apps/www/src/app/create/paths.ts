@@ -30,9 +30,11 @@ export interface CreatePaths {
 /**
  * The editor and the publish step of a draft: `/create` and `/create/publish` for the new draft
  * (`null`), `/create/<id>` and `/create/<id>/publish` for a stored one. Client code passes its
- * scope's key (`useTextEditor().scopeKey`), the id the route was opened with.
+ * scope's key (`useTextEditor().scopeKey`), the id the route was opened with. The id is not
+ * encoded: a key is `null` or an id the route has checked (a ULID in upper case), which holds no
+ * character a path would need escaped.
  */
 export function createPaths(draftId: string | null): CreatePaths {
-  const edit = draftId === null ? '/create' : `/create/${encodeURIComponent(draftId)}`
+  const edit = draftId === null ? '/create' : `/create/${draftId}`
   return { edit, publish: `${edit}/publish` }
 }

@@ -4,7 +4,7 @@ import { useLayoutEffect } from 'react'
 
 import { useRouter } from 'next/navigation'
 
-import { useTextEditor } from '@/compositions/editor'
+import { useTextEditor } from '@/compositions/editor/TextEditorProvider'
 
 import { createPaths } from '../paths'
 import { PublishSpaceField } from './PublishSpaceField'
