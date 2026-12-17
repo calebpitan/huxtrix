@@ -191,6 +191,12 @@ is `CONFLICT` "Conflict", and anything else, a driver error included, is `INTERN
 "Unknown error". A defect or several failures together are `INTERNAL_SERVER_ERROR` "Unknown error"
 too, with the Effect cause kept on the error, never sent.
 
+`publicProcedure` writes one line when a call succeeds: info for a mutation and debug for a query. A
+procedure sets `.meta({ completedLog: 'debug' })` (or `'info'`) to change its own level, read
+through `completedLogLevel` in [`meta.ts`](../../packages/trpc/src/server/meta.ts). It suits a
+mutation the client sends often on its own, such as an autosave: production logs at info, so such a
+call writes no line when it succeeds. Its failures are logged as any other.
+
 `publicProcedure` writes one log line per failed call: a warning for a client error, an error for a
 server fault. The handler's `onError` skips an error that line already recorded. The line is built
 by [`failureLog.ts`](../../packages/trpc/src/server/failureLog.ts) and holds what an author typed

@@ -12,7 +12,7 @@ import { SessionServices, createSessionContext } from './createRuntime'
 import { errorReasonOf } from './errors/reasons'
 import { describeFailure, safeInputAnswer } from './failureLog'
 import { mapEffectError } from './mapEffectError'
-import { type ProcedureMeta, runsInTransaction } from './meta'
+import { type ProcedureMeta, completedLogLevel, runsInTransaction } from './meta'
 import { createTRPCMiddlewares } from './middlewares'
 import { runInTransaction } from './transaction'
 import { trpcTransformer } from './transformer'
@@ -137,10 +137,8 @@ export const publicProcedure = t.procedure.use(async ({ ctx, meta, next, path, t
   const log = getLogger()
   if (!result.ok) {
     logTRPCFailure('tRPC procedure failed', result.error, fields)
-  } else if (type === 'mutation') {
-    log.info('tRPC procedure completed', fields)
   } else {
-    log.debug('tRPC procedure completed', fields)
+    log[completedLogLevel(type, meta)]('tRPC procedure completed', fields)
   }
 
   return result

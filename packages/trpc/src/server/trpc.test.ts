@@ -1,11 +1,13 @@
 import { insertUser } from '@hux/datasource/testing'
+import { getLogger } from '@hux/logger'
 import { TRPCError } from '@trpc/server'
 
-import { describe, expect, onTestFinished } from 'vitest'
+import { describe, expect, onTestFinished, vi } from 'vitest'
 
 import { test } from '../../test/database'
 import { createTestCaller, createTestContext, testSession } from '../testing'
-import { createCallerFactory, createTRPCRouter, protectedProcedure } from './trpc'
+import { completedLogLevel } from './meta'
+import { createCallerFactory, createTRPCRouter, protectedProcedure, publicProcedure } from './trpc'
 
 // A protected procedure of its own, so the session rule is tested apart from any product rule.
 const guardRouter = createTRPCRouter({
@@ -62,5 +64,82 @@ describe('protectedProcedure', () => {
     onTestFinished(dispose)
 
     expect(await createGuardCaller(context).whoami()).toBe(user.id)
+  })
+})
+
+// Procedures that only succeed or fail, so the completion line is tested apart from any work.
+const levelRouter = createTRPCRouter({
+  autosave: publicProcedure.meta({ completedLog: 'debug' }).mutation(() => 'saved'),
+  failingAutosave: publicProcedure.meta({ completedLog: 'debug' }).mutation(() => {
+    throw new TRPCError({ code: 'CONFLICT' })
+  }),
+  rename: publicProcedure.mutation(() => 'renamed'),
+  read: publicProcedure.query(() => 'read'),
+  loudRead: publicProcedure.meta({ completedLog: 'info' }).query(() => 'read'),
+})
+const createLevelCaller = createCallerFactory(levelRouter)
+
+/** The procedures that wrote a completion line at each level. */
+function captureCompletions() {
+  const log = getLogger()
+  const spies = { debug: vi.spyOn(log, 'debug'), info: vi.spyOn(log, 'info') }
+  const warn = vi.spyOn(log, 'warn')
+  onTestFinished(() => {
+    spies.debug.mockRestore()
+    spies.info.mockRestore()
+    warn.mockRestore()
+  })
+  const completed = (spy: { mock: { calls: unknown[][] } }) =>
+    spy.mock.calls.flatMap(([message, fields]) =>
+      message === 'tRPC procedure completed' &&
+      typeof fields === 'object' &&
+      fields !== null &&
+      'path' in fields
+        ? [fields.path]
+        : [],
+    )
+  return {
+    debug: () => completed(spies.debug),
+    info: () => completed(spies.info),
+    warned: () => warn.mock.calls.length,
+  }
+}
+
+describe('the completion line', () => {
+  test('is debug for a procedure that asks for it, and the defaults are unchanged', async ({
+    tx,
+  }) => {
+    const { context, dispose } = await createTestContext({ db: tx, session: null })
+    onTestFinished(dispose)
+    const caller = createLevelCaller(context)
+    const lines = captureCompletions()
+
+    await caller.autosave()
+    await caller.rename()
+    await caller.read()
+    await caller.loudRead()
+
+    expect(lines.debug()).toEqual(['autosave', 'read'])
+    expect(lines.info()).toEqual(['rename', 'loudRead'])
+  })
+
+  test('does not quiet a failure: a failed autosave still warns', async ({ tx }) => {
+    const { context, dispose } = await createTestContext({ db: tx, session: null })
+    onTestFinished(dispose)
+    const lines = captureCompletions()
+
+    await expect(createLevelCaller(context).failingAutosave()).rejects.toMatchObject({
+      code: 'CONFLICT',
+    })
+
+    expect(lines.warned()).toBe(1)
+    expect([...lines.debug(), ...lines.info()]).toEqual([])
+  })
+
+  test('completedLogLevel', () => {
+    expect(completedLogLevel('mutation', undefined)).toBe('info')
+    expect(completedLogLevel('query', {})).toBe('debug')
+    expect(completedLogLevel('mutation', { completedLog: 'debug' })).toBe('debug')
+    expect(completedLogLevel('query', { completedLog: 'info' })).toBe('info')
   })
 })
