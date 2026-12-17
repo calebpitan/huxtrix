@@ -155,6 +155,9 @@ reason.
     default), so the values arrive the same without it; only object identity is lost, and no
     procedure relies on it. Dropping rather than refusing keeps an input that repeats an object
     working.
+  - Every own `__proto__` key is deleted from the parsed input, at any depth, in the same walk.
+    `JSON.parse` keeps `"__proto__"` as an ordinary key, but superjson's copy assigns it, which
+    makes it the copied object's prototype. `constructor` and `prototype` stay ordinary keys.
   - Anything superjson throws while decoding (an unknown class, a path through `__proto__`) is a 400
     "This request could not be read.", never a 500.
 
