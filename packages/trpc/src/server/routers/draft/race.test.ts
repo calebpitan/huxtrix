@@ -29,16 +29,21 @@ async function backendPid(session: Pick<Database, 'execute'>) {
   return row.pid
 }
 
-/** Resolves once some session is blocked by `holder`, checking every 5 ms for up to 10 s. */
-async function untilBlockedBy(db: Database, holder: number) {
-  for (let attempt = 0; attempt < 2_000; attempt++) {
+/**
+ * Resolves once a session is blocked by `holder`, the transaction the test keeps open. Checks
+ * every 5 ms, up to 1,000 times, well inside the test's timeout; another test's lock waits in the
+ * same database never count.
+ */
+async function untilBlockedBy(db: Database, holder: Pick<Database, 'execute'>) {
+  const pid = await backendPid(holder)
+  for (let attempt = 0; attempt < 1_000; attempt++) {
     const [row] = await db.execute<{ blocked: number }>(sql`
       SELECT count(*)::int AS blocked FROM pg_stat_activity
-      WHERE ${holder}::int = ANY(pg_blocking_pids(pid))`)
+      WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`)
     if ((row?.blocked ?? 0) > 0) return
     await new Promise((resolve) => setTimeout(resolve, 5))
   }
-  throw new Error(`no session became blocked by ${holder}`)
+  throw new Error(`no session became blocked by ${pid}`)
 }
 
 async function callerOf(db: Database, user: Parameters<typeof testSession>[0]) {
@@ -76,7 +81,7 @@ describe('draft.save racing', { timeout: RACE_TIMEOUT }, () => {
           (value) => ({ value }),
           (error: unknown) => ({ error }),
         )
-      await untilBlockedBy(db, await backendPid(publish))
+      await untilBlockedBy(db, publish)
       const post = await insertPost(publish, user.id, { draftId: draft.id, coverAssetId: cover.id })
       expect(
         await new AssetRepository(publish).attachToPost({
