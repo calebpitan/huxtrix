@@ -72,6 +72,8 @@ export interface TRPCErrorResult {
   code: string
   httpStatus: number
   path?: string
+  /** `error.data.reason`: the tagged error's stable reason, or `null` for an untagged failure */
+  reason: string | null
 }
 
 export type TRPCCallResult = { ok: true; data: unknown } | { ok: false; error: TRPCErrorResult }
@@ -89,7 +91,7 @@ type SerializedResult = Parameters<typeof superjson.deserialize>[0]
 
 interface WireError {
   message?: unknown
-  data?: { code?: unknown; httpStatus?: unknown; path?: unknown }
+  data?: { code?: unknown; httpStatus?: unknown; path?: unknown; reason?: unknown }
 }
 
 function decodeEntry(entry: unknown): TRPCCallResult {
@@ -114,6 +116,7 @@ function decodeEntry(entry: unknown): TRPCCallResult {
         code: String(error.data?.code),
         httpStatus: Number(error.data?.httpStatus),
         path: typeof error.data?.path === 'string' ? error.data.path : undefined,
+        reason: typeof error.data?.reason === 'string' ? error.data.reason : null,
       },
     }
   }

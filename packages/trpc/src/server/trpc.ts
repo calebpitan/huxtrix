@@ -10,6 +10,7 @@ import superjson from 'superjson'
 import { DatabaseDep } from '../services/injection'
 import { Context, createContext, createContextInner } from './createContext'
 import { SessionServices, createSessionContext } from './createRuntime'
+import { errorReasonOf } from './errors/reasons'
 import { mapEffectError, readPrettyCause } from './mapEffectError'
 import { type ProcedureMeta, runsInTransaction } from './meta'
 import { createTRPCMiddlewares } from './middlewares'
@@ -59,7 +60,17 @@ export function logTRPCHandlerError(error: unknown, fields: { path?: string; typ
 
 export type TRPCRoot = typeof t
 
-const t = initTRPC.context<Context>().meta<ProcedureMeta>().create({ transformer: superjson })
+const t = initTRPC
+  .context<Context>()
+  .meta<ProcedureMeta>()
+  .create({
+    transformer: superjson,
+    // The one place `shape.data` is extended. A key added here is typed for the client, which
+    // reads it as `error.data.<key>` without a cast.
+    errorFormatter({ shape, error }) {
+      return { ...shape, data: { ...shape.data, reason: errorReasonOf(error) } }
+    },
+  })
 
 // Base router and procedure helpers
 export const createTRPCRouter = t.router

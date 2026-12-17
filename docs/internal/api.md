@@ -136,6 +136,23 @@ with the message `Unknown error`. `publicProcedure` writes one log line per fail
 for a client error, an error for a server fault. The handler's `onError` skips an error that line
 already recorded.
 
+Every failed call's error carries `data.reason`:
+
+- A tagged error declares a stable, kebab-case `readonly reason`, such as `user-exists`. All the
+  reasons are listed in [`errors/reasons.ts`](../../packages/trpc/src/server/errors/reasons.ts) as
+  `ERROR_REASONS`, and the client gets them as the `ErrorReason` type.
+- `errorFormatter` in `trpc.ts` reads the reason from the `TRPCError`'s cause and adds it to
+  `shape.data`. `errorFormatter` is the only place `shape.data` is extended. The client reads
+  `error.data.reason` typed as `ErrorReason | null`, with no cast.
+- Anything untagged has `reason: null`: a defect, `Unknown error`, invalid input, or a refused
+  session.
+- In a batch answered with 207, each call's error carries its own reason.
+
+A client switches on the reason, not on the message, which may change.
+[`errors/reasons.test.ts`](../../packages/trpc/src/server/errors/reasons.test.ts) checks that every
+exported error class has a reason from the list, that no two classes share one, and what reasons a
+batch carries over HTTP.
+
 ### Tests
 
 [`packages/trpc/src/server/transaction.test.ts`](../../packages/trpc/src/server/transaction.test.ts)
