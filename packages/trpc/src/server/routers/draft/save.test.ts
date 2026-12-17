@@ -458,6 +458,30 @@ describe('draft.save: images', () => {
     },
   )
 
+  test('a usable image beside an unusable one is refused, and the save rolled back', async ({
+    tx,
+  }) => {
+    const { user, draft, save, stored } = await withDraft(tx)
+    const good = await readyAsset(tx, user.id, draft.id)
+    const bad = await insertAsset(tx, user.id, { draftId: draft.id })
+
+    for (const changes of [
+      { coverAssetId: good.id, media: [bad.id] },
+      { coverAssetId: bad.id, media: [good.id] },
+      { media: [good.id, bad.id] },
+    ]) {
+      await expect(
+        save(draftSave(draft.id, { baseRevision: 1, changes: { ...changes, title: 'No' } })),
+      ).rejects.toMatchObject(refusal('UNPROCESSABLE_CONTENT', 'draft-image-not-usable'))
+    }
+    expect(await stored(draft.id)).toMatchObject({
+      revision: 1,
+      title: '',
+      coverAssetId: null,
+      media: [],
+    })
+  })
+
   test('a first save carrying an image is refused before any query', async ({ tx }) => {
     const { save } = await setup(tx)
     const spies = [
