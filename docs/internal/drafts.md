@@ -421,14 +421,19 @@ draft id, `null` being the new draft of `/create`. Each route subtree opens its 
 through a `DraftScope`; see [Article editor](article-editor.md). Nothing loads a stored draft yet
 (#70 adds `/create/<id>`); every route opens the `null` session today.
 
-A scope is given the server's copy of its draft (`initial`: the draft, its revision, the stored
-asset ids). It loads that copy only when:
+A scope is given the server's copy of its draft: `loaded`, what `draft.get` returned, or, in tests,
+`initial`, a copy already in the editor's form. It loads that copy only when:
 
 - the provider holds no session for the id; or
-- it holds one that no scope has committed yet, and whose revision is not higher than the copy's (a
-  render React dropped). The copy is loaded in place, keeping the session object, so two scopes
-  rendering in one pass never hold different sessions; or
-- it holds one with no scope mounted, no unsaved change, and a lower revision than the copy's.
+- it holds one with no scope mounted, no unsaved change, and a lower revision than the copy's. That
+  covers a session no scope has committed yet (a render React dropped) and one every scope has left.
+  The copy is loaded in place, keeping the session object, so two scopes rendering in one pass never
+  hold different sessions.
+
+A copy of the revision the session already holds is the same draft, so the session keeps the object
+it has: the page, the app bar and the sidebar each receive the copy, and none of them makes the
+others render again. A `loaded` copy is turned into the editor's form only when the store uses it,
+so its body is serialised once, not once per scope.
 
 A session a scope shows, or one with unsaved changes, never takes a copy: a refresh, a revalidation,
 or a back or forward navigation leaves it as it is. Only `replaceDraft` will replace it, added when
@@ -438,6 +443,36 @@ The Plate editors' ids come from the key the scope was opened with, not from the
 id. When the first save (#71) gives the new draft an id, the URL must change with
 `window.history.replaceState`, not `router.replace`: a navigation would remount the subtree under
 another key, and the editor with it, dropping the focus and the selection.
+
+### Loading a draft into the editor
+
+[`loaded-draft.ts`](../../apps/www/src/compositions/editor/loaded-draft.ts) turns what `draft.get`
+returned into a session copy (`copyFromLoaded`):
+
+- `type`, `title`, `subtitle`, `spaceId`, `tags`, `visibility` and `rewardsEnabled` go to the draft
+  as they are. `scheduledAt` is `null`: a draft stores no schedule.
+- The body goes through `readLoadedBody(body, bodyFormat)`. A `bodyFormat` other than `BODY_FORMAT`,
+  or a shape Plate would reject, gives `''` and the `unreadable` issue; an empty body, or one with
+  no text and no image, gives `''` as the editor stores it; any other gives the body's JSON. The
+  shape check: an array of elements, an element being an object with a non-empty `children` array of
+  elements or leaves (objects with a string `text`), at most `DRAFT_BODY_MAX_DEPTH` deep from
+  `@hux/content`, counted as the save counts it. It walks with a stack, so a body of any depth
+  cannot overflow the call stack.
+- `coverAssetId` and `media` (asset ids) go to the session's `stored`; the editor's `coverUrl` is
+  `null` and `media` is `[]`, since those hold browser URLs. Showing a stored cover or gallery comes
+  with the upload tickets.
+
+When the body is unreadable, the session's `bodyIssue` is `unreadable`, `useTextEditor()` returns
+it, and [`creator.tsx`](../../apps/www/src/app/create/creator.tsx) shows
+[`DraftBodyUnreadable`](../../apps/www/src/app/create/DraftBodyUnreadable.tsx) in place of the
+editor: "This draft can't be opened here. Its text was saved in a form this page can't read. Nothing
+has been changed." The title and the other fields load as usual. Autosave (#71) must not save a
+session whose `bodyIssue` is set: its body is `''`, not what the server holds.
+
+The body crosses to the browser as the stored node array, not as a JSON string. Measured with a 500
+KB body: the array is 500,011 bytes in the payload, the string 566,681 (12% more, from the escaped
+quotes). The string parses about 6 ms faster in the browser, but the shape check needs the parsed
+nodes, so the string would be parsed twice and the saving is gone.
 
 ### What may leave the server
 

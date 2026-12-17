@@ -4,6 +4,7 @@ import { type RefObject, createContext, use, useState } from 'react'
 
 import {
   type Draft,
+  type DraftBodyIssue,
   type DraftEditorKind,
   type DraftKey,
   type DraftSession,
@@ -34,6 +35,11 @@ export interface TextEditorContextType {
   draftId: string | null
   /** The stored row's revision; 0 when the server holds no row. */
   revision: number
+  /**
+   * Set when the stored body could not be opened: the editor shows a notice in its place, and the
+   * body must never be saved over (it is not what the server holds).
+   */
+  bodyIssue: DraftBodyIssue | null
   /** The key the scope was opened with. Editor ids are built from it, never from `draftId`. */
   scopeKey: DraftKey
 }

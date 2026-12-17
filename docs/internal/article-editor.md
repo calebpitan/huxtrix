@@ -22,11 +22,11 @@ Each route renders its page, its app bar and its sidebar inside a
 [`DraftScope`](../../apps/www/src/compositions/editor/DraftScope.tsx) with the route's draft id
 (`null` on `/create` and `/create/publish`). The scope opens the draft's session in a lazy
 `useState` initialiser, reads it with `useSyncExternalStore`, and provides what `useTextEditor()`
-returns: the draft and its writers as before, plus `draftId`, `revision` and `scopeKey`. The scope
-is keyed by its id, so another draft mounts a fresh subtree. The page, the app bar and the sidebar
-of one route read the one session, so a write in the page shows in the other two at once; both
-`/create` routes open the `null` session, so they share the draft, mode, and saved snapshot as
-before. The app bar and sidebar slots are server pages wrapping a scope around
+returns: the draft and its writers as before, plus `draftId`, `revision`, `bodyIssue` and
+`scopeKey`. The scope is keyed by its id, so another draft mounts a fresh subtree. The page, the app
+bar and the sidebar of one route read the one session, so a write in the page shows in the other two
+at once; both `/create` routes open the `null` session, so they share the draft, mode, and saved
+snapshot as before. The app bar and sidebar slots are server pages wrapping a scope around
 [`CreatorAppBar`](../../apps/www/src/app/create/CreatorAppBar.tsx) and
 [`CreatorSidebar`](../../apps/www/src/app/create/CreatorSidebar.tsx).
 

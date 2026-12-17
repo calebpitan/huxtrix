@@ -4,7 +4,7 @@ import { ChangeEvent, ComponentProps, useCallback, useEffect, useMemo, useRef } 
 
 import { SUBTITLE_MAX_LENGTH, TITLE_MAX_LENGTH } from '@hux/content'
 
-import { KEYS, TrailingBlockPlugin, Value } from 'platejs'
+import { TrailingBlockPlugin, Value } from 'platejs'
 import { Plate, TPlateEditor, usePlateEditor } from 'platejs/react'
 
 import { AutoformatKit } from '@/components/editor/plugins/autoformat-classic-kit'
@@ -30,7 +30,7 @@ import { useDraftEditorId, useTextEditor } from './TextEditorProvider'
 import { TitleEditor } from './TitleEditor'
 import { ArticlePreviewHeading } from './article-preview-heading'
 import { CoverChip } from './cover-chip'
-import { platePlainText } from './draft-text'
+import { serializePlateBody } from './draft-text'
 
 export interface ArticleEditorProps extends Omit<ComponentProps<'div'>, 'onChange'> {
   onChange?: (value: string) => void
@@ -49,19 +49,6 @@ function plateValueFromBody(body: string): Value {
     return EMPTY_PLATE_VALUE
   }
   return EMPTY_PLATE_VALUE
-}
-
-function containsImage(node: unknown): boolean {
-  if (Array.isArray(node)) return node.some(containsImage)
-  if (typeof node !== 'object' || node === null) return false
-  if ('type' in node && node.type === KEYS.img) return true
-  if ('children' in node && Array.isArray(node.children)) return containsImage(node.children)
-  return false
-}
-
-function serializePlateBody(value: Value): string {
-  if (platePlainText(value).trim().length === 0 && !containsImage(value)) return ''
-  return JSON.stringify(value)
 }
 
 export const ArticleEditorKit = [
