@@ -47,14 +47,20 @@ export interface Model<TSchema extends string | undefined = undefined> extends P
   }>
 }
 
+/**
+ * The column's name in the database. Inside a table's extra config, `name` is still the TypeScript
+ * key (`draftId`): the `snake_case` casing is applied later. Constraint names use the database form.
+ */
+const _columnName = (c: PgColumn) => c.name.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`)
+
 const _suffix = <T extends string, C extends PgColumn>(tb: T, ...cols: C[]) =>
-  `${tb}_${cols.map((c) => `${c.name}`).join('_')}` as const
+  `${tb}_${cols.map(_columnName).join('_')}` as const
 
 const _suffix2 = <T1 extends string, T2 extends string, C extends PgColumn>(
   ltb: T1,
   ftb: T2,
   ...cols: C[]
-) => `${ltb}_${cols.map((c) => `${c.name}`).join('_')}_${ftb}` as const
+) => `${ltb}_${cols.map(_columnName).join('_')}_${ftb}` as const
 
 const namingConventions = {
   /**

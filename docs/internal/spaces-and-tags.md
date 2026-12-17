@@ -33,8 +33,8 @@ drizzle-kit from [`schema/space/model.ts`](../../packages/datasource/src/schema/
 | `ck_tags_slug_shape`  | not empty, `slug = lower(slug COLLATE "C")`, no ASCII whitespace, at most 40 code points |
 | `ck_tags_name_length` | the trimmed name is 1 to 40 code points                                                  |
 
-A space is addressed by `slug` in URLs and by `id` in foreign keys. `drafts.space_id` (#68) and
-`posts.space_id` will reference `spaces.id`.
+A space is addressed by `slug` in URLs and by `id` in foreign keys. `drafts.space_id` and
+`posts.space_id` reference `spaces.id` (see [Drafts, posts, and assets](drafts.md)).
 
 ### Seed
 
@@ -126,8 +126,10 @@ it serves both the range and the order: the scan stops after ten rows. A `LIKE $
 indexable only when the planner sees the pattern, and `ORDER BY slug COLLATE "C"` is not the pattern
 class's order. `LIKE` wildcards (`%`, `_`) are plain characters here.
 
-The plan on 50,000 tags, sent through postgres.js as the repository sends it (from
-`repositories/tag.test.ts`, which asserts both plans):
+The plan on 50,000 tags, sent through postgres.js as the repository sends it. That run was one-off;
+`repositories/tag.test.ts` asserts both plans on 5,000 tags, to stay fast. A smaller table is the
+harder case for the index: at 100 rows Postgres picks a sequential scan and a sort, and the test
+fails; from 1,000 up it picks the index.
 
 ```text
 EXPLAIN (ANALYZE, BUFFERS), parameters bound ('ab', 'ab' || U+10FFFF, 10):

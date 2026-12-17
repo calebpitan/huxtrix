@@ -140,10 +140,15 @@ function expectNoInternals(text: string) {
   expect(text).not.toMatch(/duplicate key|unique constraint|update "users"|uq_users/i)
 }
 
-/** The messages of an error and of every cause under it. */
-function messagesOf(value: unknown): string[] {
-  if (!(value instanceof Error)) return []
-  return [value.message, ...messagesOf(value.cause)]
+/** The class names a failure line gives for its failure chain. */
+function failureTypesOf(field: unknown): string[] {
+  if (typeof field !== 'object' || field === null || !('failure' in field)) return []
+  if (!Array.isArray(field.failure)) return []
+  return field.failure.flatMap((link: unknown) =>
+    typeof link === 'object' && link !== null && 'type' in link && typeof link.type === 'string'
+      ? [link.type]
+      : [],
+  )
 }
 
 describe('a mutation over HTTP', () => {
@@ -392,15 +397,10 @@ describe('the transaction boundary', () => {
     expect(lines).toHaveLength(3)
     for (const [message] of lines) expect(message).toBe('tRPC procedure failed')
 
-    const logged = lines.flatMap((args) =>
-      args.flatMap((arg) => {
-        if (arg instanceof Error) return messagesOf(arg)
-        if (typeof arg === 'object' && arg !== null && 'err' in arg) return messagesOf(arg.err)
-        return []
-      }),
-    )
+    // Each line names its failure by class; the rollback's own signal is never one of them.
+    const logged = lines.flatMap((args) => args.flatMap(failureTypesOf))
     expect(logged.length).toBeGreaterThan(0)
-    for (const message of logged) expect(message).not.toBe('Rollback')
+    expect(logged).not.toContain('RollbackSignal')
   })
 })
 

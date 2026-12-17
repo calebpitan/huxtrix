@@ -198,6 +198,21 @@ tested in rollback mode. Use commit mode.
 - `insertTag(db, overrides)` inserts a `tags` row with the slug `tag-<id>` and `name` equal to the
   slug. Seeded tags (`git`, `vscode`, ...) are already there; choose slugs that do not start with a
   seeded slug when a test counts prefix matches.
+- `insertSpaces(db, rows)` and `insertTags(db, rows)` insert many rows in one statement, with the
+  same defaults. `rows` is a count, or one `overrides` object per row. Use them instead of a loop of
+  single inserts: on a busy machine, 120 single inserts took more than the 5 s test timeout.
+- `insertDraft(db, authorId, overrides)` inserts an empty article draft at revision 1 for that
+  author, with a fresh id.
+- `insertPost(db, authorId, overrides)` inserts a published short post with the body `Hello` and a
+  fresh `draftId`.
+- `insertArticle(db, authorId, spaceId, overrides)` inserts a published article in that space, with
+  a title and a unique slug.
+- `insertAsset(db, ownerId, overrides)` inserts a pending PNG with no key, attached to nothing. For
+  a ready asset pass `status: 'ready'`, a `key`, `width`, and `height`; for a refused one pass
+  `status: 'refused'` and a `refusalReason`, or the checks refuse it.
+
+Insert many rows in one statement, a multi-row insert or `generate_series`, never one at a time in a
+loop.
 
 To read a row back with raw SQL:
 

@@ -19,6 +19,9 @@ const STARTER_TAGS = [
  * use a script letter that NFKC keeps: OLD ITALIC LETTER A (U+10300). Two UTF-16 units. */
 const ASTRAL_LETTER = '\u{10300}'
 
+/** For the two tests that run the rule on every code point. */
+const CODE_POINT_TIMEOUT_MS = 30_000
+
 const codePoints = (value: string) => Array.from(value).length
 
 /** mulberry32: a small seeded generator, so the random cases are the same on every run. */
@@ -146,7 +149,9 @@ describe('normalizeTag', () => {
     expect(normalizeTag('+'.repeat(TAG_MAX_LENGTH) + 'a')).toBe('')
   })
 
-  test('is idempotent for every code point', () => {
+  // Each of these runs the rule on all 1,114,112 code points, which is the proof: about 1 s on a
+  // quiet machine, pure CPU, so the time is set above what a busy machine needs.
+  test('is idempotent for every code point', { timeout: CODE_POINT_TIMEOUT_MS }, () => {
     const failures: string[] = []
     for (let cp = 0; cp <= 0x10ffff; cp++) {
       const value = String.fromCodePoint(cp)
@@ -170,7 +175,7 @@ describe('normalizeTag', () => {
     expect(failures).toEqual([])
   })
 
-  test('its output for every code point is storable', () => {
+  test('its output for every code point is storable', { timeout: CODE_POINT_TIMEOUT_MS }, () => {
     const failures: string[] = []
     for (let cp = 0; cp <= 0x10ffff; cp++) {
       const once = normalizeTag(`a${String.fromCodePoint(cp)}`)

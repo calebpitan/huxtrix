@@ -1,14 +1,24 @@
 import { AccountRepository, DatabaseSession, SpaceRepository } from '@hux/datasource'
 import { TagRepository, UserRepository } from '@hux/datasource'
+import {
+  AssetRepository,
+  DraftRepository,
+  PostRepository,
+  PostTagRepository,
+} from '@hux/datasource'
 import { LoggerLayer } from '@hux/logger/effect'
 
 import { Context, Layer, ManagedRuntime } from 'effect'
 
 import {
   AccountRepositoryDep,
+  AssetRepositoryDep,
   AuthMiddlewareDep,
   DatabaseDep,
   DatabaseSessionDep,
+  DraftRepositoryDep,
+  PostRepositoryDep,
+  PostTagRepositoryDep,
   SpaceRepositoryDep,
   StorageDep,
   TagRepositoryDep,
@@ -53,6 +63,10 @@ export type SessionServices =
   | AccountRepositoryDep
   | SpaceRepositoryDep
   | TagRepositoryDep
+  | DraftRepositoryDep
+  | PostRepositoryDep
+  | PostTagRepositoryDep
+  | AssetRepositoryDep
 
 /** Builds the session services on `session`: a mutation's transaction, or the root handle. */
 export function createSessionContext(session: DatabaseSession): Context.Context<SessionServices> {
@@ -60,5 +74,9 @@ export function createSessionContext(session: DatabaseSession): Context.Context<
   const withUsers = Context.add(withSession, UserRepositoryDep, new UserRepository(session))
   const withAccounts = Context.add(withUsers, AccountRepositoryDep, new AccountRepository(session))
   const withSpaces = Context.add(withAccounts, SpaceRepositoryDep, new SpaceRepository(session))
-  return Context.add(withSpaces, TagRepositoryDep, new TagRepository(session))
+  const withTags = Context.add(withSpaces, TagRepositoryDep, new TagRepository(session))
+  const withDrafts = Context.add(withTags, DraftRepositoryDep, new DraftRepository(session))
+  const withPosts = Context.add(withDrafts, PostRepositoryDep, new PostRepository(session))
+  const withPostTags = Context.add(withPosts, PostTagRepositoryDep, new PostTagRepository(session))
+  return Context.add(withPostTags, AssetRepositoryDep, new AssetRepository(session))
 }
