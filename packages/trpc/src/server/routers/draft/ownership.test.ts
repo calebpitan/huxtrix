@@ -63,7 +63,7 @@ describe('draft.get and a first draft.save, by who holds the id', () => {
     })
   })
 
-  test("another author's draft: draft-not-found from both, and theirs is unchanged", async ({
+  test("another author's draft: draft-not-found from get, save and delete, and theirs is unchanged", async ({
     tx,
   }) => {
     const owner = await insertUser(tx)
@@ -76,11 +76,12 @@ describe('draft.get and a first draft.save, by who holds the id', () => {
     await expect(
       caller.draft.save(draftSave(draft.id, { baseRevision: 1, changes: { title: 'Mine' } })),
     ).rejects.toMatchObject(notFound)
+    await expect(caller.draft.delete({ id: draft.id })).rejects.toMatchObject(notFound)
 
     expect(await new DraftRepository(tx).findOwned(draft.id, owner.id)).toEqual(before)
   })
 
-  test("another author's published draft: draft-not-found from both, no draft created", async ({
+  test("another author's published draft: draft-not-found from get, save and delete, no draft created", async ({
     tx,
   }) => {
     const owner = await insertUser(tx)
@@ -90,6 +91,7 @@ describe('draft.get and a first draft.save, by who holds the id', () => {
 
     await expect(caller.draft.get({ id: post.draftId })).rejects.toMatchObject(notFound)
     await expect(caller.draft.save(draftSave(post.draftId))).rejects.toMatchObject(notFound)
+    await expect(caller.draft.delete({ id: post.draftId })).rejects.toMatchObject(notFound)
     expect(await new DraftRepository(tx).findOwned(post.draftId, me.id)).toBeUndefined()
   })
 })

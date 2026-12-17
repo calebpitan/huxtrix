@@ -226,14 +226,16 @@ describe('draft.save over HTTP', () => {
     expect(read.results).toMatchObject([{ ok: false, error: { reason: 'draft-not-found' } }])
   })
 
-  test.for(['draft.get', 'draft.list', 'draft.save'] as const)(
+  test.for(['draft.get', 'draft.list', 'draft.save', 'draft.delete'] as const)(
     'signed out, %s answers 401',
     async (path, { db }) => {
       const { send } = await handlerFor(db, false)
       const request =
         path === 'draft.save'
           ? trpcBatchRequest([{ path, input: draftSave(ulid()) }])
-          : trpcQueryRequest(path, path === 'draft.get' ? { id: ulid() } : undefined)
+          : path === 'draft.delete'
+            ? trpcBatchRequest([{ path, input: { id: ulid() } }])
+            : trpcQueryRequest(path, path === 'draft.get' ? { id: ulid() } : undefined)
 
       expect((await send(request)).status).toBe(401)
     },

@@ -1,10 +1,12 @@
-import { type Database, sql } from '@hux/datasource'
+import { type Database, sql, ulid } from '@hux/datasource'
 import { insertUser } from '@hux/datasource/testing'
 import type { TRPCSession } from '@hux/trpc'
 import {
+  draftSave,
   readTRPCResponse,
   testSession,
   trpcBatchRequest,
+  trpcQueryRequest,
   updateProfileInput,
 } from '@hux/trpc/testing'
 
@@ -80,4 +82,34 @@ test('a batched save and a refused save: the save is committed, the refusal has 
     sql`SELECT given_name, username FROM users WHERE id = ${ada.id}`,
   )
   expect(row).toEqual({ given_name: 'After', username: 'ada' })
+})
+
+test('a first draft save through POST, then the draft through GET', async ({ db }) => {
+  state.database = db
+  const ada = await insertUser(db)
+  state.session = testSession(ada)
+  onTestFinished(() => {
+    state.session = null
+  })
+  const id = ulid()
+
+  const saved = await readTRPCResponse(
+    await POST(
+      new NextRequest(
+        trpcBatchRequest([
+          { path: 'draft.save', input: draftSave(id, { changes: { title: 'Through the route' } }) },
+        ]),
+      ),
+    ),
+  )
+  expect(saved.status).toBe(200)
+  expect(saved.results).toMatchObject([{ ok: true, data: { status: 'saved', id, revision: 1 } }])
+
+  const read = await readTRPCResponse(
+    await GET(new NextRequest(trpcQueryRequest('draft.get', { id }))),
+  )
+  expect(read.status).toBe(200)
+  expect(read.results).toMatchObject([
+    { ok: true, data: { status: 'draft', draft: { id, title: 'Through the route', revision: 1 } } },
+  ])
 })
