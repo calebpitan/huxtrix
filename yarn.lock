@@ -2455,7 +2455,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@hux/content@workspace:packages/content":
+"@hux/content@workspace:^, @hux/content@workspace:packages/content":
   version: 0.0.0-use.local
   resolution: "@hux/content@workspace:packages/content"
   dependencies:
@@ -2469,6 +2469,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@hux/datasource@workspace:packages/datasource"
   dependencies:
+    "@hux/content": "workspace:^"
     "@hux/eslint": "workspace:^"
     "@hux/testing": "workspace:^"
     drizzle-kit: "npm:^0.31.11"
