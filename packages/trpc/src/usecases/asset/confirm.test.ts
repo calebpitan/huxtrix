@@ -7,10 +7,11 @@ import { describe, expect, vi } from 'vitest'
 import { RACE_TIMEOUT, assetCaller, authorWithDraft, reasonOf, upload } from '../../../test/assets'
 import { test } from '../../../test/database'
 import { loadSharp } from '../../services/image/sharp'
-import { imageSlots } from '../../services/image/slots'
+import { createImageSlots, imageSlots } from '../../services/image/slots'
 import type { Storage } from '../../services/storage/types'
 import { unconfiguredStorage } from '../../services/storage/unconfigured'
 import { HTML, SVG, solidPng } from '../../testing/images'
+import { confirmAsset } from './confirm'
 import { testSession } from '../../testing/session'
 import { type MemoryStorage, createMemoryStorage } from '../../testing/storage'
 
@@ -315,6 +316,23 @@ describe('asset.confirm: failures part way', () => {
     expect(asset.id).toBe(id)
     expect(setup.storage.keys('images')).toHaveLength(1)
     expect(asset.url).toBe(`https://images.test/${setup.storage.keys('images')[0]}`)
+  })
+})
+
+describe('asset.confirm: a refusal the row could not record', () => {
+  test('is answered, keeps the upload, and the retry refuses again', async ({ tx }) => {
+    const { user, storage, id, row } = await uploaded(tx, await webp(), 'image/jpeg')
+    const assets = new AssetRepository(tx)
+    vi.spyOn(assets, 'markRefused').mockRejectedValueOnce(new Error('connection lost'))
+    const deps = { assets, storage, slots: createImageSlots({ slots: 1, maxWaiting: 4, maxWaitMs: 15_000 }) }
+
+    await expect(confirmAsset({ id }, user.id, deps)).rejects.toMatchObject({ reason: 'asset-type-mismatch' })
+    expect(await row()).toMatchObject({ status: 'pending', confirmingUntil: null })
+    expect(storage.keys('uploads')).toEqual([`u/${id}`])
+
+    await expect(confirmAsset({ id }, user.id, deps)).rejects.toMatchObject({ reason: 'asset-type-mismatch' })
+    expect((await row())?.status).toBe('refused')
+    expect(storage.keys('uploads')).toEqual([])
   })
 })
 

@@ -134,22 +134,22 @@ statement commits on its own, and every write is conditional, so a retry, two co
 the cleanup are safe together. A call in a batch of more than one is refused with
 `asset-confirm-batched`. One deadline, `CONFIRM_BUDGET_MS` (45 s), bounds every storage call.
 
-| Step | What                                                                                                                                                                                  |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| C0   | Wait for an image slot (see Slots). Busy: `asset-busy`, nothing changed.                                                                                                              |
-| C1   | Claim the row: the author's, pending, under an hour old, with no live claim. The claim lasts `CONFIRM_LEASE_SECONDS` (120), longer than the route's `maxDuration` (60).               |
-| C1b  | Nothing claimed: ready answers the stored asset; refused repeats the stored reason; a live claim is `asset-busy`; over an hour old is `asset-upload-expired`; else `asset-not-found`. |
-| C2   | `HEAD u/<id>`. Missing: `asset-upload-missing`, the row stays pending. Larger than declared or than 10 MiB: refuse (C4r).                                                             |
-| C3   | `GET u/<id>`, capped at 10 MiB. Over: refuse (C4r).                                                                                                                                   |
-| C4   | `processImage`: the checks. A refusal goes to C4r.                                                                                                                                    |
-| C4r  | The row becomes `refused` with the reason, `u/<id>` is deleted (best effort), and the refusal is sent. If the update fails, the refusal is sent all the same.                         |
-| C5   | Re-encode.                                                                                                                                                                            |
-| C6a  | Record `i/<token>.<ext>` on the row before writing, keeping a key an earlier attempt recorded, so a retry writes the same object. Row no longer pending: C7b.                         |
-| C6   | `PUT i/<key>` with the output's type and `Cache-Control: public, max-age=31536000, immutable`.                                                                                        |
-| C7   | Mark the row ready with the output's type, size, width, height, and `animated`.                                                                                                       |
-| C7b  | Nothing marked: if another confirm made the row ready, answer with it and delete nothing; if the row is gone (the cleanup), delete `i/<key>` and answer `asset-not-found`.            |
-| C8   | `DELETE u/<id>`, best effort. The uploads bucket's lifecycle rule backs it up.                                                                                                        |
-| C9   | One log line (below), then the public asset.                                                                                                                                          |
+| Step | What                                                                                                                                                                                                           |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| C0   | Wait for an image slot (see Slots). Busy: `asset-busy`, nothing changed.                                                                                                                                       |
+| C1   | Claim the row: the author's, pending, under an hour old, with no live claim. The claim lasts `CONFIRM_LEASE_SECONDS` (120), longer than the route's `maxDuration` (60).                                        |
+| C1b  | Nothing claimed: ready answers the stored asset; refused repeats the stored reason; a live claim is `asset-busy`; over an hour old is `asset-upload-expired`; else `asset-not-found`.                          |
+| C2   | `HEAD u/<id>`. Missing: `asset-upload-missing`, the row stays pending. Larger than declared or than 10 MiB: refuse (C4r).                                                                                      |
+| C3   | `GET u/<id>`, capped at 10 MiB. Over: refuse (C4r).                                                                                                                                                            |
+| C4   | `processImage`: the checks. A refusal goes to C4r.                                                                                                                                                             |
+| C4r  | The row becomes `refused` with the reason, `u/<id>` is deleted (best effort), and the refusal is sent. If the update fails, the refusal is sent all the same and the upload is kept, so a retry refuses again. |
+| C5   | Re-encode.                                                                                                                                                                                                     |
+| C6a  | Record `i/<token>.<ext>` on the row before writing, keeping a key an earlier attempt recorded, so a retry writes the same object. Row no longer pending: C7b.                                                  |
+| C6   | `PUT i/<key>` with the output's type and `Cache-Control: public, max-age=31536000, immutable`.                                                                                                                 |
+| C7   | Mark the row ready with the output's type, size, width, height, and `animated`.                                                                                                                                |
+| C7b  | Nothing marked: if another confirm made the row ready, answer with it and delete nothing; if the row is gone (the cleanup), delete `i/<key>` and answer `asset-not-found`.                                     |
+| C8   | `DELETE u/<id>`, best effort. The uploads bucket's lifecycle rule backs it up.                                                                                                                                 |
+| C9   | One log line (below), then the public asset.                                                                                                                                                                   |
 
 Every exit that leaves the row pending releases the claim, matched on the claim's own time, so a
 late release never clears a later confirm's claim. A confirm that is killed leaves a claim that

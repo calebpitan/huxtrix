@@ -240,8 +240,9 @@ class Confirmation {
 
   /**
    * C4r: the row becomes `refused` with the reason, the upload is deleted, and the refusal is sent.
-   * When the update fails, the refusal is sent all the same; the row stays pending, and a retry
-   * refuses again.
+   * When the update fails, the refusal is sent all the same, and the upload is kept: the row stays
+   * pending, so a retry reads the same upload and refuses again, instead of answering
+   * `asset-upload-missing` for a file that was refused.
    */
   async #refuse(refusal: ImageRefusal): Promise<never> {
     try {
@@ -249,7 +250,7 @@ class Confirmation {
     } catch {
       this.#settled = false
     }
-    await this.#deleteUpload()
+    if (this.#settled) await this.#deleteUpload()
     throw refusal
   }
 
