@@ -1,0 +1,264 @@
+import { describe, expect, test } from 'vitest'
+
+import { PRIMARIES, greyProfile, rgbProfile } from '../../testing/icc'
+import {
+  SVG,
+  animation,
+  gifClaiming,
+  greyAlpha,
+  greyPng,
+  palettePng,
+  pngClaiming,
+  sidewaysJpegWithGps,
+  solidPng,
+  taggedPng,
+} from '../../testing/images'
+import { embedIccProfile } from '../../testing/png'
+import { iccDescription } from './icc'
+import { MAX_UPLOAD_BYTES } from './limits'
+import { processImage } from './process'
+import { loadSharp } from './sharp'
+import { isLosslessWebp } from './sniff'
+
+const sharp = loadSharp()
+
+const DEVICE = 'ZqxMonitor9 Pro 777'
+
+/** The stored values of the first pixel, read without any colour conversion */
+async function storedPixel(image: Buffer) {
+  const { data, info } = await sharp(image, { ignoreIcc: true })
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  return { values: [...data.subarray(0, info.channels)], channels: info.channels }
+}
+
+describe('processImage refuses', () => {
+  test('more bytes than an upload may have', async () => {
+    const tooLarge = new Uint8Array(MAX_UPLOAD_BYTES + 1)
+    await expect(processImage(tooLarge, 'image/png')).rejects.toMatchObject({
+      reason: 'asset-too-large',
+    })
+  })
+
+  test('a file that is not an image, whatever it was declared as', async () => {
+    await expect(processImage(SVG, 'image/png')).rejects.toMatchObject({
+      reason: 'asset-not-an-image',
+    })
+  })
+
+  test('an image of another allowed type than declared, naming both', async () => {
+    const webp = await sharp(await solidPng({ width: 4, height: 4 }, [1, 2, 3]))
+      .webp()
+      .toBuffer()
+
+    const refusal = processImage(webp, 'image/jpeg')
+    await expect(refusal).rejects.toMatchObject({ reason: 'asset-type-mismatch' })
+    await expect(refusal).rejects.toHaveProperty(
+      'message',
+      'This file is a WebP image, but it was added as a JPEG. Rename it to end in .webp and add it again.',
+    )
+  })
+
+  test('the right leading bytes on a body that does not decode', async () => {
+    const broken = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64, 7)])
+    await expect(processImage(broken, 'image/jpeg')).rejects.toMatchObject({
+      reason: 'asset-not-an-image',
+    })
+  })
+
+  // Each limit is read from the headers before anything is decoded, so a header that claims the
+  // size is enough. No test builds a large image.
+  test.each([
+    ['a side over 65,500 px', () => pngClaiming(65_501, 1), 'asset-too-wide-or-tall'],
+    ['a frame over 50 MP', () => pngClaiming(10_000, 5_001), 'asset-too-many-pixels'],
+    ['a frame of exactly 50 MP', () => pngClaiming(10_000, 5_000), 'asset-not-an-image'],
+    ['an animation of 301 frames', () => gifClaiming(1, 1, 301), 'asset-too-many-frames'],
+    [
+      '300 frames over 100 MP in all',
+      () => gifClaiming(600, 600, 300),
+      'asset-animation-too-large',
+    ],
+  ] as const)('%s', async (_name, make, reason) => {
+    const image = await make()
+    const started = performance.now()
+    await expect(
+      processImage(image, image[0] === 0x89 ? 'image/png' : 'image/gif'),
+    ).rejects.toMatchObject({
+      reason,
+    })
+    // Refused from the headers: nothing as large as the claim was decoded.
+    expect(performance.now() - started).toBeLessThan(500)
+  })
+
+  test('an SVG handed straight to sharp, past the leading-bytes check', async () => {
+    await expect(sharp(SVG).metadata()).rejects.toThrow()
+  })
+})
+
+describe('processImage writes', () => {
+  test('a JPEG upright, without EXIF or GPS', async () => {
+    const jpeg = await sidewaysJpegWithGps({ width: 40, height: 20 })
+    expect((await sharp(jpeg).metadata()).exif).toBeDefined()
+
+    const out = await processImage(jpeg, 'image/jpeg')
+    const metadata = await sharp(out.body).metadata()
+
+    expect(out).toMatchObject({ contentType: 'image/jpeg', width: 20, height: 40, animated: false })
+    expect(metadata).toMatchObject({ format: 'jpeg', width: 20, height: 40 })
+    expect(metadata.exif).toBeUndefined()
+    expect(metadata.orientation).toBeUndefined()
+    expect(out.body.includes('TestCam')).toBe(false)
+  })
+
+  test('a PNG without the bytes appended after it', async () => {
+    const png = Buffer.concat([
+      await solidPng({ width: 8, height: 8 }, [10, 20, 30]),
+      Buffer.from('<script>alert(1)</script>'),
+    ])
+    const out = await processImage(png, 'image/png')
+    expect(out.body.includes('<script>')).toBe(false)
+  })
+
+  test('a palette PNG as a palette, with the same pixels', async () => {
+    const png = await palettePng({ width: 64, height: 16 }, 200)
+    const out = await processImage(png, 'image/png')
+
+    expect((await sharp(out.body).metadata()).isPalette).toBe(true)
+    expect(await sharp(out.body).raw().toBuffer()).toEqual(await sharp(png).raw().toBuffer())
+  })
+
+  test('a 16-bit PNG at 8 bits a channel', async () => {
+    // A Uint16Array is read as 16 bits a channel.
+    const png16 = await sharp(new Uint16Array(8 * 8 * 3).fill(0x8080), {
+      raw: { width: 8, height: 8, channels: 3 },
+    })
+      .toColourspace('rgb16')
+      .png()
+      .toBuffer()
+    expect((await sharp(png16).metadata()).depth).toBe('ushort')
+
+    const out = await processImage(png16, 'image/png')
+    expect((await sharp(out.body).metadata()).depth).toBe('uchar')
+  })
+
+  test('a lossless WebP lossless, and a lossy one lossy', async () => {
+    const source = await solidPng({ width: 16, height: 16 }, [200, 10, 10])
+    const lossless = await sharp(source).webp({ lossless: true }).toBuffer()
+    const lossy = await sharp(source).webp({ quality: 60 }).toBuffer()
+
+    expect(isLosslessWebp((await processImage(lossless, 'image/webp')).body)).toBe(true)
+    expect(isLosslessWebp((await processImage(lossy, 'image/webp')).body)).toBe(false)
+  })
+
+  test.each(['gif', 'webp'] as const)(
+    'an animated %s with its frames, delays, and loop',
+    async (format) => {
+      const input = await animation(format, { width: 12, height: 10 }, 5)
+      const out = await processImage(input, `image/${format}`)
+      const metadata = await sharp(out.body, { animated: true }).metadata()
+
+      expect(out).toMatchObject({ width: 12, height: 10, animated: true })
+      expect(metadata).toMatchObject({ format, pages: 5, pageHeight: 10, loop: 0 })
+      expect(metadata.delay).toEqual([100, 100, 100, 100, 100])
+    },
+  )
+
+  test('a single-frame GIF as not animated', async () => {
+    const out = await processImage(await animation('gif', { width: 6, height: 4 }, 1), 'image/gif')
+    expect(out).toMatchObject({ contentType: 'image/gif', width: 6, height: 4, animated: false })
+  })
+})
+
+describe('processImage colour', () => {
+  test('an untagged image as plain sRGB with no profile', async () => {
+    const out = await processImage(
+      await solidPng({ width: 4, height: 4 }, [200, 30, 40]),
+      'image/png',
+    )
+    expect((await sharp(out.body).metadata()).icc).toBeUndefined()
+    expect((await storedPixel(out.body)).values).toEqual([200, 30, 40])
+  })
+
+  test('an sRGB-tagged image as plain sRGB with no profile', async () => {
+    const png = await taggedPng(
+      { width: 4, height: 4 },
+      [200, 30, 40],
+      rgbProfile('sRGB IEC61966-2.1 (test)', PRIMARIES.srgb),
+    )
+    const out = await processImage(png, 'image/png')
+    expect((await sharp(out.body).metadata()).icc).toBeUndefined()
+  })
+
+  test('Display P3 green kept exactly, tagged with the standard P3 profile', async () => {
+    const png = await taggedPng(
+      { width: 4, height: 4 },
+      [0, 255, 0],
+      rgbProfile('Display P3 (test)', PRIMARIES.displayP3),
+    )
+    const out = await processImage(png, 'image/png')
+    const icc = (await sharp(out.body).metadata()).icc
+
+    expect((await storedPixel(out.body)).values).toEqual([0, 255, 0])
+    expect(iccDescription(icc ?? new Uint8Array())).toMatch(/P3/)
+  })
+
+  test("a device profile's colours converted into P3, and its name not kept", async () => {
+    const png = await taggedPng(
+      { width: 4, height: 4 },
+      [200, 30, 40],
+      rgbProfile(DEVICE, PRIMARIES.adobeRgb),
+    )
+    for (const type of ['image/png', 'image/jpeg', 'image/webp'] as const) {
+      const input =
+        type === 'image/png'
+          ? png
+          : await sharp(png)
+              .keepIccProfile()
+              .toFormat(type.slice(6) as 'jpeg')
+              .toBuffer()
+      const out = await processImage(input, type)
+      const icc = (await sharp(out.body).metadata()).icc
+
+      expect(iccDescription(icc ?? new Uint8Array())).toMatch(/P3/)
+      expect(out.body.includes(DEVICE)).toBe(false)
+      expect(icc?.includes(DEVICE)).toBe(false)
+    }
+  })
+
+  test('a grey image with a grey profile converted through it, as one channel with no profile', async () => {
+    // Gray Gamma 1.8: a stored 128 is (128/255)^1.8 = 0.290 linear light, which sRGB's curve
+    // writes as 146.5. Allowed ±2: the curve's gamma is stored as 1.80078 (8.8 fixed point), and
+    // the conversion runs at 8 bits.
+    const png = embedIccProfile(
+      await greyPng({ width: 4, height: 4 }, 128),
+      greyProfile('Gray Gamma 1.8', 1.8),
+    )
+    const out = await processImage(png, 'image/png')
+    const metadata = await sharp(out.body).metadata()
+    const pixel = await storedPixel(out.body)
+
+    expect(metadata).toMatchObject({ channels: 1, space: 'b-w' })
+    expect(metadata.icc).toBeUndefined()
+    expect(Math.abs((pixel.values[0] ?? 0) - 146.5)).toBeLessThanOrEqual(2)
+  })
+
+  test('an untagged grey image unchanged, as one channel', async () => {
+    const out = await processImage(await greyPng({ width: 4, height: 4 }, 128), 'image/png')
+    expect(await sharp(out.body).metadata()).toMatchObject({ channels: 1, space: 'b-w' })
+    expect((await storedPixel(out.body)).values[0]).toBe(128)
+  })
+
+  test.each(['png', 'webp'] as const)('grey with alpha keeps its alpha, as %s', async (format) => {
+    const input = await greyAlpha({ width: 16, height: 2 }, 90, format)
+    const before = await sharp(input).ensureAlpha().extractChannel('alpha').raw().toBuffer()
+
+    const out = await processImage(input, `image/${format}`)
+    const metadata = await sharp(out.body).metadata()
+    const after = await sharp(out.body).extractChannel('alpha').raw().toBuffer()
+
+    expect(metadata.hasAlpha).toBe(true)
+    // PNG stays grey with alpha; WebP has no grey mode, so it is written as RGB with alpha.
+    expect(metadata.channels).toBe(format === 'png' ? 2 : 4)
+    expect(after).toEqual(before)
+  })
+})

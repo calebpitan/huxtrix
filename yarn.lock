@@ -2542,6 +2542,7 @@ __metadata:
     client-only: "npm:^0.0.1"
     effect: "npm:^4.2.1"
     server-only: "npm:^0.0.1"
+    sharp: "npm:^0.35.6"
     superjson: "npm:^2.2.2"
     zod: "npm:^4.6.7"
   peerDependencies:

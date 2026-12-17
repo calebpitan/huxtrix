@@ -21,6 +21,7 @@ other technical work a person using the app never sees belong here.
 - [Issue tracking](internal/issue-tracking.md)
 - [CI](internal/ci.md)
 - [Testing](internal/testing.md)
+- [Image uploads](internal/uploads.md)
 
 ## User
 

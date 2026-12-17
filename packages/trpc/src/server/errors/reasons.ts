@@ -14,6 +14,15 @@ export const ERROR_REASONS = [
   // user
   'user-exists',
   'user-not-found',
+  // asset
+  'asset-not-an-image',
+  'asset-type-mismatch',
+  'asset-too-large',
+  'asset-too-many-pixels',
+  'asset-too-wide-or-tall',
+  'asset-too-many-frames',
+  'asset-animation-too-large',
+  'asset-busy',
 ] as const
 
 export type ErrorReason = (typeof ERROR_REASONS)[number]

@@ -3,6 +3,7 @@ import { TRPCError } from '@trpc/server'
 
 import { type Cause, isFailReason, pretty } from 'effect/Cause'
 
+import { mapAssetEffectError } from './errors/asset/mapError'
 import { mapUserEffectError } from './errors/user/mapError'
 
 function mapGenericError(error: unknown): TRPCError {
@@ -39,7 +40,11 @@ export function mapEffectError(cause: Cause<unknown>): TRPCError {
   // together are a server fault.
   const [reason, ...rest] = cause.reasons
   if (reason !== undefined && rest.length === 0 && isFailReason(reason)) {
-    return mapUserEffectError(reason.error) ?? mapGenericError(reason.error)
+    return (
+      mapUserEffectError(reason.error) ??
+      mapAssetEffectError(reason.error) ??
+      mapGenericError(reason.error)
+    )
   }
 
   return withPrettyCause(

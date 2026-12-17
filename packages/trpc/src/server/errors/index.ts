@@ -3,4 +3,5 @@
  */
 
 export * from './reasons'
+export * from './asset/index'
 export * from './user/index'
