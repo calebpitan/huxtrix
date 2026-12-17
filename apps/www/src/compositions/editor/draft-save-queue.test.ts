@@ -10,14 +10,13 @@ import {
   RETRY_MAX_MS,
   SAVE_DELAY_MS,
   SAVE_MAX_WAIT_MS,
-  type SaveChanges,
   type SaveOutcome,
   type SaveRequest,
   type StopReason,
   encodedRequestBytes,
 } from './draft-save-queue'
 import { utf8Length } from './saved-body'
-import { NEW_DRAFT_FIELDS, SAVED_FIELDS, type SavedFields } from './saved-fields'
+import { NEW_DRAFT_FIELDS, SAVED_FIELDS, type SaveChanges, type SavedFields } from './saved-fields'
 import { createSavedRevisions } from './saved-revisions'
 
 const ID = '01JF0000000000000000000000'
