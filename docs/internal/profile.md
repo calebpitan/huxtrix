@@ -54,6 +54,16 @@ beside that account's posts.
 - **A user id is public.** `user.getByUsername` returns it, and `user.getByID` stays open because
   server components call tRPC without a session. Nothing may authorize a request by an id the client
   sends.
+- **One username rule, read one way only.** `isValidUsername` in
+  [`packages/content/src/username.ts`](../../packages/content/src/username.ts) is the rule for the
+  profile setup form, the profile editor, and `user.updateUsername`: at most 30 characters
+  (`USERNAME_MAX_LENGTH`, checked first), then `USERNAME_PATTERN`, a letter followed by letters and
+  digits in runs joined by single `_` or `.`. Each part of the pattern can match a character in only
+  one way, so a near miss is refused in one pass. The pattern it replaced,
+  `^[A-Za-z]+(?:[_.]?[A-Za-z0-9]+)*$`, accepted the same usernames but could split a run of letters
+  in exponentially many ways: 28 letters and a `!` took 1.7 s through `user.updateUsername` (#85).
+  `username.test.ts` checks that both patterns agree on every string of up to six characters over a
+  small alphabet.
 - **There is no `user.me` query yet.** Nothing in the app reads the email address. An account
   settings screen that shows it, or the linked sign-in methods, will need a query on
   `protectedProcedure`, and a server component can call that only once its tRPC calls carry the

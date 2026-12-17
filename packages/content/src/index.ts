@@ -4,3 +4,4 @@
 
 export * from './limits'
 export * from './tag'
+export * from './username'

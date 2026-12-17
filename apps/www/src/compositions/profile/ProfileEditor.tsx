@@ -3,6 +3,7 @@
 import { ComponentProps, SubmitEvent, useMemo } from 'react'
 
 import { zodResolver } from '@hookform/resolvers/zod'
+import { isValidUsername } from '@hux/content'
 
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
@@ -14,7 +15,7 @@ import { FormLabel, FormMessage } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
 import { Textarea } from '@/components/ui/textarea'
-import { USERNAME_REGEX, isUrl } from '@/lib/utils'
+import { isUrl } from '@/lib/utils'
 
 // Define the social media types based on the schema
 const SOCIAL_TYPES = {
@@ -30,7 +31,7 @@ type SocialType = keyof typeof SOCIAL_TYPES
 const profileFormSchema = z.object({
   givenName: z.string().min(1, 'First name is required'),
   familyName: z.string().min(1, 'Last name is required'),
-  username: z.string().regex(USERNAME_REGEX, 'Invalid username format'),
+  username: z.string().refine(isValidUsername, 'Invalid username format'),
   summary: z.string().max(500, 'Summary must be less than 500 characters').optional(),
   image: z
     .string()

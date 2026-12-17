@@ -96,3 +96,31 @@ describe('the user update procedures act on the signed-in caller alone (#64)', (
     expect(await readNames(tx, other.id)).toEqual(OTHER)
   })
 })
+
+describe('user.updateUsername applies the username rule (#85)', () => {
+  test.for([
+    { name: 'a near miss the old pattern took seconds on', username: `${'a'.repeat(28)}!` },
+    { name: 'a 100,000-character name', username: 'a'.repeat(100_000) },
+    { name: 'a 100,000-character near miss', username: `${'a'.repeat(100_000)}!` },
+    { name: 'one character over the limit', username: 'a'.repeat(31) },
+  ])('refuses $name as BAD_REQUEST, and changes nothing', async ({ username }, { tx }) => {
+    const me = await insertUser(tx, { username: CALLER.username })
+    const { caller, dispose } = await createTestCaller({ db: tx, session: testSession(me) })
+    onTestFinished(dispose)
+
+    await expect(caller.user.updateUsername({ data: { username } })).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+    })
+    expect((await readNames(tx, me.id))?.username).toBe(CALLER.username)
+  })
+
+  test('accepts a name of exactly 30 characters', async ({ tx }) => {
+    const me = await insertUser(tx, { username: CALLER.username })
+    const { caller, dispose } = await createTestCaller({ db: tx, session: testSession(me) })
+    onTestFinished(dispose)
+
+    const username = `a${'b1'.repeat(14)}c`
+    await caller.user.updateUsername({ data: { username } })
+    expect((await readNames(tx, me.id))?.username).toBe(username)
+  })
+})
