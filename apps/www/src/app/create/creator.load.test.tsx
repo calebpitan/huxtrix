@@ -90,6 +90,16 @@ test.for(['an article', 'a short post'] as const)(
   },
 )
 
+// jsdom lays nothing out, so this pins the rule that keeps the page from scrolling sideways rather
+// than measuring a width; the widths are checked in a browser.
+test('the notice heading carries [overflow-wrap:anywhere] and its section min-w-0, for a title with a long unbroken run (class pinned: jsdom cannot measure layout)', () => {
+  renderCreator({ ...loaded, title: `${'a_'.repeat(48)} and more`, bodyFormat: 99 })
+
+  const heading = screen.getByRole('heading', { name: /can’t be opened here$/ })
+  expect(heading.className).toContain('[overflow-wrap:anywhere]')
+  expect(heading.closest('section')?.className).toContain('min-w-0')
+})
+
 test('an untitled draft the editor cannot open is "This draft"', () => {
   renderCreator({ ...loaded, title: '', bodyFormat: 99 })
 
