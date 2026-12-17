@@ -5,5 +5,7 @@
 export * from './base'
 export * from './account/index'
 export * from './session/index'
+export * from './space/index'
+export * from './tag/index'
 export * from './user/index'
 export * from './verificationToken/index'

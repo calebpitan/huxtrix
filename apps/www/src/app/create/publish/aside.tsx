@@ -3,6 +3,7 @@
 import { FeedPreviewCard } from '@/compositions/card/FeedPreview'
 import { draftExcerpt, previewSpaceLabel } from '@/compositions/card/preview'
 import { useTextEditor } from '@/compositions/editor'
+import { useChosenSpace } from '@/compositions/editor/use-spaces'
 
 import { useSignedInAuthor } from '../signed-in-author'
 import { PublishPreviewButton } from './PublishPreviewButton'
@@ -12,6 +13,7 @@ import { PublishFeedNote } from './feed-note'
 export function PublishAside() {
   const { draft } = useTextEditor()
   const author = useSignedInAuthor()
+  const chosen = useChosenSpace()
 
   return (
     <div className="sticky top-0 flex w-full flex-col">
@@ -24,7 +26,7 @@ export function PublishAside() {
           author={{ name: author.name, initials: author.initials, avatarUrl: author.avatarUrl }}
           title={draft.title}
           summary={draftExcerpt(draft)}
-          space={previewSpaceLabel(draft.spaceId)}
+          space={previewSpaceLabel(chosen.kind === 'chosen' ? chosen.space : undefined)}
           coverUrl={draft.coverUrl}
         />
         <PublishFeedNote />

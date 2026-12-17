@@ -1,6 +1,6 @@
 'use client'
 
-import { useTextEditor } from '@/compositions/editor'
+import { useChosenSpace } from '@/compositions/editor/use-spaces'
 
 const TECH_GUIDELINES = [
   'Show your work with code, steps or screenshots.',
@@ -11,10 +11,11 @@ const TECH_GUIDELINES = [
 const SHARED_PLACEHOLDER = 'Guidelines for this space will go here.'
 
 export function SpaceGuidelines() {
-  const { draft } = useTextEditor()
-  if (!draft.spaceId) return null
+  const chosen = useChosenSpace()
+  if (chosen.kind !== 'chosen') return null
 
-  const lines = draft.spaceId === 'Tech' ? TECH_GUIDELINES : [SHARED_PLACEHOLDER]
+  // Fixed copy keyed by slug until spaces can be edited.
+  const lines = chosen.space.slug === 'tech' ? TECH_GUIDELINES : [SHARED_PLACEHOLDER]
 
   return (
     <section className="bg-muted/30 rounded-2xl p-5">

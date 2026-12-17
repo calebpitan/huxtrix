@@ -4,12 +4,14 @@ import { Button } from '@/components/ui/button'
 import { FeedPreviewCard } from '@/compositions/card/FeedPreview'
 import { draftExcerpt, previewSpaceLabel } from '@/compositions/card/preview'
 import { useTextEditor } from '@/compositions/editor'
+import { useChosenSpace } from '@/compositions/editor/use-spaces'
 
 import { useSignedInAuthor } from '../signed-in-author'
 
 export function InTheFeed() {
   const { draft, state, toggleMode } = useTextEditor()
   const author = useSignedInAuthor()
+  const chosen = useChosenSpace()
   const previewing = state.mode === 'preview'
 
   return (
@@ -24,7 +26,7 @@ export function InTheFeed() {
         author={{ name: author.name, initials: author.initials, avatarUrl: author.avatarUrl }}
         title={draft.title}
         summary={draftExcerpt(draft)}
-        space={previewSpaceLabel(draft.spaceId)}
+        space={previewSpaceLabel(chosen.kind === 'chosen' ? chosen.space : undefined)}
         coverUrl={draft.coverUrl}
         media={draft.media}
       />

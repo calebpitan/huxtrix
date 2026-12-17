@@ -2,7 +2,9 @@
 
 import { createContext, use, useCallback, useState } from 'react'
 
-import { useTextEditor } from '@/compositions/editor'
+import { useTextEditor } from '@/compositions/editor/TextEditorProvider'
+import { resolveChosenSpace } from '@/compositions/editor/chosen-space'
+import { useSpaces } from '@/compositions/editor/use-spaces'
 
 import { ConfirmPostDialog } from '../confirm-post-dialog'
 
@@ -27,18 +29,21 @@ interface PublishRequestProviderProps {
 
 export function PublishRequestProvider({ children }: PublishRequestProviderProps) {
   const editor = useTextEditor()
+  // Also warms the space list for every route under /create.
+  const { spaces, state } = useSpaces()
   const [attempted, setAttempted] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
 
   const requestPublish = useCallback(() => {
     const draft = editor.draftRef.current
     if (draft.type !== 'article') return
-    if (draft.title.trim().length === 0 || draft.spaceId === null) {
+    const space = resolveChosenSpace(draft.spaceId, spaces, state)
+    if (draft.title.trim().length === 0 || space.kind !== 'chosen') {
       setAttempted(true)
       return
     }
     setConfirmOpen(true)
-  }, [editor.draftRef])
+  }, [editor.draftRef, spaces, state])
 
   return (
     <PublishRequestContext value={{ attempted, requestPublish }}>

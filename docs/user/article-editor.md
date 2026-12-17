@@ -26,7 +26,9 @@ an image. The space chip reads “Choose a space” until you pick one. Opening 
 and up to twenty spaces. Today those are Tech, Food, DIY, Productivity, Home, Life, and Maths &
 Science. Each one shows a member count. Maths & Science shows 115k members. Typing a name finds a
 space even when it was not among those twenty. The chip then shows the name you picked, such as
-Tech.
+Tech. While the list of spaces loads, opening the chip says “Loading spaces…”, and a chip whose
+space is not known yet reads “Loading space…”. If the list cannot be loaded, the menu says “Couldn't
+load spaces.” and offers Try again.
 
 Add cover picks an image from your computer and shows it on the chip. Choose the image again to
 replace it, or remove it. Reloading the page clears the image. It is not uploaded.

@@ -3,4 +3,6 @@
  */
 
 export * from './app'
+export * from './space/index'
+export * from './tag/index'
 export * from './user/index'

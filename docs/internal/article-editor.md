@@ -25,9 +25,9 @@ when no one is signed in, so the tab reads "Sign in needed — Huxtrix" and not 
 page added under `create/` with a title does the same. See [Error pages](error-pages.md).
 
 `draft.body` is the serialized Plate value. An editor with no text and no image node stores `''`.
-Title and subtitle are `draft.title` and `draft.subtitle`. `spaceId` is the category name from the
-writing-column menu, or null. `coverUrl` is a session object URL, or null. `media` is the short-post
-gallery, documented in [Short post](short-post.md).
+Title and subtitle are `draft.title` and `draft.subtitle`. `spaceId` is the id (a ULID) of a row
+from `space.list`, or null. See [Spaces and tags](spaces-and-tags.md). `coverUrl` is a session
+object URL, or null. `media` is the short-post gallery, documented in [Short post](short-post.md).
 
 [`creator.tsx`](../../apps/www/src/app/create/creator.tsx) puts the header and the article editor in
 one `max-w-4xl` column. When `draft.type` is `post`, that column is the short post composer instead.
@@ -104,9 +104,12 @@ Other pages keep `w-64`. It stays hidden below `xl`.
 The panel is [`article-context/panel.tsx`](../../apps/www/src/app/create/article-context/panel.tsx).
 It stacks Posting to, space guidelines, the outline, and drafts.
 [`SpaceMenu`](../../apps/www/src/compositions/editor/SpaceMenu.tsx) is the same popover the
-writing-column chip opens. Change is a second trigger and sets `spaceId`. The posting row shows the
-space icon, name, and member string. Maths & Science omits the count. Joined is a static label.
-Guidelines render only after a space is chosen. Tech uses three fixed lines. Every other space uses
+writing-column chip opens. Change is a second trigger and sets `spaceId`. The chip, the posting row,
+and the guidelines read `useChosenSpace()`
+([`use-spaces.ts`](../../apps/www/src/compositions/editor/use-spaces.ts)), so an id that the loaded
+list does not hold counts as no space. The posting row shows the space icon, name, and member
+string. Maths & Science (`maths-and-science`) omits the count. Joined is a static label. Guidelines
+render only after a space is chosen. Tech (`tech`) uses three fixed lines. Every other space uses
 one shared placeholder. The outline reads top-level `h1`, `h2`, and `h3` nodes from the article
 editor. Drafts is the heading and “No drafts yet”.
 
@@ -174,11 +177,12 @@ non-empty. Routes under `/create` stay inside the draft, so `/create/publish` do
   came before the spaces table (#67), so the table, its `space_id` columns, and the `space` router
   never carry another name, and no migration renames a column. The draft lives only in React state,
   so no value stored under the old name needed migrating.
-- **`spaceId` is the category name.** The combobox copies the six home-category member strings and
-  adds Maths & Science as `115k members`. That count is a menu label, not a membership record. An
-  empty search shows the first twenty in that written order, which stands in for frequently used,
-  because nothing records access. A search filters the whole list, so a name past those twenty can
-  still be chosen. It is not a membership catalog, and it does not import the home page.
+- **`spaceId` is the space's id.** The menu lists `space.list`, in its order (the ids' order, which
+  the seed chose to match the old written list). An empty search shows the first twenty, which
+  stands in for frequently used, because nothing records access. A search filters the whole list.
+  Icons and member strings are not in the table: they live in
+  [`space-presentation.ts`](../../apps/www/src/compositions/editor/space-presentation.ts), keyed by
+  slug, and a slug without an entry gets a fallback icon. See [Spaces and tags](spaces-and-tags.md).
 - **The space and cover chips are 40px.** Both triggers are `Button` `size="lg"` (`h-10`) with
   `rounded-full`. Their fill is transparent, so the page color shows through the border. The outline
   variant’s dark fill is a tint, and the article screen does not use it. The empty cover chip stays
@@ -259,7 +263,14 @@ non-empty. Routes under `/create` stay inside the draft, so `/create/publish` do
   editor is read-only there, and the same select still moves the caret.
 - **Change shares the chip’s menu.** One list supplies both triggers, including the `115k members`
   label on Maths & Science. The posting row hides that count. Joined does not send a request.
-  Guidelines are placeholder copy, hidden until a space is selected.
+  Guidelines are placeholder copy keyed by slug, hidden until a space is chosen.
+- **One function decides the chosen space.** `resolveChosenSpace` in
+  [`chosen-space.ts`](../../apps/www/src/compositions/editor/chosen-space.ts) takes the draft's id,
+  the list, and its state. No id is none. An id the list holds is chosen. An id while the list loads
+  is pending, and the chip reads “Loading space…” rather than “Choose a space”, which would be
+  false. An id a loaded (or failed) list does not hold is none, so a draft that names a removed
+  space asks for a space again. The chip, the posting row, the guidelines, the checklist, the feed
+  card, and the publish check all use it.
 - **The create aside is wider than the home one.** The shared layout still defaults the right-hand
   slot to `w-64`. Create passes `contextClassName` so the article panel is `w-100` (400px). The
   writing column already shrinks, and the home page’s Popular list stays at the default width.

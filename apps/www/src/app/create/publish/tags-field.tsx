@@ -2,44 +2,40 @@
 
 import { type KeyboardEvent, useLayoutEffect, useRef, useState } from 'react'
 
+import { TAG_LIMIT, TAG_MAX_LENGTH, normalizeTag, sameTag } from '@hux/content'
+
 import { Command as CommandPrimitive } from 'cmdk'
 import { X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Command, CommandItem, CommandList } from '@/components/ui/command'
-import { useTextEditor } from '@/compositions/editor'
+import { useTextEditor } from '@/compositions/editor/TextEditorProvider'
 import { cn } from '@/lib/utils'
 
-import { tagSuggestions } from './tag-suggestions'
-
-const TAG_LIMIT = 5
-
-function sameTag(a: string, b: string) {
-  return a.toLowerCase() === b.toLowerCase()
-}
+import { useSuggestedTags } from './use-suggested-tags'
 
 export function PublishTagsField() {
   const { draft, updateDraft } = useTextEditor()
   const inputRef = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState('')
-  const [created, setCreated] = useState<string[]>(() =>
-    draft.tags.filter((tag) => !tagSuggestions.some((item) => sameTag(item, tag))),
-  )
+  // Tags made this session that the catalog does not hold yet. They stay suggestable.
+  const [created, setCreated] = useState<string[]>(() => [...draft.tags])
   const [overLimit, setOverLimit] = useState(false)
+  const { prefix, suggestions, failed } = useSuggestedTags(query)
   const count = draft.tags.length
-  const trimmed = query.trim()
-  const known = [...tagSuggestions, ...created]
-  const available = known.filter((tag) => !draft.tags.some((selected) => sameTag(selected, tag)))
-  const matches = trimmed
-    ? available.filter((tag) => tag.toLowerCase().includes(trimmed.toLowerCase()))
-    : []
-  const exact =
-    known.some((tag) => sameTag(tag, trimmed)) || draft.tags.some((tag) => sameTag(tag, trimmed))
-  const showCreate = trimmed.length > 0 && !exact
-  const open = !overLimit && trimmed.length > 0 && (matches.length > 0 || showCreate)
+  const chosen = (tag: string) => draft.tags.some((selected) => sameTag(selected, tag))
+  const catalogMatches = suggestions.map((tag) => tag.slug)
+  const createdMatches = created.filter(
+    (tag) => tag.startsWith(prefix) && !catalogMatches.includes(tag),
+  )
+  const matches = prefix ? [...catalogMatches, ...createdMatches].filter((tag) => !chosen(tag)) : []
+  const labels = new Map(suggestions.map((tag) => [tag.slug, tag.name]))
+  const exact = catalogMatches.includes(prefix) || created.includes(prefix) || chosen(prefix)
+  const showCreate = prefix.length > 0 && !exact
+  const open = !overLimit && prefix.length > 0 && (matches.length > 0 || showCreate || failed)
 
   function addTag(raw: string) {
-    const tag = raw.trim()
+    const tag = normalizeTag(raw)
     if (!tag) return
     if (draft.tags.length >= TAG_LIMIT) {
       setOverLimit(true)
@@ -48,16 +44,15 @@ export function PublishTagsField() {
     }
 
     setOverLimit(false)
-    const canonical = known.find((item) => sameTag(item, tag)) ?? tag
-    if (draft.tags.some((item) => sameTag(item, canonical))) {
+    if (chosen(tag)) {
       setQuery('')
       return
     }
 
-    if (!known.some((item) => sameTag(item, canonical))) {
-      setCreated((current) => [...current, canonical])
+    if (!catalogMatches.includes(tag) && !created.includes(tag)) {
+      setCreated((current) => [...current, tag])
     }
-    updateDraft({ tags: [...draft.tags, canonical] })
+    updateDraft({ tags: [...draft.tags, tag] })
     setQuery('')
   }
 
@@ -127,6 +122,7 @@ export function PublishTagsField() {
             onValueChange={handleValueChange}
             onKeyDown={handleKeyDown}
             placeholder="Add a tag"
+            maxLength={TAG_MAX_LENGTH}
             aria-label="Add a tag"
             role="combobox"
             aria-expanded={open}
@@ -146,13 +142,18 @@ export function PublishTagsField() {
           >
             {matches.map((tag) => (
               <CommandItem key={tag} value={tag} onSelect={() => addTag(tag)}>
-                {tag}
+                {labels.get(tag) ?? tag}
               </CommandItem>
             ))}
             {showCreate ? (
-              <CommandItem value={trimmed} onSelect={() => addTag(trimmed)}>
-                Create &quot;{trimmed}&quot;
+              <CommandItem value={`create:${prefix}`} onSelect={() => addTag(prefix)}>
+                Create &quot;{prefix}&quot;
               </CommandItem>
+            ) : null}
+            {failed ? (
+              <p role="status" className="text-muted-foreground px-2 py-1.5 text-sm">
+                Suggestions unavailable
+              </p>
             ) : null}
           </CommandList>
         ) : null}
@@ -160,7 +161,7 @@ export function PublishTagsField() {
 
       {overLimit ? (
         <p id="publish-tag-limit" role="alert" className="text-destructive text-sm">
-          You can add up to 5 tags.
+          You can add up to {TAG_LIMIT} tags.
         </p>
       ) : null}
     </section>

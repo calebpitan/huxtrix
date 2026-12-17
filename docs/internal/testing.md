@@ -70,7 +70,9 @@ database:
    are off, and `max_connections` is 300. Docker picks the host port and the container name. On a
    local engine the port is published on `127.0.0.1` only.
 3. It creates `hux_template` and applies `./drizzle` with drizzle-orm's migrator. Migrations go in
-   `public.__drizzle_migrations`, as `drizzle.config.ts` sets.
+   `public.__drizzle_migrations`, as `drizzle.config.ts` sets. `snapshotSeedRows()` (`src/seed.ts`)
+   then copies every `public` table that holds rows (the rows a migration seeded, such as the seven
+   spaces) into the schema `hux_seed`. It names no table.
 4. It hands the address to the workers with `provide('huxPostgres', ...)`, and stops the container
    on teardown. Testcontainers' reaper removes the container if the process dies first. The reaper
    container itself stays for about 10 seconds after the run and then exits, so `docker ps` shows it
@@ -105,11 +107,22 @@ export const test = createDatabaseTest({
 
 A test asks for a fixture by name, and only the fixtures it names are set up.
 
-| Fixture    | Scope | What it is                                                                                                             | Use it for                                                                                                                                                    |
-| ---------- | ----- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `database` | file  | `{ db, handle }`: the root handle on the file's database, and its name, URL, `truncate()`, and `drop()`                | reading from a second connection, or truncating by hand                                                                                                       |
-| `tx`       | test  | a transaction that is rolled back after the test                                                                       | repositories, use cases, and procedures that take a session and do not open their own transaction. A nested `tx.transaction()` becomes a savepoint and works. |
-| `db`       | test  | the root handle (`Database`). Writes commit, and every table except the migrations journal is truncated after the test | code that commits or opens its own transaction: the route handler, concurrent saves, publish                                                                  |
+| Fixture    | Scope | What it is                                                                                                                                           | Use it for                                                                                                                                                    |
+| ---------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `database` | file  | `{ db, handle }`: the root handle on the file's database, and its name, URL, `truncate()`, and `drop()`                                              | reading from a second connection, or truncating by hand                                                                                                       |
+| `tx`       | test  | a transaction that is rolled back after the test                                                                                                     | repositories, use cases, and procedures that take a session and do not open their own transaction. A nested `tx.transaction()` becomes a savepoint and works. |
+| `db`       | test  | the root handle (`Database`). Writes commit. After the test every table except the migrations journal is truncated, and the seeded rows are put back | code that commits or opens its own transaction: the route handler, concurrent saves, publish                                                                  |
+
+Seeded rows. The migrations seed rows (the seven spaces and the ten starter tags), so every test
+database starts with them. In rollback mode they are always there. In commit mode, `truncate()`
+empties the tables and puts the seeded rows back from `hux_seed`, in one transaction. After a
+commit-mode test the database holds what the migrations seeded, and nothing else. A test that
+changes a seeded row in commit mode finds it restored in the next test.
+
+The restore inserts with `session_replication_role = replica`, so foreign keys between seeded tables
+do not depend on insert order. Setting it needs a superuser. The container's user is one; if the
+harness is ever pointed at a user that is not, `truncate()` fails with a `SeedRestoreError` that
+says so.
 
 Rules for commit mode:
 
@@ -150,6 +163,12 @@ tested in rollback mode. Use commit mode.
   them.
 
 - `insertAccount(db, userId, overrides)` inserts a Google OIDC `accounts` row for that user.
+- `insertSpace(db, overrides)` inserts one more `spaces` row. The slug `space-<id>` and the name
+  `Space <id>` derive from a fresh ULID, so they never collide with a seeded space. A test that only
+  needs a space can use a seeded one instead, such as `tech`.
+- `insertTag(db, overrides)` inserts a `tags` row with the slug `tag-<id>` and `name` equal to the
+  slug. Seeded tags (`git`, `vscode`, ...) are already there; choose slugs that do not start with a
+  seeded slug when a test counts prefix matches.
 
 To read a row back with raw SQL:
 
@@ -281,6 +300,27 @@ DOM after each test.
   and `*.svg?url` a stub URL (`apps/www/test/stubs/`), matching the SVGR rules in `next.config.ts`.
 - **Timers.** Use `vi.useFakeTimers()` instead of waiting, as `src/hooks/use-debounce.test.tsx`
   does.
+- **tRPC and React Query.** `createTestTRPC()` from `apps/www/test/trpc.tsx` returns a `wrapper`
+  that renders under `QueryClientProvider` and `TRPCProvider` from `@hux/trpc/react`, as the app
+  does, with a client whose only link hands each call to the test. Nothing reaches a network.
+  `calls` lists every call in order, and `callsTo(path)` those to one procedure. Each call has
+  `input`, `resolve(data)`, and `reject(message)`, so the test answers calls in any order, which is
+  how a race between two requests is tested. Queries do not retry, so a rejected call fails at once.
+  ```tsx
+  const trpc = createTestTRPC()
+  const { result } = renderHook(() => useSpaces(), { wrapper: trpc.wrapper })
+  await waitFor(() => expect(trpc.callsTo('space.list')).toHaveLength(1))
+  act(() => trpc.callsTo('space.list')[0]?.resolve(rows))
+  ```
+  See `src/app/create/publish/use-suggested-tags.test.tsx` and
+  `src/compositions/editor/use-spaces.test.tsx`. A component test may instead mock the hook it
+  reads.
+- **The draft.** `EditorTestProvider` from `apps/www/test/editor.tsx` is the real
+  `TextEditorProvider`, starting from the default draft with a `draft` prop applied, and renders the
+  draft as JSON; `readDraft(screen.getByTestId('draft'))` reads it back. `apps/www/test/spaces.ts`
+  holds the seven spaces as `space.list` sends them.
+- **Layout APIs.** `test/setup-dom.ts` stubs `ResizeObserver` and `scrollIntoView`, which jsdom
+  lacks and cmdk and Radix call.
 
 ### Why the development database cannot be reached
 

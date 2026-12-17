@@ -1,4 +1,5 @@
-import { AccountRepository, DatabaseSession, UserRepository } from '@hux/datasource'
+import { AccountRepository, DatabaseSession, SpaceRepository } from '@hux/datasource'
+import { TagRepository, UserRepository } from '@hux/datasource'
 import { LoggerLayer } from '@hux/logger/effect'
 
 import { Context, Layer, ManagedRuntime } from 'effect'
@@ -8,6 +9,8 @@ import {
   AuthMiddlewareDep,
   DatabaseDep,
   DatabaseSessionDep,
+  SpaceRepositoryDep,
+  TagRepositoryDep,
   UserRepositoryDep,
 } from '../services/injection'
 import type { TRPCSessionFn } from './createContext'
@@ -38,11 +41,18 @@ export function createTRPCRuntime(options: TRPCRuntimeOptions) {
 export type TRPCRuntime = ReturnType<typeof createTRPCRuntime>
 
 /** The services a procedure gets for the session it runs on. */
-export type SessionServices = DatabaseSessionDep | UserRepositoryDep | AccountRepositoryDep
+export type SessionServices =
+  | DatabaseSessionDep
+  | UserRepositoryDep
+  | AccountRepositoryDep
+  | SpaceRepositoryDep
+  | TagRepositoryDep
 
 /** Builds the session services on `session`: a mutation's transaction, or the root handle. */
 export function createSessionContext(session: DatabaseSession): Context.Context<SessionServices> {
   const withSession = Context.make(DatabaseSessionDep, session)
   const withUsers = Context.add(withSession, UserRepositoryDep, new UserRepository(session))
-  return Context.add(withUsers, AccountRepositoryDep, new AccountRepository(session))
+  const withAccounts = Context.add(withUsers, AccountRepositoryDep, new AccountRepository(session))
+  const withSpaces = Context.add(withAccounts, SpaceRepositoryDep, new SpaceRepository(session))
+  return Context.add(withSpaces, TagRepositoryDep, new TagRepository(session))
 }

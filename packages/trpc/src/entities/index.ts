@@ -3,4 +3,6 @@
  */
 
 export * from './base'
+export * from './space'
+export * from './tag'
 export * from './user'

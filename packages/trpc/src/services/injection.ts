@@ -1,4 +1,5 @@
-import { AccountRepository, DatabaseSession, UserRepository } from '@hux/datasource'
+import { AccountRepository, DatabaseSession, SpaceRepository } from '@hux/datasource'
+import { TagRepository, UserRepository } from '@hux/datasource'
 
 import { Context } from 'effect'
 
@@ -30,3 +31,13 @@ export class AccountRepositoryDep extends Context.Service<
   AccountRepositoryDep,
   AccountRepository<DatabaseSession>
 >()('AccountRepositoryDep') {}
+
+export class SpaceRepositoryDep extends Context.Service<
+  SpaceRepositoryDep,
+  SpaceRepository<DatabaseSession>
+>()('SpaceRepositoryDep') {}
+
+export class TagRepositoryDep extends Context.Service<
+  TagRepositoryDep,
+  TagRepository<DatabaseSession>
+>()('TagRepositoryDep') {}

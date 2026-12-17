@@ -1,7 +1,8 @@
 import { DrizzleConfig } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/postgres-js'
 
-import { AccountModel, SessionModel, UserModel, VerificationTokenModel } from './schema'
+import { AccountModel, SessionModel, SpaceModel, TagModel, UserModel } from './schema'
+import { VerificationTokenModel } from './schema'
 import { AccountRelations, SessionRelations, UserRelations } from './schema'
 import { Schema } from './type'
 
@@ -14,6 +15,8 @@ export function datasource(url: string, config: Pick<DrizzleConfig, 'logger'> = 
       accountRelations: AccountRelations,
       session: SessionModel.table,
       sessionRelations: SessionRelations,
+      space: SpaceModel.table,
+      tag: TagModel.table,
       user: UserModel.table,
       userRelations: UserRelations,
       verificationToken: VerificationTokenModel.table,

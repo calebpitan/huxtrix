@@ -3,4 +3,6 @@
  */
 
 export * from './injection'
+export * from './space/index'
+export * from './tag/index'
 export * from './user/index'
