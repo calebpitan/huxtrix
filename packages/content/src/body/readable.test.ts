@@ -5,6 +5,7 @@ import {
   CODE_HIGHLIGHT_MAX_POST,
   EQUATION_MAX_COUNT,
   EQUATION_MAX_LENGTH,
+  EQUATION_MAX_POST,
   READABLE_MAX_DEPTH,
   READABLE_MAX_NODES,
 } from './limits'
@@ -276,6 +277,12 @@ describe('links', () => {
     ])
   })
 
+  test('a user name and password in the address are dropped', () => {
+    expect(nodes(link('https://user:secret@example.test/a'))).toEqual([
+      p(t('go '), { type: 'a', url: 'https://example.test/a', children: [t('here')] }),
+    ])
+  })
+
   test('a mailto link is kept', () => {
     expect(nodes(link('mailto:ada@example.test'))[0]).toMatchObject({
       children: [t('go '), { type: 'a', url: 'mailto:ada@example.test' }],
@@ -363,6 +370,65 @@ describe('suggestions and comments', () => {
         { type: 'p', suggestion: { id: 'h', type: 'insert' }, children: [t('inserted block')] },
       ]),
     ).toEqual([p(t('kept '), t('inserted')), p(t('inserted block'))])
+  })
+
+  const removed = { suggestion: { id: 's', type: 'remove', userId: 'u' } }
+  const lic = (text: string, extra = {}) => ({ type: 'lic', ...extra, children: [t(text)] })
+
+  test('a removed list item is not drawn', () => {
+    expect(
+      nodes([
+        {
+          type: 'ul',
+          children: [
+            { type: 'li', children: [lic('kept')] },
+            { type: 'li', ...removed, children: [lic('removed li')] },
+          ],
+        },
+      ]),
+    ).toEqual([{ type: 'ul', children: [{ type: 'li', children: [lic('kept')] }] }])
+  })
+
+  test('a removed line or paragraph inside a list item is not drawn', () => {
+    const result = nodes([
+      {
+        type: 'ul',
+        children: [
+          {
+            type: 'li',
+            children: [
+              lic('kept'),
+              lic('removed lic', removed),
+              { type: 'p', ...removed, children: [t('removed p')] },
+            ],
+          },
+        ],
+      },
+    ])
+    expect(JSON.stringify(result)).toContain('kept')
+    expect(JSON.stringify(result)).not.toContain('removed')
+  })
+
+  test('a removed link and a removed inline equation are not drawn', () => {
+    expect(
+      nodes([
+        p(
+          t('kept'),
+          { type: 'a', url: 'https://x.test', ...removed, children: [t('removed link')] },
+          { type: 'inline_equation', texExpression: 'removed', ...removed, children: [t('')] },
+        ),
+      ]),
+    ).toEqual([p(t('kept'))])
+  })
+
+  test('a removed block inside text that is flattened is left out', () => {
+    const result = nodes([
+      {
+        type: 'callout',
+        children: [t('kept '), { type: 'mention', ...removed, children: [t('removed')] }],
+      },
+    ])
+    expect(JSON.stringify(result)).not.toContain('removed')
   })
 
   test('comment marks are dropped and leave plain text', () => {
@@ -519,13 +585,72 @@ describe('budgets', () => {
     expect(() => readableBody([nest(100_000)], 1, NO_IMAGES)).not.toThrow()
   })
 
-  test('more than 20,000 nodes is cut and marked truncated', () => {
-    expect(READABLE_MAX_NODES).toBe(20_000)
-    // 15,000 paragraphs of one leaf are 30,000 nodes: the first 10,000 paragraphs are read.
-    const body = Array.from({ length: 15_000 }, () => p(t('x')))
+  /** The deepest chain of `children` in a value. Iterative, so a deep result cannot overflow it. */
+  function depthOf(value: unknown): number {
+    let deepest = 0
+    const stack: Array<[unknown, number]> = [[value, 0]]
+    while (stack.length > 0) {
+      const [node, depth] = stack.pop() ?? [null, 0]
+      deepest = Math.max(deepest, depth)
+      if (Array.isArray(node)) for (const item of node) stack.push([item, depth])
+      else if (typeof node === 'object' && node !== null && 'children' in node) {
+        stack.push([node.children, depth + 1])
+      }
+    }
+    return deepest
+  }
+
+  /** A list straight inside a list, `levels` deep, with an item at the bottom. */
+  function listInList(levels: number): unknown {
+    let node: unknown = { type: 'li', children: [{ type: 'lic', children: [t('bottom')] }] }
+    node = { type: 'ul', children: [node] }
+    for (let i = 1; i < levels; i++) node = { type: 'ul', children: [node] }
+    return node
+  }
+
+  // Each list level is two levels of output (`ul > li > ul`), so the bound is twice the depth.
+  test.each([33, 1_000])(
+    'a list straight inside a list, %d levels deep, is cut at the depth bound and keeps its text',
+    (levels) => {
+      const result = read([listInList(levels)])
+      expect(depthOf(result.nodes)).toBeLessThanOrEqual(2 * READABLE_MAX_DEPTH + 4)
+      expect(JSON.stringify(result.nodes)).toContain('bottom')
+    },
+  )
+
+  test('a list straight inside a list, 100,000 levels deep, neither throws nor nests past the bound', () => {
+    let result: ReturnType<typeof read> | undefined
+    expect(() => {
+      result = read([listInList(100_000)])
+    }).not.toThrow()
+    expect(depthOf(result?.nodes)).toBeLessThanOrEqual(2 * READABLE_MAX_DEPTH + 4)
+    // Its text is past the node budget, so the body is cut.
+    expect(result?.truncated).toBe(true)
+  })
+
+  test('a link inside a link, 100,000 deep, does not overflow the stack', () => {
+    let node: unknown = t('inner')
+    for (let i = 0; i < 100_000; i++) {
+      node = { type: 'a', url: 'https://x.test', children: [node] }
+    }
+    expect(() => readableBody([p(node)], 1, NO_IMAGES)).not.toThrow()
+  })
+
+  test('a link inside a link, 1,000 deep, is cut at the depth bound', () => {
+    let node: unknown = t('inner')
+    for (let i = 0; i < 1_000; i++) node = { type: 'a', url: 'https://x.test', children: [node] }
+    const result = read([p(node)])
+    expect(depthOf(result.nodes)).toBeLessThanOrEqual(READABLE_MAX_DEPTH + 4)
+    expect(JSON.stringify(result.nodes)).toContain('inner')
+  })
+
+  test('more than 5,000 nodes is cut and marked truncated', () => {
+    expect(READABLE_MAX_NODES).toBe(5_000)
+    // 4,000 paragraphs of one leaf are 8,000 nodes: the first 2,500 paragraphs are read.
+    const body = Array.from({ length: 4_000 }, () => p(t('x')))
     const result = read(body)
     expect(result.truncated).toBe(true)
-    expect(result.nodes).toHaveLength(10_000)
+    expect(result.nodes).toHaveLength(2_500)
   })
 
   test('a body under the node budget is not truncated', () => {
@@ -550,16 +675,17 @@ describe('budgets', () => {
     ])
   })
 
-  test('the post equation source budget is shared by all equations', () => {
+  test('the post equation source budget, 10,000 characters, is shared by all equations', () => {
+    expect([EQUATION_MAX_LENGTH, EQUATION_MAX_POST]).toEqual([4_000, 10_000])
     const tex = 'y'.repeat(EQUATION_MAX_LENGTH)
-    const body = Array.from({ length: 13 }, () => ({
+    const body = Array.from({ length: 3 }, () => ({
       type: 'equation',
       texExpression: tex,
       children: [t('')],
     }))
-    // 12 × 4,000 = 48,000 fits in 50,000; the 13th would pass it.
+    // 2 × 4,000 = 8,000 fits in 10,000; the third would pass it.
     const result = nodes(body)
-    expect(result.filter((node) => node.type === 'equation')).toHaveLength(12)
+    expect(result.filter((node) => node.type === 'equation')).toHaveLength(2)
   })
 
   const code = (chars: number, lang = 'typescript'): unknown => ({
@@ -569,6 +695,10 @@ describe('budgets', () => {
   })
   const langOf = (block: ReadableBlock | undefined) =>
     block?.type === 'code_block' ? block.lang : 'not code'
+
+  test('the code budgets are 5,000 characters a block and 10,000 a post', () => {
+    expect([CODE_HIGHLIGHT_MAX_BLOCK, CODE_HIGHLIGHT_MAX_POST]).toEqual([5_000, 10_000])
+  })
 
   test('a code block over its size is drawn without colours', () => {
     expect(langOf(nodes([code(CODE_HIGHLIGHT_MAX_BLOCK + 1)])[0])).toBeUndefined()

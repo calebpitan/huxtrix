@@ -54,9 +54,10 @@ describe('isValidUsername', () => {
     },
   )
 
-  test('accepts the maximum length and refuses one more', () => {
-    expect(isValidUsername('a'.repeat(USERNAME_MAX_LENGTH))).toBe(true)
-    expect(isValidUsername('a'.repeat(USERNAME_MAX_LENGTH + 1))).toBe(false)
+  test('accepts 30 characters and refuses 31', () => {
+    expect(USERNAME_MAX_LENGTH).toBe(30)
+    expect(isValidUsername('a'.repeat(30))).toBe(true)
+    expect(isValidUsername('a'.repeat(31))).toBe(false)
   })
 
   test('refuses a 100,000-character input', () => {

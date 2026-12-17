@@ -36,11 +36,12 @@ import {
  * an image is drawn only from `images` (the post's own ready assets) by its `assetId`, a code
  * block keeps only a language the editor's picker offers, and an indent-style list becomes a
  * classic list, so no stored string reaches a `style`. Suggestions are accepted: a suggested
- * removal is dropped, never shown as text. A type this code does not know is shown as its text.
- * Depth, node count, equations and coloured code each have a budget (`./limits`).
+ * removal is dropped at any level, never shown as text. A type this code does not know is shown
+ * as its text. Depth, node count, equations and coloured code each have a budget (`./limits`).
  *
- * It never throws for any JSON value. Recursion is bounded by `READABLE_MAX_DEPTH`; text deeper
- * than that is collected without recursion.
+ * It never throws for any JSON value. Every recursive path (blocks, inlines, list items, lists in
+ * lists) stops at `READABLE_MAX_DEPTH` and the node budget; text deeper than that is collected
+ * without recursion.
  */
 export function readableBody(
   body: unknown,
@@ -128,7 +129,11 @@ function readableUrl(value: unknown): string | null {
   } catch {
     return null
   }
-  return LINK_PROTOCOLS.has(url.protocol) ? url.href : null
+  if (!LINK_PROTOCOLS.has(url.protocol)) return null
+  // A user name or password in an address is never shown to a reader.
+  url.username = ''
+  url.password = ''
+  return url.href
 }
 
 function readableDate(node: Rec): string {
@@ -193,6 +198,7 @@ class Reader {
         if (!isRemovedLeaf(item)) parts.push(item.text as string)
         continue
       }
+      if (isRemovedBlock(item)) continue
       if (item.type === 'date') {
         parts.push(readableDate(item))
         continue
@@ -216,6 +222,10 @@ class Reader {
       if (isLeaf(child)) {
         if (!this.#take()) break
         if (!isRemovedLeaf(child)) out.push({ text: child.text as string, ...marksOf(child) })
+        continue
+      }
+      if (isRemovedBlock(child)) {
+        if (!this.#take()) break
         continue
       }
 
@@ -310,13 +320,23 @@ class Reader {
     for (const child of childrenOf(node)) {
       if (this.truncated) break
       if (!isRecord(child)) continue
+      if (isRemovedBlock(child)) {
+        if (!this.#take()) break
+        continue
+      }
       if (child.type === 'li' && !isLeaf(child)) {
         if (!this.#take()) break
         items.push(this.#item(child, kind, depth + 1))
         continue
       }
       if (typeof child.type === 'string' && LIST_TYPES.has(child.type) && !isLeaf(child)) {
-        // A list straight inside a list belongs to the item before it.
+        // A list straight inside a list belongs to the item before it. Past the depth bound it is
+        // one item of its text, like every other kind of nesting.
+        if (depth >= READABLE_MAX_DEPTH) {
+          const text = this.text(child)
+          if (text) items.push({ type: 'li', children: [lic([{ text }])] })
+          continue
+        }
         if (!this.#take()) break
         const nested = this.#list(child, child.type as ReadableList['type'], depth + 1)
         if (!nested) continue
@@ -346,6 +366,10 @@ class Reader {
       }
       flush()
       const record = child as Rec
+      if (isRemovedBlock(record)) {
+        if (!this.#take()) break
+        continue
+      }
       if (depth >= READABLE_MAX_DEPTH) {
         children.push(lic([{ text: this.text(record) }]))
         continue
