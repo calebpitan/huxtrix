@@ -205,10 +205,16 @@ hand over HTTP and checks that the next request through the same handler still s
   | A mutation's own transaction, commit and rollback                  | The batch limit                              |
   | Input validation: a malformed input is `BAD_REQUEST`               | The transformer (superjson, the depth guard) |
   | Output validation: keys outside the schema are dropped             | The error formatter: no `data.reason`        |
-  | `mapEffectError`, the failure line and the completion line, `meta` | `logTRPCHandlerError`                        |
+  | `mapEffectError`, the failure line and the completion line, `meta` | The handler's `onError`                      |
 
   A caller in process reads a refusal's reason with `errorReasonOf(error)`, which reads the cause
   the formatter would have read.
+
+  Without the handler's `onError`, a failure before any procedure runs (the session reader threw,
+  the runtime did not start) would leave no line in process. `getContext` catches it instead: it
+  writes "tRPC request failed" once through `logTRPCHandlerError`, by the failure-log policy, and
+  every call of that request object rejects with `INTERNAL_SERVER_ERROR` "The request could not be
+  read", the original error kept only as its cause.
 
 ### Errors and logging
 
