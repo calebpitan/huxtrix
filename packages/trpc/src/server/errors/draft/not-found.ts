@@ -9,7 +9,5 @@ import type { ErrorReason } from '../reasons'
 export class DraftNotFoundError extends Data.TaggedError('DraftNotFoundError') {
   readonly reason: ErrorReason = 'draft-not-found'
 
-  get message() {
-    return 'Draft not found.'
-  }
+  readonly message = 'Draft not found.'
 }
