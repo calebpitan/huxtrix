@@ -268,10 +268,10 @@ export class DraftSaveQueue {
    * not get through (the phase is failed, offline or stopped), or the request that would carry it
    * is over the keepalive budget, so a closing tab cancels it.
    *
-   * The request measured is the one in flight or waiting to be retried, and, for changes waiting,
-   * the one that would be built now. Building it here takes no save id and changes no state.
-   * Changes waiting behind a request in flight are not counted on their own: nothing more is sent
-   * while one is in flight, so they are measured once that request is answered.
+   * With a request in flight or waiting to be retried, it is that request that is measured, and
+   * any change made since it was built is a risk by itself: nothing more is sent until it is
+   * answered, so closing the tab now loses that change. Otherwise the request that would be built
+   * now is measured; building it here takes no save id and changes no state.
    */
   leaveRisk(): boolean {
     if (!this.hasUnsaved()) return false
@@ -280,7 +280,7 @@ export class DraftSaveQueue {
 
     const budget = this.options.keepaliveMaxBytes
     const pending = this.inFlight?.built ?? this.retryRequest
-    if (pending) return pending.bytes > budget
+    if (pending) return this.dirty || pending.bytes > budget
 
     const composed = this.compose()
     if (composed.kind === 'nothing') return false

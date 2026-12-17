@@ -985,6 +985,42 @@ describe('leaveRisk', () => {
     expect(harness.queue.leaveRisk()).toBe(true)
   })
 
+  test('in flight with nothing typed since: only the budget decides', async () => {
+    harness = savedDraft({ keepaliveMaxBytes: 200 })
+    harness.change('title', 'short')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.queue.getStatus().phase).toBe('saving')
+    expect(harness.queue.leaveRisk()).toBe(false)
+  })
+
+  test('in flight with something typed since: a risk, until the answer lets the rest go within budget', async () => {
+    harness = savedDraft({ keepaliveMaxBytes: 200 })
+    harness.change('title', 'short')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    harness.change('subtitle', 'typed meanwhile')
+    expect(harness.queue.getStatus().phase).toBe('saving')
+    expect(harness.queue.leaveRisk()).toBe(true)
+
+    await harness.last().answer(harness.saved(2))
+    expect(harness.queue.getStatus().phase).toBe('waiting')
+    expect(harness.queue.leaveRisk()).toBe(false)
+  })
+
+  test('waiting to be retried with something typed since: a risk', async () => {
+    harness = savedDraft({ keepaliveMaxBytes: 200 })
+    harness.change('title', 'short')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    await harness.last().answer({ kind: 'retry' })
+    harness.change('subtitle', 'typed meanwhile')
+    expect(harness.queue.leaveRisk()).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(RETRY_BASE_MS)
+    expect(harness.queue.getStatus().phase).toBe('saving')
+    expect(harness.queue.leaveRisk()).toBe(true)
+    await harness.last().answer(harness.saved(2))
+    expect(harness.queue.leaveRisk()).toBe(false)
+  })
+
   test('failed, offline and stopped are a risk even for a small change', async () => {
     harness = savedDraft()
     harness.change('title', 'A')
