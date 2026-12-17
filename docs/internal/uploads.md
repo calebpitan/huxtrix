@@ -1,0 +1,399 @@
+# Image uploads
+
+## Purpose
+
+Authors add images to drafts. The browser uploads the file straight to a private bucket, and the
+server then checks it, re-encodes it, and stores the result in a public bucket served from the image
+host. What is stored is always an image the server wrote.
+
+This file covers object storage (see also [API layer](api.md#object-storage)), the three procedures,
+the checks and re-encoding, the cleanup, and the configuration.
+
+## Implementation
+
+### Files
+
+| File                                                                                                         | Role                                                            |
+| ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| [`packages/trpc/src/services/storage/`](../../packages/trpc/src/services/storage/)                           | `Storage` and its R2 implementation, with timeouts and retries  |
+| [`packages/trpc/src/services/image/process.ts`](../../packages/trpc/src/services/image/process.ts)           | `processImage`: the checks, then the re-encode                  |
+| [`packages/trpc/src/services/image/limits.ts`](../../packages/trpc/src/services/image/limits.ts)             | Every limit, and the slot counts                                |
+| [`packages/trpc/src/services/image/sniff.ts`](../../packages/trpc/src/services/image/sniff.ts)               | The type from the leading bytes, and whether a WebP is lossless |
+| [`packages/trpc/src/services/image/icc.ts`](../../packages/trpc/src/services/image/icc.ts)                   | Reads an ICC profile's description                              |
+| [`packages/trpc/src/services/image/sharp.ts`](../../packages/trpc/src/services/image/sharp.ts)               | `loadSharp`: sharp with the loaders restricted                  |
+| [`packages/trpc/src/services/image/slots.ts`](../../packages/trpc/src/services/image/slots.ts)               | How many images are re-encoded at once                          |
+| [`packages/trpc/src/server/errors/asset/`](../../packages/trpc/src/server/errors/asset/)                     | The refusals, each with its own reason and HTTP code            |
+| [`packages/trpc/src/usecases/asset/`](../../packages/trpc/src/usecases/asset/)                               | `createUpload`, `confirm` (steps C0 to C9), `listForDraft`      |
+| [`packages/trpc/src/server/routers/asset/router.ts`](../../packages/trpc/src/server/routers/asset/router.ts) | The `asset` router                                              |
+| [`packages/datasource/src/repositories/asset.ts`](../../packages/datasource/src/repositories/asset.ts)       | Every statement, each one conditional                           |
+| [`packages/trpc/src/testing/images.ts`](../../packages/trpc/src/testing/images.ts), `icc.ts`, `png.ts`       | Small test images, ICC profiles built in code, PNG tagging      |
+
+### Checks
+
+`processImage(bytes, declaredType)` refuses, in this order:
+
+| Check                                                  | Error                         | Reason                      | Code                  |
+| ------------------------------------------------------ | ----------------------------- | --------------------------- | --------------------- |
+| More than 10 MiB                                       | `AssetTooLargeError`          | `asset-too-large`           | PAYLOAD_TOO_LARGE     |
+| Leading bytes not JPEG, PNG, WebP, or GIF              | `AssetNotAnImageError`        | `asset-not-an-image`        | UNPROCESSABLE_CONTENT |
+| Leading bytes another allowed type than declared       | `AssetTypeMismatchError`      | `asset-type-mismatch`       | UNPROCESSABLE_CONTENT |
+| sharp cannot read the headers, or reads another format | `AssetNotAnImageError`        | `asset-not-an-image`        | UNPROCESSABLE_CONTENT |
+| A side over 65,500 px                                  | `AssetTooWideOrTallError`     | `asset-too-wide-or-tall`    | UNPROCESSABLE_CONTENT |
+| A frame over 50 MP                                     | `AssetTooManyPixelsError`     | `asset-too-many-pixels`     | UNPROCESSABLE_CONTENT |
+| More than 300 frames                                   | `AssetTooManyFramesError`     | `asset-too-many-frames`     | UNPROCESSABLE_CONTENT |
+| Over 100 MP in all frames                              | `AssetAnimationTooLargeError` | `asset-animation-too-large` | UNPROCESSABLE_CONTENT |
+| The decode fails                                       | `AssetNotAnImageError`        | `asset-not-an-image`        | UNPROCESSABLE_CONTENT |
+| Decoding and re-encoding run past 30 s                 | `AssetProcessingTimeoutError` | `asset-processing-timeout`  | UNPROCESSABLE_CONTENT |
+
+- The limits are read from the headers (`metadata()`) before anything is decoded. sharp's
+  `limitInputPixels` (100 MP) is a backstop on the decode.
+- The mismatch message names both types: "This file is a WebP image, but it was added as a JPEG.
+  Rename it to end in .webp and add it again." Built with no types (a refusal repeated from a stored
+  row), it names none.
+- `loadSharp()` blocks every libvips loader except JPEG, PNG, WebP, and GIF from a buffer, so an
+  SVG, TIFF, HEIF, AVIF, or PDF is refused by libvips itself even past the leading-bytes check. It
+  also turns off the operation cache and runs one thread per image. It does this on first use, not
+  at import.
+
+### Re-encoding
+
+| Input                            | Pipeline                                                                    | Output           |
+| -------------------------------- | --------------------------------------------------------------------------- | ---------------- |
+| JPEG                             | upright → colour → `jpeg({ quality: 85, mozjpeg: true })`                   | `image/jpeg`     |
+| PNG, palette                     | upright → colour → `png({ compressionLevel: 6, palette: true, dither: 0 })` | `image/png`      |
+| PNG, truecolour                  | upright → colour → `png({ compressionLevel: 6 })`                           | `image/png`      |
+| WebP, lossy                      | upright → colour → `webp({ quality: 85, effort: 4 })`                       | `image/webp`     |
+| WebP, lossless                   | upright → colour → `webp({ lossless: true, effort: 4 })`                    | `image/webp`     |
+| GIF or WebP, more than one frame | `animated: true` → colour → same encoder, frames, delays, and loop kept     | `animated: true` |
+
+- The output has no EXIF, GPS, XMP, IPTC, or comments, and no bytes after the image. A still image
+  is turned upright from its EXIF orientation; width and height are the upright size, and for an
+  animation one frame's size.
+- The stored type comes from the encoder's output, never from the upload.
+- A WebP is lossless when every image in it (the still, or each frame) is a `VP8L` chunk. sharp's
+  metadata does not say, so `isLosslessWebp` reads the RIFF chunks.
+
+### Colour
+
+- **Greyscale** stays one channel (two with alpha, as PNG). When it has a profile, its values are
+  converted through it to sRGB's grey, and the profile is dropped. A test pins this: a stored 128
+  under Gray Gamma 1.8 comes out at 146.5 ± 2.
+- **No profile, or one whose description says sRGB:** plain sRGB with no profile.
+- **Any other profile:** converted into Display P3 at 16 bits, and sharp's own 480-byte P3 profile
+  is attached. Display P3 green stays exactly `(0,255,0)`. No text from the upload's profile reaches
+  the output: a device profile can name the device.
+
+### Slots
+
+`imageSlots` lets `IMAGE_SLOTS` (1) re-encode run at once in a process. Up to `IMAGE_MAX_WAITING`
+(4) more wait, each for at most `IMAGE_MAX_WAIT_MS` (15 s). A fifth waiter, or a wait that runs out,
+gets `AssetBusyError` (`asset-busy`, CONFLICT), which the client retries.
+
+What that gives: a usual 12 MP photo takes about 1 s, so four waiters clear well inside 15 s. A run
+of worst-case images (about 9 s each here, more on Vercel) turns into `asset-busy` answers that the
+client retries with backoff. That is the intended degradation.
+
+### The calls
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant S as Server
+  participant U as Uploads bucket
+  participant I as Images bucket
+  B->>S: asset.createUpload({ draftId, contentType, byteSize })
+  S-->>B: { id, uploadUrl, headers, expiresAt }
+  B->>U: PUT u/<id> (signed: type, size, 5 minutes)
+  B->>S: asset.confirm({ id }), on its own
+  S->>U: HEAD, then GET u/<id>
+  S->>S: check and re-encode
+  S->>I: PUT i/<token>.<ext>
+  S->>U: DELETE u/<id>
+  S-->>B: { id, url, contentType, byteSize, width, height, animated }
+```
+
+**`asset.createUpload({ draftId, contentType, byteSize })`**, a protected mutation in its own
+transaction. Every statement is quick and nothing goes over the network.
+
+1. A type other than JPEG, PNG, WebP, or GIF is refused (`asset-type-not-allowed`), and so is a size
+   over 10 MiB (`asset-too-large`), before any query. With no storage configured, the answer is
+   `storage-unavailable`.
+2. The draft row is read `FOR KEY SHARE` with the author. No row is `draft-not-found`, the same for
+   another author's draft. The lock means a delete of the draft cannot fall between this check and
+   the insert: a delete that came first makes this call wait and then find no draft; a delete that
+   comes after waits for the insert, and then sets the asset's `draft_id` to null. The draft row
+   must exist before `createUpload`: #76 saves a new draft first.
+3. `pg_advisory_xact_lock` on the author, then a count of their assets of the last 24 hours, refused
+   ones included. At `UPLOADS_PER_DAY` (200) the answer is `upload-limit-reached`. The lock makes
+   one author's calls run one at a time, so the count is exact; other authors never wait.
+4. A pending row with no key, then a PUT signed for `u/<id>` that binds the content type, the byte
+   size, and an expiry of `UPLOAD_URL_TTL_SECONDS` (300).
+
+**`asset.confirm({ id })`**, a protected mutation with `meta({ transaction: 'none' })`: each
+statement commits on its own, and every write is conditional, so a retry, two confirms at once, and
+the cleanup are safe together. A call in a batch of more than one is refused with
+`asset-confirm-batched`. One deadline, `CONFIRM_BUDGET_MS` (45 s), bounds every storage call.
+
+| Step | What                                                                                                                                                                                                           |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| C0   | Wait for an image slot (see Slots). Busy: `asset-busy`, nothing changed.                                                                                                                                       |
+| C1   | Claim the row: the author's, pending, under an hour old, with no live claim. The claim lasts `CONFIRM_LEASE_SECONDS` (120), longer than the route's `maxDuration` (60).                                        |
+| C1b  | Nothing claimed: ready answers the stored asset; refused repeats the stored reason; a live claim is `asset-busy`; over an hour old is `asset-upload-expired`; else `asset-not-found`.                          |
+| C2   | `HEAD u/<id>`. Missing: `asset-upload-missing`, the row stays pending. Larger than declared or than 10 MiB: refuse (C4r).                                                                                      |
+| C3   | `GET u/<id>`, capped at 10 MiB. Over: refuse (C4r).                                                                                                                                                            |
+| C4   | `processImage`: the checks. A refusal goes to C4r.                                                                                                                                                             |
+| C4r  | The row becomes `refused` with the reason, `u/<id>` is deleted (best effort), and the refusal is sent. If the update fails, the refusal is sent all the same and the upload is kept, so a retry refuses again. |
+| C5   | Re-encode.                                                                                                                                                                                                     |
+| C6a  | Record `i/<token>.<ext>` on the row before writing, keeping a key an earlier attempt recorded, so a retry writes the same object. Row no longer pending: C7b.                                                  |
+| C6   | `PUT i/<key>` with the output's type and `Cache-Control: public, max-age=31536000, immutable`.                                                                                                                 |
+| C7   | Mark the row ready with the output's type, size, width, height, and `animated`.                                                                                                                                |
+| C7b  | Nothing marked: if another confirm made the row ready, answer with it and delete nothing; if the row is gone (the cleanup), delete `i/<key>` and answer `asset-not-found`.                                     |
+| C8   | `DELETE u/<id>`, best effort. The uploads bucket's lifecycle rule backs it up.                                                                                                                                 |
+| C9   | One log line (below), then the public asset.                                                                                                                                                                   |
+
+Every exit that leaves the row pending releases the claim, matched on the claim's own time, so a
+late release never clears a later confirm's claim. A confirm that is killed leaves a claim that
+expires after 120 s.
+
+What each failure leaves, and what clears it:
+
+| Where it stops                          | What is left                                      | What clears it                                   |
+| --------------------------------------- | ------------------------------------------------- | ------------------------------------------------ |
+| The browser never uploads               | pending row, no object                            | the cleanup, after 24 h                          |
+| C2 object missing                       | pending row, claim released                       | the client uploads again and retries; or cleanup |
+| A refusal                               | `refused` row, upload deleted                     | a retry repeats the refusal; cleanup after 24 h  |
+| A storage or database error in C2 to C7 | pending row, claim released, maybe a key recorded | the retry, which reuses the key                  |
+| Killed after C6, before C7              | pending row with a key, and its images object     | the retry; otherwise the cleanup deletes both    |
+| Killed after C7, before C8              | ready row, and a private `u/` object              | the lifecycle rule                               |
+
+**`asset.listForDraft({ draftId })`**, a protected query: the author's ready images of the draft,
+oldest first, at most `LIST_FOR_DRAFT_LIMIT` (200), in the same shape `confirm` answers. Another
+author's draft and a draft with no row give the same empty list.
+
+**What a client sees.** `confirm` and `listForDraft` answer
+`{ id, url, contentType, byteSize, width, height, animated }`, with `url` on the image host. The
+object key, the owner, the draft, and the refusal never leave the server.
+
+| Error                      | Reason                   | Code                | Message                                                                |
+| -------------------------- | ------------------------ | ------------------- | ---------------------------------------------------------------------- |
+| `AssetTypeNotAllowedError` | `asset-type-not-allowed` | BAD_REQUEST         | "This file type isn't supported. Use a JPEG, PNG, WebP, or GIF image." |
+| `AssetUploadMissingError`  | `asset-upload-missing`   | PRECONDITION_FAILED | "The upload hasn't finished. Try again."                               |
+| `AssetUploadExpiredError`  | `asset-upload-expired`   | PRECONDITION_FAILED | "This upload expired. Add the image again."                            |
+| `AssetConfirmBatchedError` | `asset-confirm-batched`  | BAD_REQUEST         | "asset.confirm must be sent on its own, not in a batch."               |
+| `AssetNotFoundError`       | `asset-not-found`        | NOT_FOUND           | "Image not found."                                                     |
+| `DraftNotFoundError`       | `draft-not-found`        | NOT_FOUND           | "Draft not found."                                                     |
+| `UploadLimitReachedError`  | `upload-limit-reached`   | TOO_MANY_REQUESTS   | "You've reached today's upload limit. Try again tomorrow."             |
+| `StorageUnavailableError`  | `storage-unavailable`    | SERVICE_UNAVAILABLE | "Image uploads aren't available right now."                            |
+
+The refusals of the checks are listed under Checks. A storage or database failure is a server fault.
+
+**The confirm line.** Every confirm writes one info line, `asset confirm`, with `outcome` (`ready`,
+`already-ready`, `refused`, `refused-again`, `busy`, `missing`, `expired`, `not-found`,
+`unavailable`, or `fault`) and `durationMs`, and when known: `reason`; `inputBytes`, `outputBytes`,
+`pixels`, `frames`, `format`; for `asset-not-an-image`, `check` (`sniff`, `header`, `format`, or
+`decode`) and `operation`, the libvips operation its message starts with (`pngload_buffer`,
+`VipsJpeg`); `storage`, the `{ operation, kind, status, code }` of the storage call that failed it;
+and `uploadDelete`, the same for a failed delete of the upload. It holds only values written by
+code: never an id, a key, a URL, a message, or an error object. A test spies on every log level
+across a confirm and a refusal and finds none of them.
+
+**Sending `asset.confirm`.** Send it through a `splitLink` that skips batching, a few at a time (at
+most 3 in flight), and retry `asset-busy` with backoff. In a batch, one slow confirm would hold
+every answer of the batch, and a timeout would lose them all; the server refuses a batched confirm,
+so the mistake shows in development. #76 owns the client.
+
+### The cleanup
+
+`cleanupAssets` ([`usecases/asset/cleanup.ts`](../../packages/trpc/src/usecases/asset/cleanup.ts))
+runs once a day from `GET /api/cron/assets`, on the root database with no transaction.
+
+- It removes pending and refused assets older than 24 hours, with `u/<id>` and, when a key was
+  recorded, `i/<key>`; and ready assets older than 24 hours that no draft and no post holds (a
+  draft's delete sets `draft_id` null; publish sets `post_id`), with `i/<key>`. An asset that a
+  post's or a draft's cover points at is never removed, whatever is recorded on the asset:
+  `posts.cover_asset_id` is `ON DELETE RESTRICT`, and a cover is not always attached by publish.
+- Objects first, then the row, and the row only if it is still as it was listed. A row deleted first
+  would leave an object nothing can find. Deleting a missing object succeeds, so a run cut short is
+  finished by the next. A row whose object delete failed stays for the next run. A row the database
+  will not delete is counted in `failedRows` and skipped; the run goes on, and the next run lists it
+  again.
+- `CLEANUP_BATCH` (100) rows a query, `CLEANUP_CONCURRENCY` (8) rows' objects at once, until both
+  queries return less than a batch or `CLEANUP_BUDGET_MS` (50 s) runs out; then `more: true`, and
+  the next day goes on.
+- One info line, `asset cleanup`: `removedPending`, `removedRefused`, `removedOrphans`,
+  `failedObjects`, `failedRows`, `more`, `durationMs`; `storage`, the
+  `{ operation, kind, status, code }` of the first failed object delete; and `row`, the
+  `{ type, code }` of the first failed row delete (the error's class and SQLSTATE). Counts and codes
+  only, never an error message.
+
+The route
+([`apps/www/src/app/api/cron/assets/route.ts`](../../apps/www/src/app/api/cron/assets/route.ts))
+compares `Authorization: Bearer <CRON_SECRET>` in constant time on SHA-256 digests. It answers 401
+with no body when the header is missing or wrong or `CRON_SECRET` is unset, 503
+`{ "error": "storage-unavailable" }` with no storage, 200 with the counts, and 500 with no detail,
+each with `Cache-Control: no-store`. `maxDuration` is 60. [`vercel.json`](../../vercel.json) at the
+repository root schedules it at 04:17 UTC. Vercel runs crons on production deployments only.
+
+### Configuration
+
+| Variable                                                                                                                | When                | Notes                                                                         |
+| ----------------------------------------------------------------------------------------------------------------------- | ------------------- | ----------------------------------------------------------------------------- |
+| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_UPLOADS_BUCKET`, `R2_IMAGES_BUCKET`, `IMAGES_BASE_URL` | all or none         | A partial set fails `next build`, naming the missing variables, never a value |
+| `R2_ENDPOINT`                                                                                                           | never in production | Replaces the account's endpoint, for a local S3-compatible server             |
+| `CRON_SECRET`                                                                                                           | the cron route      | Unset, the route answers 401                                                  |
+
+- With none set (a developer without Cloudflare access, CI, the tests), the app runs: the upload
+  calls answer `storage-unavailable` and the cron route 503.
+- Read once, at import, in
+  [`apps/www/src/lib/config/storage.ts`](../../apps/www/src/lib/config/storage.ts), as
+  `config/server.ts` reads the rest. None set builds. A partial set throws `StorageConfigError`
+  while `next build` collects page data for `/api/trpc/[trpc]` and `/api/cron/assets`, so the build
+  fails with `Object storage is partly configured. Missing: IMAGES_BASE_URL` (for example) and no
+  deployment starts half configured. No request throws for it.
+- The storage reaches the API through `trpcDependencies()` in
+  [`apps/www/src/lib/trpc/dependencies.ts`](../../apps/www/src/lib/trpc/dependencies.ts), which both
+  the route's handler and the in-process caller (`getServerTRPC()`) read, so a Server Component's
+  `asset.listForDraft` sees the same bucket as the browser's.
+- The names are in `turbo.json`'s `globalEnv` and in `apps/www/.env.example`.
+- The tRPC route sets `maxDuration = 60`. Its test checks that the claim (120 s) outlives it by 30 s
+  or more and that the confirm budget (45 s) ends inside it.
+- `sharp` and `aws4fetch` stay out of the browser bundle. After `yarn workspace @hux/www build`,
+  `grep -rlE 'aws4fetch|@img/sharp|libvips|VipsForeignLoad|sharp\.(block|unblock|concurrency)' apps/www/.next/static`
+  prints nothing; each marker is found in `.next/server`. CI runs this check after the build and
+  fails the job on a match ([CI](ci.md#the-browser-bundle)).
+
+### Checks against the real bucket
+
+The tests use the in-memory store and an S3-compatible container; neither is R2.
+[`scripts/r2-smoke.mjs`](../../scripts/r2-smoke.mjs) runs the upload path against a real bucket pair
+with the app's own built code (`yarn build` first). It reads the six storage variables from the
+environment, refuses buckets whose names lack `preview` unless given `--production`, prints only
+`step: PASS|FAIL <status>`, and deletes every object it wrote.
+
+| Step                  | Passes when                                                                                          |
+| --------------------- | ---------------------------------------------------------------------------------------------------- |
+| `put-and-confirm`     | a signed PUT is accepted (200), and the object is read, re-encoded, and written to the images bucket |
+| `type-bound`          | a PUT with another content type than signed is refused (403)                                         |
+| `length-bound`        | a PUT longer than signed is refused (403). Cloudflare does not document this binding                 |
+| `expired`             | a PUT on an expired URL is refused (403)                                                             |
+| `head-public`         | the image host serves the image: 200, `image/png`, `nosniff`, and the immutable cache header         |
+| `upload-not-public`   | the image host answers 404 for an upload key                                                         |
+| `cleanup-own-objects` | the script's own objects are deleted                                                                 |
+
+Against the S3-compatible test container, the first four steps pass and the two public ones fail, as
+there is no image host. Still to check by hand on a preview deployment, with a signed-in browser:
+
+- an upload and a confirm from the preview's origin (CORS);
+- a real phone photograph, and its stored size against the upload;
+- sharp running on Vercel: one confirm's duration and memory in the function's logs;
+- the worst cases measured here (the 50 MP noise JPEG, the 100 MP animated WebP, the 50 MP
+  two-colour PNG), timed on the preview against the 2 to 2.5 times estimate.
+
+### Measurements
+
+Measured in a container with 1 CPU and 2 GB (the size of a Vercel Hobby function), sharp 0.35.6 and
+libvips 8.18.8, on an Apple Silicon host, one process per case:
+
+| Case (every input within the limits)                    | Time       | Peak memory  | Output vs input       |
+| ------------------------------------------------------- | ---------- | ------------ | --------------------- |
+| 50 MP photo-like JPEG, mozjpeg                          | 4.65 s     | 417 MB       | 0.62×                 |
+| same, without mozjpeg                                   | 0.81 s     | 385 MB       | 0.78×                 |
+| 50 MP noise JPEG at q23, 9.6 MiB (worst JPEG)           | 9.00 s     | 530 MB       | 1.50×                 |
+| same, Display P3 path                                   | 9.51 s     | 528 MB       | 1.50×                 |
+| same, without mozjpeg                                   | 0.98 s     | 394 MB       | 1.60×                 |
+| 50 MP two-colour palette noise PNG, 6.0 MiB (worst PNG) | 2.91 s     | 313 MB       | 1.24×                 |
+| 50 MP two-colour truecolour noise PNG, 8.5 MiB          | 2.60 s     | 106 MB       | 1.14×                 |
+| 50 MP two-level grey noise PNG, 8.9 MiB                 | 2.63 s     | 109 MB       | 1.17×                 |
+| 16 MP two-level grey noise PNG                          | 0.89 s     | 86 MB        | 1.17×                 |
+| 50 MP palette PNG (smooth)                              | 0.87 s     | 307 MB       | 1.02×                 |
+| 50 MP truecolour PNG (smooth)                           | 0.69 s     | 100 MB       |                       |
+| 50 MP 16-bit PNG, written at 8 bits                     | 0.85 s     | 107 MB       | 0.53×                 |
+| 6 MP photo-like PNG, 9.4 MiB                            | 0.33 s     | 96 MB        | 0.96×                 |
+| 2560 × 1600 screenshot PNG                              | 0.04 s     | 76 MB        | 1.00×                 |
+| GIF, 100 MP in all frames                               | 6.0 s      | ≤ 181 MB     | 1.00×                 |
+| WebP, 100 MP in all frames                              | 8.0–8.75 s | ≤ 541 MB     | 1.06–1.14×            |
+| 12 MP JPEG saved at q60 / q75 / q92, mozjpeg q85        | about 1 s  | about 155 MB | 1.18× / 1.04× / 0.62× |
+
+PNGs are written at zlib level 6. The same container at level 9, for comparison: the 50 MP
+two-colour palette noise took 53.3 s, the 16 MP grey noise 15.6 s, the photo-like PNG 0.50 s
+(1.00×), and the screenshot 0.07 s (0.65×).
+
+The 12 MP figures come from a synthetic image (blurred noise over a gradient), not a photograph. A
+real photograph is part of the check against the real bucket.
+
+## Decisions
+
+- **Re-encode everything.** Re-encoding drops metadata, trailing bytes, and anything a decoder could
+  be tricked by, and makes the stored type the server's own.
+- **mozjpeg stays.** It costs 5 to 9 times the CPU of plain libjpeg for files about 20% smaller. It
+  is the first thing to turn off if confirm time becomes a problem.
+- **One slot.** Two of the worst accepted images at once take about 1.1 GB of the function's 2 GB,
+  and there is one CPU.
+- **Display P3 for any non-sRGB profile, not the upload's profile.** Keeping the profile leaks its
+  text; an 8-bit conversion to P3 clips (P3 green became `(117,251,76)`); a list of known standard
+  profiles can never be complete.
+- **Greyscale stays one channel.** As RGB, a grey PNG grew 1.22× and a 16-bit grey one 1.06×; kept
+  grey, 1.00× and 0.87×.
+- **PNG at zlib level 6, not 9.** Level 9 is pathological on some valid uploads: a 50 MP two-colour
+  noise PNG of 6 MiB took 53 s at level 9 and 2.9 s at level 6, and would have held the only slot
+  until the timeout refused it. Level 6 costs a few percent of size on typical images (a screenshot
+  came out at 1.00× of its input instead of 0.65×).
+- **No second encode for a JPEG that grows.** See Limits.
+- **Limits tested from headers.** The tests build headers that claim a large size, so no test
+  decodes a large image.
+- **Two buckets, not one.** The browser writes only to the private uploads bucket; only the server
+  writes to the public images bucket. The ticket had the re-encode replace the upload in place.
+- **`asset.confirm` runs without an enclosing transaction**, so no pooled connection is held over
+  storage calls and the re-encode; every write is conditional instead (see The calls).
+- **A claim, a `refused` status with its reason, and a key recorded before the write.** Together
+  they make a retry, two confirms at once, and the cleanup safe without a transaction.
+- **200 uploads per author per 24 hours, refused ones counted**, exact under the advisory lock. A
+  refused row is kept 24 hours so a loop of bad files stays bounded.
+- **A mismatched type is refused with its own message**, not accepted as what it is.
+- **A batched confirm is refused on the server**, so a client mistake shows in development rather
+  than as lost answers.
+- **The draft is locked `FOR KEY SHARE` in `createUpload`**, so a draft deleted at the same time
+  gives `draft-not-found`, never a foreign-key fault.
+
+## Limits
+
+- **Processing stops after `IMAGE_TIMEOUT_SECONDS` (30 s)**, with sharp's `timeout()`, and the
+  upload is refused with `asset-processing-timeout`. It covers decoding, the truecolour PNG writer,
+  and the WebP writer. The worst case it can stop is the 100 MP animated WebP: 8.75 s here, about 22
+  s on the Vercel estimate.
+- **Not stopped by the timeout:** mozjpeg's last pass, the GIF writer's, and the palette PNG
+  writer's quantisation. They run after libvips's last progress signal: with a 1 s limit, a 25 MP
+  noise JPEG finished after 6.1 s and a 36 MP palette PNG after 1.8 s. GIF comes out only from GIF
+  in, so the GIF writer's worst case is a noise GIF under the 10 MiB upload limit (about 7 MP of
+  256-colour noise, or 23 MP of two-colour noise): 0.9 to 2.1 s on a laptop. For those only the
+  pixel and byte limits bound the time. Their measured worst cases (JPEG 9.5 s, GIF 6.0 s, palette
+  PNG 2.9 s) stay inside the 45 s confirm budget on the Vercel estimate.
+- **The Vercel CPU is assumed 2 to 2.5 times slower** than the measurements above, so the worst
+  accepted image (the 50 MP noise JPEG) takes about 20 to 24 s there. The confirm budget stays at 45
+  s. To be measured on a preview deployment.
+- **16-bit input is written at 8 bits a channel.**
+- **A low-quality JPEG can grow** when re-encoded at q85: 1.18× from q60, and 1.5× in the noise
+  case. It is accepted, with no second encode. So the stored image can be larger than the 10 MiB
+  upload limit, about 15 MiB at worst, and nothing may assume otherwise.
+- **The sharp settings are process-wide.** Once an upload has been processed, anything else in the
+  process using sharp has the same restricted loaders and one thread. On Vercel, image optimisation
+  runs outside the function, so this does not reach `next/image`. Under `next dev` or `next start`,
+  `next/image` could then no longer optimise AVIF or TIFF sources; the app's own images are JPEG.
+- **HEIC and AVIF are refused.** Phones that save HEIC convert to JPEG when a file is picked in the
+  browser on most platforms, but not all.
+- **No content scanning.** An image is checked for being an image, not for what it shows.
+- **A removed image can stay cached for up to a year** in Cloudflare and in browsers, because it is
+  served `immutable`. Purging is not built.
+- **Images removed from a draft that still exists stay** until the draft is deleted or published:
+  the cleanup removes only ready images that no draft and no post holds.
+- **A ready row whose object was deleted out of band is not detected.** This code never makes one:
+  the image is written before the row is marked ready, and a lost-row confirm deletes nothing when
+  the row is ready.
+- **The cron runs on production deployments only**, as Vercel runs crons. Preview buckets rely on
+  their lifecycle rules.
+- **`aws4fetch` is quiet upstream** (last release 2024-08). It is used only to sign, so a
+  replacement touches `r2.ts` alone.
+- **For #77 and #78:** publish must find every asset a post uses by walking the whole body, the
+  cover, and the media for asset ids, and pass them to `AssetRepository.attachToPost`. A body image
+  node must carry its asset id, not only its URL; #76 writes that id into the node. An image left
+  out of `attachToPost` is removed by the cleanup a day after its draft is deleted.

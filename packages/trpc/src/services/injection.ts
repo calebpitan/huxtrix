@@ -10,6 +10,7 @@ import {
 import { Context } from 'effect'
 
 import type { TRPCSessionFn } from '../server/createContext'
+import type { Storage } from './storage/types'
 
 export class AuthMiddlewareDep extends Context.Service<
   AuthMiddlewareDep,
@@ -47,6 +48,12 @@ export class TagRepositoryDep extends Context.Service<
   TagRepositoryDep,
   TagRepository<DatabaseSession>
 >()('TagRepositoryDep') {}
+
+/**
+ * Object storage for uploads and images. Not per session: an object written inside a mutation's
+ * transaction stays written if the transaction rolls back, which the confirm flow accounts for.
+ */
+export class StorageDep extends Context.Service<StorageDep, Storage>()('StorageDep') {}
 
 export class DraftRepositoryDep extends Context.Service<
   DraftRepositoryDep,

@@ -10,22 +10,23 @@ feature with no user doc.
 
 ### Files
 
-| File                                                                                             | Role                                                                         |
-| ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| [`apps/www/src/app/api/trpc/[trpc]/route.ts`](../../apps/www/src/app/api/trpc/[trpc]/route.ts)   | Mounts the handler at `/api/trpc` with the app's database and session reader |
-| [`packages/trpc/src/server/handler.ts`](../../packages/trpc/src/server/handler.ts)               | `createTRPCFetchHandler`: builds the runtime and serves requests             |
-| [`packages/trpc/src/server/createRuntime.ts`](../../packages/trpc/src/server/createRuntime.ts)   | `createTRPCRuntime` and `createSessionContext`                               |
-| [`packages/trpc/src/server/createContext.ts`](../../packages/trpc/src/server/createContext.ts)   | The tRPC context: session, request, response headers, runtime                |
-| [`packages/trpc/src/server/trpc.ts`](../../packages/trpc/src/server/trpc.ts)                     | `publicProcedure`, `protectedProcedure`, failure logging                     |
-| [`packages/trpc/src/server/transaction.ts`](../../packages/trpc/src/server/transaction.ts)       | `runInTransaction`: one transaction per mutation                             |
-| [`packages/trpc/src/server/meta.ts`](../../packages/trpc/src/server/meta.ts)                     | `ProcedureMeta`: the options a procedure sets with `.meta()`                 |
-| [`packages/trpc/src/server/mapEffectError.ts`](../../packages/trpc/src/server/mapEffectError.ts) | Maps an Effect failure to a `TRPCError`                                      |
-| [`packages/trpc/src/server/failureLog.ts`](../../packages/trpc/src/server/failureLog.ts)         | The failure line and the answer to refused input, with no author text        |
-| [`packages/trpc/src/server/requestLimit.ts`](../../packages/trpc/src/server/requestLimit.ts)     | The request byte cap                                                         |
-| [`packages/trpc/src/server/transformer.ts`](../../packages/trpc/src/server/transformer.ts)       | Input decoding: the depth guard, shared references dropped                   |
-| [`packages/trpc/src/limits.ts`](../../packages/trpc/src/limits.ts)                               | `TRPC_MAX_BATCH_SIZE`, shared by the handler and the client                  |
-| [`packages/trpc/src/services/injection.ts`](../../packages/trpc/src/services/injection.ts)       | Effect service tags: `DatabaseDep`, `DatabaseSessionDep`, repositories, auth |
-| [`packages/datasource/src/type.ts`](../../packages/datasource/src/type.ts)                       | `Database` (the root handle) and `DatabaseSession`                           |
+| File                                                                                             | Role                                                                                  |
+| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| [`apps/www/src/app/api/trpc/[trpc]/route.ts`](../../apps/www/src/app/api/trpc/[trpc]/route.ts)   | Mounts the handler at `/api/trpc` with the app's database and session reader          |
+| [`packages/trpc/src/server/handler.ts`](../../packages/trpc/src/server/handler.ts)               | `createTRPCFetchHandler`: builds the runtime and serves requests                      |
+| [`packages/trpc/src/server/createRuntime.ts`](../../packages/trpc/src/server/createRuntime.ts)   | `createTRPCRuntime` and `createSessionContext`                                        |
+| [`packages/trpc/src/server/createContext.ts`](../../packages/trpc/src/server/createContext.ts)   | The tRPC context: session, request, response headers, runtime                         |
+| [`packages/trpc/src/server/trpc.ts`](../../packages/trpc/src/server/trpc.ts)                     | `publicProcedure`, `protectedProcedure`, failure logging                              |
+| [`packages/trpc/src/server/transaction.ts`](../../packages/trpc/src/server/transaction.ts)       | `runInTransaction`: one transaction per mutation                                      |
+| [`packages/trpc/src/server/meta.ts`](../../packages/trpc/src/server/meta.ts)                     | `ProcedureMeta`: the options a procedure sets with `.meta()`                          |
+| [`packages/trpc/src/server/mapEffectError.ts`](../../packages/trpc/src/server/mapEffectError.ts) | Maps an Effect failure to a `TRPCError`                                               |
+| [`packages/trpc/src/server/failureLog.ts`](../../packages/trpc/src/server/failureLog.ts)         | The failure line and the answer to refused input, with no author text                 |
+| [`packages/trpc/src/server/requestLimit.ts`](../../packages/trpc/src/server/requestLimit.ts)     | The request byte cap                                                                  |
+| [`packages/trpc/src/server/transformer.ts`](../../packages/trpc/src/server/transformer.ts)       | Input decoding: the depth guard, shared references dropped                            |
+| [`packages/trpc/src/limits.ts`](../../packages/trpc/src/limits.ts)                               | `TRPC_MAX_BATCH_SIZE`, shared by the handler and the client                           |
+| [`packages/trpc/src/services/injection.ts`](../../packages/trpc/src/services/injection.ts)       | Effect service tags: `DatabaseDep`, `DatabaseSessionDep`, repositories, auth, storage |
+| [`packages/trpc/src/services/storage/`](../../packages/trpc/src/services/storage/)               | `Storage`, its R2 implementation, and the timeouts and retries of each call           |
+| [`packages/datasource/src/type.ts`](../../packages/datasource/src/type.ts)                       | `Database` (the root handle) and `DatabaseSession`                                    |
 
 ### Request path
 
@@ -48,8 +49,11 @@ A procedure's resolver calls `ctx.runEffect(effect)`. Use cases and services rea
 The route builds its handler on the first request, not at import, and keeps it.
 `createTRPCFetchHandler` builds one Effect `ManagedRuntime` per handler, so once per server process
 for the route. It holds the database handle (`DatabaseDep`), the session reader
-(`AuthMiddlewareDep`), and the logger layer. None of these is per request, and none holds a resource
-that needs releasing, so the runtime is never disposed; it lives as long as the handler.
+(`AuthMiddlewareDep`), object storage (`StorageDep`), and the logger layer. The `storage` dependency
+(of the handler and of the in-process caller alike) is optional: without it, every storage call
+fails with `StorageNotConfiguredError`, the `asset` procedures answer `storage-unavailable`, and
+nothing else is affected. None of these is per request, and none holds a resource that needs
+releasing, so the runtime is never disposed; it lives as long as the handler.
 
 The handler makes its context factory from `createTRPCContext` on the first request and keeps it
 once it has resolved. If making it fails, the failure is not kept: the next request tries again.
@@ -111,7 +115,8 @@ What it gives up, and what the use case must do instead:
 
 [`transaction-optout.test.ts`](../../packages/trpc/src/server/transaction-optout.test.ts) walks the
 app router and fails unless the mutations that opt out are exactly the ones it lists. Adding one
-means changing that list in review.
+means changing that list in review. The list is `['asset.confirm']`; see
+[Image uploads](uploads.md#the-calls) for how its steps stay safe without a transaction.
 
 ### Batching
 
@@ -177,8 +182,8 @@ hand over HTTP and checks that the next request through the same handler still s
   `createServerTRPC` (below) in React's `cache`, so one render gets one request object. The session
   comes from `getSession` in
   [`apps/www/src/lib/auth/server.ts`](../../apps/www/src/lib/auth/server.ts), `auth()` wrapped in
-  `cache`, so the layout, the page and the API read it once per render. The database comes from
-  `trpcDependencies()` in
+  `cache`, so the layout, the page and the API read it once per render. The database and the storage
+  come from `trpcDependencies()` in
   [`apps/www/src/lib/trpc/dependencies.ts`](../../apps/www/src/lib/trpc/dependencies.ts), which the
   route's handler reads too: the two runtimes are built from the same things and differ only in
   their session reader (the request's cookie for the route, the render's for the caller). `caller`
@@ -191,7 +196,7 @@ hand over HTTP and checks that the next request through the same handler still s
   else becomes a `ServerCallError` whose message is `API call failed: <code>`, with no cause, so no
   text from the procedure reaches the error page. `classifyRefusal(error)` gives the same choice
   without acting on it; `getUserByUsername` reads `not-found` with it.
-- **In process**: `createServerTRPC({ database, auth })` in
+- **In process**: `createServerTRPC({ database, storage, auth })` in
   [`server/server.tsx`](../../packages/trpc/src/server/server.tsx) builds a runtime once and returns
   `forRequest()`, which makes one request object: `caller` (`createCallerFactory(appRouter)`),
   `trpc` (`createTRPCOptionsProxy` with the router, for query options and keys), a `queryClient`,
@@ -209,6 +214,33 @@ hand over HTTP and checks that the next request through the same handler still s
 
   A caller in process reads a refusal's reason with `errorReasonOf(error)`, which reads the cause
   the formatter would have read.
+
+### Object storage
+
+`Storage` (`packages/trpc/src/services/storage/types.ts`) is what use cases see: `signUpload`,
+`head`, `read` with a byte cap, `write`, `delete`, and `publicUrl`. Two buckets sit behind it:
+`uploads`, private, written by the browser through a signed PUT; and `images`, public through the
+image host, written only by the server. `createR2Storage` implements it on R2's S3 API.
+
+- `aws4fetch` only signs. Its own `fetch` retries a 5xx or a 429 up to ten times with no timeout, so
+  it is never called. Requests go through `send` (`send.ts`) with a policy per operation:
+
+  | Operation        | Timeout per attempt | Retries | Waits before each retry |
+  | ---------------- | ------------------- | ------- | ----------------------- |
+  | `head`, `delete` | 3 s                 | 2       | 200 ms, 600 ms          |
+  | `read`, `write`  | 10 s                | 1       | 400 ms                  |
+
+  Each wait moves by up to 20% either way. A retry happens on a network error, a timeout, a 429, or
+  a 5xx. The timeout covers reading the body too. A caller's `signal` (an overall deadline) cuts
+  across all of it, and the call fails with `kind: 'aborted'`.
+
+- A failure is a `StorageRequestError` with `operation`, `kind` (`status`, `timeout`, `network`, or
+  `aborted`), `status`, and `code`. Its message names no bucket, key, or URL. The network error is
+  not kept as a cause, because Node's errors carry a `reason` and an address of their own.
+- A signed upload binds the content type, the byte size, and expiry. Keys are checked by `assertKey`
+  before any request; `publicUrl` keeps a path on the image host (`http://127.0.0.1:9000/images`).
+- Tests use the in-memory storage from `@hux/trpc/testing`. Both implementations pass the same
+  suite; see [Testing](testing.md#object-storage-in-tests).
 
 ### Errors and logging
 
@@ -279,7 +311,9 @@ in-process callers, queries without a transaction, one log line per failed call,
 keeping each request's identity apart. The route's own test sends a batched save beside a refused
 one. [`transaction-optout.test.ts`](../../packages/trpc/src/server/transaction-optout.test.ts) pins
 the opt-out: the list of mutations that use it, the root handle they run on, and a write before a
-failure that stays. See [Testing](testing.md) for the harness.
+failure that stays. It also calls every mutation of the app router, signed out, over HTTP and in
+process, and checks that each opens a transaction except the listed ones. See [Testing](testing.md)
+for the harness.
 
 ## Decisions
 

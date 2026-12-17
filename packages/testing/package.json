@@ -5,8 +5,10 @@
   "packageManager": "yarn@4.6.0",
   "exports": {
     "./database": "./src/database.ts",
+    "./docker": "./src/docker.ts",
     "./fixtures": "./src/fixtures.ts",
     "./global-setup": "./src/global-setup.ts",
+    "./s3": "./src/s3.ts",
     "./vitest": "./src/vitest.ts"
   },
   "scripts": {
