@@ -1,12 +1,13 @@
 import { inspect } from 'node:util'
 
-import { type DatabaseSession, PostTagRepository, sql } from '@hux/datasource'
+import { type DatabaseSession, PostTagModel, PostTagRepository, sql } from '@hux/datasource'
 import type { RowWriter } from '@hux/datasource/testing'
 import {
   insertArticle,
   insertAsset,
   insertPost,
   insertSpace,
+  insertTags,
   insertUser,
 } from '@hux/datasource/testing'
 import { getLogger } from '@hux/logger'
@@ -193,6 +194,82 @@ describe('post.get reads a published post', () => {
       slug: 'by-id',
     })
   })
+
+  test("the tags come in the author's order, not by name", async ({ tx }) => {
+    const { author, space } = await seed(tx)
+    const article = await insertArticle(tx, author.id, space.id, { slug: 'tagged' })
+    const [zebra, apple, mango] = await insertTags(tx, [
+      { name: 'zebra' },
+      { name: 'apple' },
+      { name: 'mango' },
+    ])
+    if (!zebra || !apple || !mango) throw new Error('expected three tags')
+    await tx.insert(PostTagModel.table).values([
+      { postId: article.id, tagId: zebra.id, position: 0 },
+      { postId: article.id, tagId: apple.id, position: 2 },
+      { postId: article.id, tagId: mango.id, position: 1 },
+    ])
+
+    const caller = await callerFor(tx, null)
+    expect((await caller.post.get({ username: 'ada', segment: 'tagged' })).tags).toEqual([
+      'zebra',
+      'mango',
+      'apple',
+    ])
+  })
+
+  test('a pending or refused image of the post is unavailable, even with a key and a size', async ({
+    tx,
+  }) => {
+    const { author } = await seed(tx)
+    const post = await insertPost(tx, author.id)
+    const [pending, refused] = [
+      await insertAsset(tx, author.id, {
+        postId: post.id,
+        ...ready('i/pending.png'),
+        status: 'pending',
+      }),
+      await insertAsset(tx, author.id, {
+        postId: post.id,
+        ...ready('i/refused.png'),
+        status: 'refused',
+        refusalReason: 'asset-too-large',
+      }),
+    ]
+    const image = (assetId: string) => ({ type: 'img', assetId, children: [{ text: '' }] })
+    await tx.execute(
+      sql`update posts set media = ${`{${pending.id},${refused.id}}`}::varchar(26)[], body = ${JSON.stringify(
+        [image(pending.id), image(refused.id)],
+      )}::jsonb, cover_asset_id = ${pending.id} where id = ${post.id}`,
+    )
+
+    const caller = await callerFor(tx, null)
+    const read = await caller.post.get({ username: 'ada', segment: post.id })
+    expect(read.cover).toBeNull()
+    expect(read.media).toEqual([])
+    expect(read.body).toMatchObject({
+      nodes: [{ type: 'img', images: [{ status: 'missing' }, { status: 'missing' }] }],
+    })
+  })
+
+  test('a list straight inside a list, 3,000 deep, answers 200 with the nesting cut', async ({
+    tx,
+  }) => {
+    const { author } = await seed(tx)
+    let node: unknown = { type: 'li', children: [{ type: 'lic', children: [{ text: 'bottom' }] }] }
+    for (let i = 0; i < 3_000; i++) node = { type: 'ul', children: [node] }
+    // Written straight to the row: the save API's depth limit would refuse it.
+    const post = await insertPost(tx, author.id, { body: [node] as never })
+
+    const read = await readTRPCResponse(
+      await fetchTRPC(trpcQueryRequest('post.get', { username: 'ada', segment: post.id }), {
+        db: tx,
+        session: null,
+      }),
+    )
+    expect(read.status).toBe(200)
+    expect(read.text).toContain('bottom')
+  })
 })
 
 describe('post.get applies the read rule', () => {
@@ -288,6 +365,17 @@ describe('post.get applies the read rule', () => {
 })
 
 describe('post.get answers any address without a 500 (D1)', () => {
+  test('the author is checked before the segment: nobody with a bad segment is user-not-found', async ({
+    tx,
+  }) => {
+    const caller = await callerFor(tx, null)
+    for (const segment of ['a'.repeat(5_000), 'bad\u0000', '']) {
+      await expect(caller.post.get({ username: 'nobody', segment })).rejects.toMatchObject({
+        cause: { reason: 'user-not-found' },
+      })
+    }
+  })
+
   const huge = 'a'.repeat(5_000)
 
   test.for([

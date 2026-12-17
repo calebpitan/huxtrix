@@ -1,4 +1,4 @@
-import { type ReadableImageSource, readableBody } from '@hux/content'
+import { READABLE_MARKS, type ReadableImageSource, readableBody } from '@hux/content'
 
 import { renderToString } from 'react-dom/server'
 import { describe, expect, test, vi } from 'vitest'
@@ -112,6 +112,18 @@ function body(rand: Rand): unknown[] {
   return Array.from({ length: 1 + Math.floor(rand() * 6) }, () => brokenNode(rand))
 }
 
+function listInList(levels: number): unknown {
+  let node: unknown = { type: 'li', children: [{ type: 'lic', children: [{ text: 'x' }] }] }
+  for (let i = 0; i < levels; i++) node = { type: 'ul', children: [node] }
+  return node
+}
+
+function linkInLink(levels: number): unknown {
+  let node: unknown = { text: 'x' }
+  for (let i = 0; i < levels; i++) node = { type: 'a', url: 'https://x.test', children: [node] }
+  return node
+}
+
 /** Shapes chosen by hand because they are the worst a renderer meets. */
 const WORST: Array<[string, unknown]> = [
   ['a body of nulls', [null, null]],
@@ -136,6 +148,8 @@ const WORST: Array<[string, unknown]> = [
   ],
   ['an image holding text', [{ type: 'img', assetId: ASSET, children: [{ text: 'hidden' }] }]],
   ['a cycle-free 5,000-deep nest', [nested(random(1), 5_000)]],
+  ['a list straight inside a list, 3,000 deep', [listInList(3_000)]],
+  ['a link inside a link, 3,000 deep', [{ type: 'p', children: [linkInLink(3_000)] }]],
   ['a lone surrogate', [{ type: 'p', children: [{ text: '\uD800 \uDFFF' }] }]],
   ['a NUL in text', [{ type: 'p', children: [{ text: 'a\u0000b' }] }]],
   [
@@ -166,13 +180,76 @@ const WORST: Array<[string, unknown]> = [
   ],
 ]
 
+const CHILDREN = ['type', 'children']
+/** Every key a reduced object of each type may hold (`types.ts`); a leaf holds text and marks. */
+const KEYS: Record<string, readonly string[]> = {
+  leaf: ['text', ...READABLE_MARKS],
+  a: [...CHILDREN, 'url'],
+  inline_equation: [...CHILDREN, 'texExpression'],
+  equation: [...CHILDREN, 'texExpression'],
+  p: CHILDREN,
+  h1: CHILDREN,
+  h2: CHILDREN,
+  h3: CHILDREN,
+  blockquote: CHILDREN,
+  hr: CHILDREN,
+  code_line: CHILDREN,
+  code_block: [...CHILDREN, 'lang'],
+  lic: CHILDREN,
+  li: [...CHILDREN, 'checked'],
+  ul: CHILDREN,
+  ol: CHILDREN,
+  taskList: CHILDREN,
+  img: [...CHILDREN, 'images'],
+  ready: ['status', 'url', 'width', 'height', 'animated'],
+  missing: ['status'],
+}
+
+/**
+ * The keys an object of the reduced body holds that its type does not: none, since the reducer
+ * builds every object afresh (the output schema passes `body` through unstripped). Iterative.
+ */
+function strayKeys(nodes: unknown): string[] {
+  const stray: string[] = []
+  const stack: unknown[] = [nodes]
+  while (stack.length > 0) {
+    const value = stack.pop()
+    if (Array.isArray(value)) {
+      stack.push(...(value as unknown[]))
+      continue
+    }
+    if (typeof value !== 'object' || value === null) continue
+    const record = value as Record<string, unknown>
+    const kind =
+      'text' in record
+        ? 'leaf'
+        : typeof record.status === 'string'
+          ? record.status
+          : String(record.type)
+    const allowed = Object.hasOwn(KEYS, kind) ? KEYS[kind] : undefined
+    for (const key of Reflect.ownKeys(record)) {
+      if (!allowed?.includes(String(key))) stray.push(`${kind}.${String(key)}`)
+    }
+    if (Object.getPrototypeOf(record) !== Object.prototype) stray.push(`${kind}.[[Prototype]]`)
+    if (Array.isArray(record.children)) stack.push(record.children)
+    if (Array.isArray(record.images)) stack.push(record.images)
+  }
+  return stray
+}
+
+function readAndDraw(value: unknown) {
+  const reduced = readableBody(value, 1, IMAGES)
+  if (reduced.status === 'ok') expect(strayKeys(reduced.nodes)).toEqual([])
+  renderToString(<PostBody body={reduced} />)
+}
+
 describe(`reduce and render near-valid bodies (seed ${SEED})`, () => {
   test(`${CASES} generated bodies never throw`, () => {
     const rand = random(SEED)
     for (let i = 0; i < CASES; i++) {
       const value = body(rand)
       try {
-        renderToString(<PostBody body={readableBody(value, 1, IMAGES)} />)
+        readAndDraw(value)
       } catch (error) {
         throw new Error(`case ${i} failed; seed ${SEED}: ${String(error)}`, {
           cause: error,
@@ -181,7 +258,9 @@ describe(`reduce and render near-valid bodies (seed ${SEED})`, () => {
     }
   })
 
-  test.each(WORST)('%s never throws', (_name, value) => {
-    expect(() => renderToString(<PostBody body={readableBody(value, 1, IMAGES)} />)).not.toThrow()
+  test.each(WORST)('%s never throws, and holds only the keys of its types', (_name, value) => {
+    expect(() => {
+      readAndDraw(value)
+    }).not.toThrow()
   })
 })

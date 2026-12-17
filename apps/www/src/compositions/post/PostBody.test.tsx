@@ -154,6 +154,42 @@ describe('PostBody draws every type the editors write', () => {
     expect(out.match(/<img /g)).toHaveLength(3)
   })
 
+  test('a code block in a quote in a language the highlighter lacks is plain, and quiet', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const out = html([
+        {
+          type: 'blockquote',
+          children: [
+            {
+              type: 'code_block',
+              lang: 'mermaid',
+              children: [{ type: 'code_line', children: [t('graph TD; A-->B')] }],
+            },
+          ],
+        },
+      ])
+      expect(out).toContain('graph TD; A--&gt;B')
+      expect(out).not.toMatch(TOKEN)
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  test('elements with an empty children array are drawn', () => {
+    const out = html([
+      p(t('before')),
+      { type: 'p', children: [] },
+      { type: 'blockquote', children: [] },
+      { type: 'ul', children: [] },
+      { type: 'code_block', lang: 'javascript', children: [] },
+      p(t('after')),
+    ])
+    expect(out).toContain('before')
+    expect(out).toContain('after')
+  })
+
   test('an unknown node shows its text', () => {
     const out = html([{ type: 'callout', icon: 'x', children: [t('note this')] }])
     expect(out).toContain('note this')
@@ -192,6 +228,36 @@ describe('PostBody is safe with what an author wrote', () => {
     expect(out).not.toContain('class="evil"')
     expect(out).not.toContain('data-x')
     expect(out).not.toContain('x.test/a.png"')
+  })
+
+  test('\\htmlClass, \\htmlId and \\htmlStyle are drawn as their names and set nothing', () => {
+    const out = html([
+      { type: 'equation', texExpression: '\\htmlClass{evil}{x}', children: [t('')] },
+      { type: 'equation', texExpression: '\\htmlId{evil}{x}', children: [t('')] },
+      {
+        type: 'equation',
+        texExpression: '\\htmlStyle{background:url(https://x.test/a.png)}{x}',
+        children: [t('')],
+      },
+    ])
+    expect(out).not.toMatch(/class="[^"]*\bevil\b/)
+    expect(out).not.toMatch(/\sid="evil"/)
+    expect(out).not.toMatch(/style="[^"]*url\(/)
+    expect(out).toContain('<mtext>\\htmlClass</mtext>')
+  })
+
+  test('a 108-character macro bomb stops at the expansion limit', () => {
+    const tex =
+      '\\def\\a{xx}' +
+      ['b', 'c', 'd', 'e']
+        .map((name, i) => `\\def\\${name}{${`\\${'abcd'.charAt(i)}`.repeat(8)}}`)
+        .join('') +
+      '\\e'
+    expect(tex).toHaveLength(108)
+    const out = html([{ type: 'equation', texExpression: tex, children: [t('')] }])
+    // KaTeX's error for too many expansions, not 8,192 characters of formula (90 KB at 1e9).
+    expect(out).toContain('Too many expansions')
+    expect(out.length).toBeLessThan(2_000)
   })
 
   test('a huge rule is capped', () => {

@@ -51,9 +51,13 @@ export function findUserByUsername(username: string) {
   })
 }
 
-/** The user's own error for a username nobody holds. It names at most the first 32 characters. */
+/**
+ * The user's own error for a username nobody holds. It names at most the first 32 characters,
+ * counted as code points so a cut never splits a character in two.
+ */
 export function userNotFoundByUsername(username: string) {
-  return new UserNotFoundError({ info: { label: 'username', value: username.slice(0, 32) } })
+  const value = Array.from(username).slice(0, 32).join('')
+  return new UserNotFoundError({ info: { label: 'username', value } })
 }
 
 export function queryUserByUsername(username: string) {

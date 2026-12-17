@@ -28,7 +28,11 @@ export const PostReadEntity = z.object({
   title: z.string(),
   subtitle: z.string(),
   excerpt: z.string(),
-  /** Already reduced by `readableBody`: only the node types and keys a renderer reads */
+  /**
+   * Already reduced by `readableBody`: only the node types and keys a renderer reads. The schema
+   * does not strip it (`z.custom` passes the value through as it is); it is safe because the
+   * reducer builds every object afresh and copies no stored object, which the fuzz test checks.
+   */
   body: z.custom<ReadableBody>(
     (value) => typeof value === 'object' && value !== null && 'status' in value,
   ),
