@@ -13,20 +13,28 @@ the checks and re-encoding, the cleanup, and the configuration.
 
 ### Files
 
-| File                                                                                                         | Role                                                            |
-| ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
-| [`packages/trpc/src/services/storage/`](../../packages/trpc/src/services/storage/)                           | `Storage` and its R2 implementation, with timeouts and retries  |
-| [`packages/trpc/src/services/image/process.ts`](../../packages/trpc/src/services/image/process.ts)           | `processImage`: the checks, then the re-encode                  |
-| [`packages/trpc/src/services/image/limits.ts`](../../packages/trpc/src/services/image/limits.ts)             | Every limit, and the slot counts                                |
-| [`packages/trpc/src/services/image/sniff.ts`](../../packages/trpc/src/services/image/sniff.ts)               | The type from the leading bytes, and whether a WebP is lossless |
-| [`packages/trpc/src/services/image/icc.ts`](../../packages/trpc/src/services/image/icc.ts)                   | Reads an ICC profile's description                              |
-| [`packages/trpc/src/services/image/sharp.ts`](../../packages/trpc/src/services/image/sharp.ts)               | `loadSharp`: sharp with the loaders restricted                  |
-| [`packages/trpc/src/services/image/slots.ts`](../../packages/trpc/src/services/image/slots.ts)               | How many images are re-encoded at once                          |
-| [`packages/trpc/src/server/errors/asset/`](../../packages/trpc/src/server/errors/asset/)                     | The refusals, each with its own reason and HTTP code            |
-| [`packages/trpc/src/usecases/asset/`](../../packages/trpc/src/usecases/asset/)                               | `createUpload`, `confirm` (steps C0 to C9), `listForDraft`      |
-| [`packages/trpc/src/server/routers/asset/router.ts`](../../packages/trpc/src/server/routers/asset/router.ts) | The `asset` router                                              |
-| [`packages/datasource/src/repositories/asset.ts`](../../packages/datasource/src/repositories/asset.ts)       | Every statement, each one conditional                           |
-| [`packages/trpc/src/testing/images.ts`](../../packages/trpc/src/testing/images.ts), `icc.ts`, `png.ts`       | Small test images, ICC profiles built in code, PNG tagging      |
+| File                                                                                                         | Role                                                                           |
+| ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| [`packages/trpc/src/services/storage/`](../../packages/trpc/src/services/storage/)                           | `Storage` and its R2 implementation, with timeouts and retries                 |
+| [`packages/trpc/src/services/image/process.ts`](../../packages/trpc/src/services/image/process.ts)           | `processImage`: the checks, then the re-encode                                 |
+| [`packages/content/src/images.ts`](../../packages/content/src/images.ts)                                     | The types, the leading-bytes sniff, the limits an author meets, and their text |
+| [`packages/trpc/src/services/image/limits.ts`](../../packages/trpc/src/services/image/limits.ts)             | The server's limits and slot counts; re-exports the shared ones                |
+| [`packages/trpc/src/services/image/sniff.ts`](../../packages/trpc/src/services/image/sniff.ts)               | Re-exports the shared sniff; whether a WebP is lossless                        |
+| [`packages/trpc/src/services/image/icc.ts`](../../packages/trpc/src/services/image/icc.ts)                   | Reads an ICC profile's description                                             |
+| [`packages/trpc/src/services/image/sharp.ts`](../../packages/trpc/src/services/image/sharp.ts)               | `loadSharp`: sharp with the loaders restricted                                 |
+| [`packages/trpc/src/services/image/slots.ts`](../../packages/trpc/src/services/image/slots.ts)               | How many images are re-encoded at once                                         |
+| [`packages/trpc/src/server/errors/asset/`](../../packages/trpc/src/server/errors/asset/)                     | The refusals, each with its own reason and HTTP code                           |
+| [`packages/trpc/src/usecases/asset/`](../../packages/trpc/src/usecases/asset/)                               | `createUpload`, `confirm` (steps C0 to C9), `listForDraft`                     |
+| [`packages/trpc/src/server/routers/asset/router.ts`](../../packages/trpc/src/server/routers/asset/router.ts) | The `asset` router                                                             |
+| [`packages/datasource/src/repositories/asset.ts`](../../packages/datasource/src/repositories/asset.ts)       | Every statement, each one conditional                                          |
+| [`packages/trpc/src/testing/images.ts`](../../packages/trpc/src/testing/images.ts), `icc.ts`, `png.ts`       | Small test images, ICC profiles built in code, PNG tagging                     |
+
+The types, the sniff and the limits an author can meet (size, side, pixels, frames, uploads a day)
+are defined once in `@hux/content`, which imports nothing, so the browser checks a file against the
+values the server applies. The refusals name each limit through `IMAGE_LIMIT_TEXT`, built from the
+same constants; `images.test.ts` pins that text, and `limits.test.ts` in trpc checks that the server
+reads the shared values and that every refusal names them. `sniffImageType` reads at most
+`SNIFF_BYTES` (12) leading bytes.
 
 ### Checks
 

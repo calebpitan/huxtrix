@@ -1,3 +1,5 @@
+import { IMAGE_LIMIT_TEXT } from '@hux/content'
+
 import { Data } from 'effect'
 
 import type { ErrorReason } from '../reasons'
@@ -6,5 +8,5 @@ import type { ErrorReason } from '../reasons'
 export class AssetTooManyFramesError extends Data.TaggedError('AssetTooManyFramesError') {
   readonly reason: ErrorReason = 'asset-too-many-frames'
 
-  override readonly message = 'This animation has more than 300 frames.'
+  override readonly message = `This animation has more than ${IMAGE_LIMIT_TEXT.frames}.`
 }
