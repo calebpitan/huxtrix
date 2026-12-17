@@ -1,12 +1,13 @@
 import { ID, sql } from '@hux/datasource'
 import { insertUser } from '@hux/datasource/testing'
+import { getLogger } from '@hux/logger'
+import { captureLogs } from '@hux/testing/logs'
 
 import { Effect } from 'effect'
 import { describe, expect } from 'vitest'
 import z from 'zod'
 
 import { test } from '../../test/database'
-import { captureLogs } from '../../test/logs'
 import { DatabaseSessionDep, UserRepositoryDep } from '../services/injection'
 import { type TRPCCall, fetchTRPC, readTRPCResponse, trpcBatchRequest } from '../testing'
 import { createTRPCRouter, publicProcedure } from './trpc'
@@ -76,7 +77,7 @@ describe('an author’s text in a failed call', () => {
   test('never reaches a log line or the response, whatever failed', async ({ db }) => {
     const taken = await insertUser(db, { username: `${MARKER}-taken` })
     const user = await insertUser(db)
-    const logs = captureLogs()
+    const logs = captureLogs(getLogger())
 
     const read = await send(db, [
       { path: 'leak.defect', input: { id: user.id, text: taken.username } },
@@ -99,7 +100,7 @@ describe('an author’s text in a failed call', () => {
   })
 
   test('in a body tRPC cannot parse never reaches a log line or the response', async ({ db }) => {
-    const logs = captureLogs()
+    const logs = captureLogs(getLogger())
     const request = new Request('http://localhost/api/trpc/leak.input?batch=1', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
