@@ -14,8 +14,8 @@ import type { PostReadEntity, ReadableImageEntity } from '../../entities/post'
 import { UserReadEntityMapper } from '../../entities/user'
 import { PostMembersOnlyError } from '../../server/errors/post/members-only'
 import { PostNotFoundError } from '../../server/errors/post/not-found'
-import { assetPublicUrl } from '../image-url'
-import { AssetRepositoryDep, PostRepositoryDep, PostTagRepositoryDep } from '../injection'
+import { AssetRepositoryDep, PostRepositoryDep, PostTagRepositoryDep, StorageDep } from '../injection'
+import { isStorageConfigured } from '../storage/unconfigured'
 import { findUserByUsername, userNotFoundByUsername } from '../user/query'
 
 /**
@@ -51,10 +51,13 @@ export function postAddressOf(segment: string): PublishedPostAddress | null {
   return id === undefined ? null : { id }
 }
 
-function imageOf(row: PostImageRow | undefined): ReadableImageEntity | null {
+/** The public address of a stored key, or null with no storage configured. */
+type PublicUrl = ((key: string) => string) | null
+
+function imageOf(row: PostImageRow | undefined, publicUrl: PublicUrl): ReadableImageEntity | null {
   if (row?.width == null || row.height === null || row.width < 1 || row.height < 1) return null
-  const url = assetPublicUrl(row.key)
-  return url === null ? null : { url, width: row.width, height: row.height, animated: row.animated }
+  if (publicUrl === null) return null
+  return { url: publicUrl(row.key), width: row.width, height: row.height, animated: row.animated }
 }
 
 function toEntity(
@@ -62,11 +65,12 @@ function toEntity(
   author: PostReadEntity['author'],
   tags: string[],
   images: PostImageRow[],
+  publicUrl: PublicUrl,
 ): PostReadEntity {
   const byId = new Map(images.map((row) => [row.id, row]))
   const sources = new Map<string, ReadableImageSource>()
   for (const row of images) {
-    const image = imageOf(row)
+    const image = imageOf(row, publicUrl)
     if (image) sources.set(row.id, image)
   }
 
@@ -85,9 +89,9 @@ function toEntity(
     author,
     space: post.spaceName === null ? null : { name: post.spaceName },
     tags,
-    cover: post.coverAssetId === null ? null : imageOf(byId.get(post.coverAssetId)),
+    cover: post.coverAssetId === null ? null : imageOf(byId.get(post.coverAssetId), publicUrl),
     media: post.media.flatMap((id) => {
-      const image = imageOf(byId.get(id))
+      const image = imageOf(byId.get(id), publicUrl)
       return image ? [image] : []
     }),
   }
@@ -104,7 +108,9 @@ function toEntity(
  * 3. One statement decides whether the post is there and whether this viewer may read it
  *    (`PostReadRule` in `@hux/datasource`). A refusal is answered before anything of the post is
  *    read or mapped: `post-members-only` carries nothing of it.
- * 4. Only then its tags and images, and the body reduced to what a reader sees.
+ * 4. Only then its tags and images, and the body reduced to what a reader sees. An image's address
+ *    comes from the runtime's storage, as `asset.listForDraft` builds it; with no storage
+ *    configured an image has no address and is drawn as unavailable.
  */
 export function queryPublishedPost(input: PostAddressInput, viewerId: string | null) {
   return Effect.gen(function* () {
@@ -129,6 +135,8 @@ export function queryPublishedPost(input: PostAddressInput, viewerId: string | n
       ]),
     )
 
-    return toEntity(post, UserReadEntityMapper.publicFromDict(user), tags, images)
+    const storage = yield* StorageDep
+    const publicUrl = isStorageConfigured(storage) ? (key: string) => storage.publicUrl(key) : null
+    return toEntity(post, UserReadEntityMapper.publicFromDict(user), tags, images, publicUrl)
   })
 }

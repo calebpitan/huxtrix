@@ -12,7 +12,14 @@
  */
 export const ERROR_REASONS = [
   // draft
+  'draft-body-invalid',
+  'draft-body-too-deep',
+  'draft-image-not-usable',
+  'draft-limit-reached',
   'draft-not-found',
+  'draft-published',
+  'draft-space-not-found',
+  'draft-too-large',
   // post
   'post-members-only',
   'post-not-found',
@@ -22,6 +29,23 @@ export const ERROR_REASONS = [
   // user
   'user-exists',
   'user-not-found',
+  // asset
+  'asset-not-an-image',
+  'asset-type-mismatch',
+  'asset-too-large',
+  'asset-too-many-pixels',
+  'asset-too-wide-or-tall',
+  'asset-too-many-frames',
+  'asset-animation-too-large',
+  'asset-busy',
+  'asset-processing-timeout',
+  'asset-type-not-allowed',
+  'asset-upload-missing',
+  'asset-upload-expired',
+  'asset-confirm-batched',
+  'asset-not-found',
+  'upload-limit-reached',
+  'storage-unavailable',
 ] as const
 
 export type ErrorReason = (typeof ERROR_REASONS)[number]

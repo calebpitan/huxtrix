@@ -99,8 +99,8 @@ inserts non-ASCII slugs, a letter outside the BMP, and a 40-code-point slug.
 
 ### API
 
-Both procedures are `apiProcedure` queries: readable without a session, and run on the root handle
-with no transaction.
+Both procedures are `publicProcedure` queries: readable without a session, and run on the root
+handle with no transaction.
 
 - `space.list`, no input. `listSpaces()` in `services/space/query.ts` reads `SpaceRepositoryDep`:
   rows that are not deleted, in id order, at most `SPACE_LIST_LIMIT` (100). The output schema is

@@ -22,12 +22,8 @@ import {
   testSession,
   trpcQueryRequest,
 } from '../../../testing'
+import { type Storage, unconfiguredStorage } from '../../../services/storage'
 
-// Image storage (#75) is not on this branch: give every stored key an address, so the tests can
-// see which images the query picked.
-vi.mock('../../../services/image-url', () => ({
-  assetPublicUrl: (key: string) => `https://images.example.test/${key}`,
-}))
 
 /** Every key a `post.get` answer may hold. */
 const POST_KEYS = [
@@ -87,10 +83,15 @@ function counted(db: DatabaseSession) {
   return { db: proxy, statements: () => statements }
 }
 
-async function callerFor(db: DatabaseSession, viewer: { id: string; email: string } | null) {
+async function callerFor(
+  db: DatabaseSession,
+  viewer: { id: string; email: string } | null,
+  storage?: Storage,
+) {
   const { caller, dispose } = await createTestCaller({
     db,
     session: viewer ? testSession(viewer) : null,
+    storage,
   })
   onTestFinished(dispose)
   return caller
@@ -143,7 +144,7 @@ describe('post.get reads a published post', () => {
       space: { name: 'Engines' },
       tags: [],
       author: { username: 'ada', names: { name: 'Ada Lovelace' } },
-      cover: { url: 'https://images.example.test/i/cover.png', width: 800, height: 600 },
+      cover: { url: 'https://images.test/i/cover.png', width: 800, height: 600 },
       media: [],
     })
     expect(post.body).toEqual({
@@ -157,7 +158,7 @@ describe('post.get reads a published post', () => {
           images: [
             {
               status: 'ready',
-              url: 'https://images.example.test/i/body.png',
+              url: 'https://images.test/i/body.png',
               width: 800,
               height: 600,
               animated: false,
@@ -193,6 +194,27 @@ describe('post.get reads a published post', () => {
     expect(await caller.post.get({ username: 'ada', segment: article.id })).toMatchObject({
       slug: 'by-id',
     })
+  })
+
+  test('with no storage configured, every image is unavailable', async ({ tx }) => {
+    const { author } = await seed(tx)
+    const post = await insertPost(tx, author.id)
+    const asset = await insertAsset(tx, author.id, { postId: post.id, ...ready('i/a.png') })
+    await tx.execute(
+      sql`update posts set media = ${`{${asset.id}}`}::varchar(26)[], body = ${JSON.stringify([
+        { type: 'img', assetId: asset.id, children: [{ text: '' }] },
+      ])}::jsonb, cover_asset_id = ${asset.id} where id = ${post.id}`,
+    )
+
+    const withStorage = await callerFor(tx, null)
+    const read = await withStorage.post.get({ username: 'ada', segment: post.id })
+    expect(read.cover).toMatchObject({ url: 'https://images.test/i/a.png' })
+
+    const noStorage = await callerFor(tx, null, unconfiguredStorage)
+    const plain = await noStorage.post.get({ username: 'ada', segment: post.id })
+    expect(plain.cover).toBeNull()
+    expect(plain.media).toEqual([])
+    expect(plain.body).toMatchObject({ nodes: [{ type: 'img', images: [{ status: 'missing' }] }] })
   })
 
   test("the tags come in the author's order, not by name", async ({ tx }) => {

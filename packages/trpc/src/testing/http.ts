@@ -6,7 +6,9 @@ import superjson from 'superjson'
 import type { TRPCSession } from '../server/createContext'
 import { createTRPCFetchHandler } from '../server/handler'
 import { appRouter } from '../server/routers/app'
+import type { Storage } from '../services/storage/types'
 import { testAuth } from './session'
+import { createMemoryStorage } from './storage'
 
 export const TRPC_ENDPOINT = '/api/trpc'
 
@@ -144,6 +146,8 @@ export interface FetchTRPCOptions {
   session: TRPCSession | null
   /** Defaults to `appRouter`. A test may pass a router of its own procedures. */
   router?: AnyTRPCRouter
+  /** Defaults to a fresh `createMemoryStorage()`. Pass one to look inside it after the call. */
+  storage?: Storage
 }
 
 /**
@@ -157,6 +161,7 @@ export async function fetchTRPC(request: Request, options: FetchTRPCOptions): Pr
     router: options.router ?? appRouter,
     database: options.db,
     auth: testAuth(options.session),
+    storage: options.storage ?? createMemoryStorage(),
   })
   return handler(request)
 }

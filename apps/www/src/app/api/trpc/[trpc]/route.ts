@@ -1,7 +1,14 @@
 import { appRouter, createTRPCFetchHandler } from '@hux/trpc'
 
 import { auth } from '@/lib/auth/server'
-import { database } from '@/lib/datasource'
+import { trpcDependencies } from '@/lib/trpc/dependencies'
+
+/**
+ * Seconds a call may run on Vercel. `asset.confirm` reads, re-encodes, and writes an image inside
+ * its 45 s budget (`CONFIRM_BUDGET_MS`), and its claim (`CONFIRM_LEASE_SECONDS`, 120 s) outlives
+ * this with room to spare. `route.test.ts` pins both.
+ */
+export const maxDuration = 60
 
 let trpcHandler: ReturnType<typeof createTRPCFetchHandler> | undefined
 
@@ -12,7 +19,7 @@ const handler = (req: Request) => {
     // where the browser sends its calls. Change all three together.
     endpoint: '/api/trpc',
     router: appRouter,
-    database,
+    ...trpcDependencies(),
     auth,
   })
   return trpcHandler(req)

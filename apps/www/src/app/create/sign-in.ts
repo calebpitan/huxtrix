@@ -4,7 +4,7 @@ import type { Metadata } from 'next'
 import { unauthorized } from 'next/navigation'
 
 import { unauthorizedMetadata } from '@/compositions/error/metadata'
-import { auth } from '@/lib/auth/server'
+import { getSession } from '@/lib/auth/server'
 
 /**
  * Whether someone is signed in. The one check behind the create routes' 401: it keeps a
@@ -12,7 +12,7 @@ import { auth } from '@/lib/auth/server'
  * draft procedure checks the session itself.
  */
 async function isSignedIn() {
-  return (await auth()) !== null
+  return (await getSession()) !== null
 }
 
 /** Shows the 401 page in place of the create routes when no one is signed in. */

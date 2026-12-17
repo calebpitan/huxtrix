@@ -2,6 +2,8 @@
 
 import { ChangeEvent, ComponentProps, useCallback, useEffect, useMemo, useRef } from 'react'
 
+import { SUBTITLE_MAX_LENGTH, TITLE_MAX_LENGTH } from '@hux/content'
+
 import { KEYS, TrailingBlockPlugin, Value } from 'platejs'
 import { Plate, TPlateEditor, usePlateEditor } from 'platejs/react'
 
@@ -24,7 +26,7 @@ import { cn } from '@/lib/utils'
 
 import { PlainEditor, PlainEditorToolbar } from './PlainEditor'
 import { SpaceChip } from './SpaceChip'
-import { useTextEditor } from './TextEditorProvider'
+import { useDraftEditorId, useTextEditor } from './TextEditorProvider'
 import { TitleEditor } from './TitleEditor'
 import { ArticlePreviewHeading } from './article-preview-heading'
 import { CoverChip } from './cover-chip'
@@ -89,7 +91,9 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
   const showToolbar = ctx.draft.type === 'article' && ctx.state.mode !== 'preview'
   const value = useMemo<Value>(() => plateValueFromBody(ctx.draft.body), [ctx.draft.body])
 
+  const editorId = useDraftEditorId('article')
   const editor: ArticleEditor = usePlateEditor({
+    id: editorId,
     value,
     plugins: ArticleEditorKit,
   })
@@ -153,7 +157,7 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
                       id="title-editor"
                       className="py-2 text-5xl font-extrabold tracking-tighter"
                       placeholder="Title"
-                      maxLength={192}
+                      maxLength={TITLE_MAX_LENGTH}
                       value={ctx.draft.title}
                       onChange={handleTitleChange}
                     />
@@ -161,7 +165,7 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
                       id="subtitle-editor"
                       className="text-foreground/70 py-1 text-lg font-medium"
                       placeholder="Subtitle if you like..."
-                      maxLength={128}
+                      maxLength={SUBTITLE_MAX_LENGTH}
                       value={ctx.draft.subtitle}
                       onChange={handleSubtitleChange}
                     />

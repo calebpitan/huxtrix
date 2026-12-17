@@ -1,0 +1,169 @@
+import { describe, expect, test, vi } from 'vitest'
+
+import { type Draft, type DraftCopy, DraftStore, draftEditorId, initialDraft } from './draft-store'
+
+const ID = '01JF0000000000000000000000'
+
+function copy(draft: Partial<Draft>, revision: number): DraftCopy {
+  return {
+    draft: { ...initialDraft, ...draft },
+    revision,
+    stored: { coverAssetId: null, media: [] },
+    bodyIssue: null,
+  }
+}
+
+/** A session a scope has shown and left: committed, with no scope mounted. */
+function leftSession(store: DraftStore, first: DraftCopy) {
+  const session = store.open(ID, first)
+  session.mountScope()()
+  return session
+}
+
+describe('DraftStore.open', () => {
+  test('with no session for the id, creates one from the copy; then returns that one', () => {
+    const store = new DraftStore()
+    const server = copy({ title: 'Saved' }, 3)
+
+    const session = store.open(ID, server)
+
+    expect(session.getSnapshot()).toMatchObject({
+      draftId: ID,
+      revision: 3,
+      draft: { title: 'Saved' },
+      savedDraft: { title: 'Saved' },
+      mode: 'edit',
+    })
+    expect(store.open(ID)).toBe(session)
+    expect(store.open(ID, server)).toBe(session)
+  })
+
+  test('with no copy, the session is the empty draft at revision 0, never saved', () => {
+    const session = new DraftStore().open(null)
+
+    expect(session.getSnapshot()).toMatchObject({
+      draftId: null,
+      revision: 0,
+      draft: initialDraft,
+      savedDraft: null,
+    })
+  })
+
+  test('an uncommitted session loads a copy that is not older, in place', () => {
+    const store = new DraftStore()
+    const session = store.open(ID, copy({ title: 'First' }, 2))
+    const listener = vi.fn()
+    session.subscribe(listener)
+
+    expect(store.open(ID, copy({ title: 'Same revision' }, 2))).toBe(session)
+    expect(session.getSnapshot().draft.title).toBe('Same revision')
+
+    expect(store.open(ID, copy({ title: 'Newer' }, 3))).toBe(session)
+    expect(session.getSnapshot()).toMatchObject({ revision: 3, draft: { title: 'Newer' } })
+    expect(session.draftRef.current.title).toBe('Newer')
+
+    store.open(ID, copy({ title: 'Older' }, 1))
+    expect(session.getSnapshot().draft.title).toBe('Newer')
+    expect(listener).not.toHaveBeenCalled()
+  })
+
+  test('a left session with no unsaved change loads a newer copy', () => {
+    const store = new DraftStore()
+    const session = leftSession(store, copy({ title: 'First' }, 2))
+
+    expect(store.open(ID, copy({ title: 'Newer' }, 3))).toBe(session)
+    expect(session.getSnapshot()).toMatchObject({ revision: 3, draft: { title: 'Newer' } })
+  })
+
+  test('unsaved changes keep the session', () => {
+    const store = new DraftStore()
+    const session = leftSession(store, copy({ title: 'First' }, 2))
+    session.updateDraft({ title: 'Typed' })
+
+    store.open(ID, copy({ title: 'Newer' }, 3))
+
+    expect(session.getSnapshot()).toMatchObject({ revision: 2, draft: { title: 'Typed' } })
+  })
+
+  test('a mounted session keeps its copy', () => {
+    const store = new DraftStore()
+    const session = store.open(ID, copy({ title: 'First' }, 2))
+    session.mountScope()
+
+    store.open(ID, copy({ title: 'Newer' }, 3))
+
+    expect(session.getSnapshot()).toMatchObject({ revision: 2, draft: { title: 'First' } })
+  })
+
+  test('an equal or lower revision changes nothing', () => {
+    const store = new DraftStore()
+    const session = leftSession(store, copy({ title: 'First' }, 2))
+    const before = session.getSnapshot()
+
+    store.open(ID, copy({ title: 'Equal' }, 2))
+    store.open(ID, copy({ title: 'Lower' }, 1))
+
+    expect(session.getSnapshot()).toBe(before)
+  })
+
+  test('two stores never share a session', () => {
+    const first = new DraftStore()
+    const second = new DraftStore()
+
+    first.open(null).updateDraft({ title: 'In the first' })
+
+    expect(second.open(null).getSnapshot().draft.title).toBe('')
+    expect(second.open(null)).not.toBe(first.open(null))
+  })
+})
+
+describe('DraftSession', () => {
+  test('a write reaches draftRef at once and notifies the readers', () => {
+    const session = new DraftStore().open(null)
+    const listener = vi.fn()
+    const unsubscribe = session.subscribe(listener)
+
+    session.updateDraft({ title: 'One' })
+    session.setContent('body')
+
+    expect(session.draftRef.current).toMatchObject({ title: 'One', body: 'body' })
+    expect(session.getSnapshot().draft).toBe(session.draftRef.current)
+    expect(listener).toHaveBeenCalledTimes(2)
+
+    unsubscribe()
+    session.toggleMode()
+    expect(listener).toHaveBeenCalledTimes(2)
+    expect(session.getSnapshot().mode).toBe('preview')
+  })
+
+  test('markSaved keeps a copy of the draft that later writes do not change', () => {
+    const session = new DraftStore().open(null)
+    session.updateDraft({ tags: ['a'] })
+    session.markSaved()
+    expect(session.hasUnsavedChanges).toBe(false)
+
+    session.updateDraft({ tags: ['a', 'b'] })
+
+    expect(session.getSnapshot().savedDraft?.tags).toEqual(['a'])
+    expect(session.hasUnsavedChanges).toBe(true)
+  })
+
+  test('counts mounted scopes, and is committed once any has mounted', () => {
+    const session = new DraftStore().open(ID)
+    expect(session.committed).toBe(false)
+
+    const unmountPage = session.mountScope()
+    const unmountSidebar = session.mountScope()
+    expect(session.mountedScopes).toBe(2)
+
+    unmountPage()
+    unmountSidebar()
+    expect(session.mountedScopes).toBe(0)
+    expect(session.committed).toBe(true)
+  })
+})
+
+test('draftEditorId names the editor after the scope key', () => {
+  expect(draftEditorId('article', ID)).toBe(`article:${ID}`)
+  expect(draftEditorId('post', null)).toBe('post:new')
+})

@@ -1,5 +1,11 @@
+import { DraftScope } from '@/compositions/editor'
+
 import { PublishAside } from '../../publish/aside'
 
 export default function PublishSidebarPage() {
-  return <PublishAside />
+  return (
+    <DraftScope draftId={null}>
+      <PublishAside />
+    </DraftScope>
+  )
 }

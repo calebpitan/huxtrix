@@ -2538,9 +2538,11 @@ __metadata:
     "@trpc/client": "npm:^11.36.8"
     "@trpc/server": "npm:^11.36.8"
     "@trpc/tanstack-react-query": "npm:^11.36.8"
+    aws4fetch: "npm:^1.0.20"
     client-only: "npm:^0.0.1"
     effect: "npm:^4.2.1"
     server-only: "npm:^0.0.1"
+    sharp: "npm:^0.35.6"
     superjson: "npm:^2.2.2"
     zod: "npm:^4.6.7"
   peerDependencies:
@@ -6548,6 +6550,13 @@ __metadata:
   version: 1.0.0
   resolution: "atomic-sleep@npm:1.0.0"
   checksum: 10c0/e329a6665512736a9bbb073e1761b4ec102f7926cce35037753146a9db9c8104f5044c1662e4a863576ce544fb8be27cd2be6bc8c1a40147d03f31eb1cfb6e8a
+  languageName: node
+  linkType: hard
+
+"aws4fetch@npm:^1.0.20":
+  version: 1.0.20
+  resolution: "aws4fetch@npm:1.0.20"
+  checksum: 10c0/a4eac7bd0d1c3e611c17ed1ef41ac0b48c0a8e74a985ad968c071e74d94586d3572edc943b43fa5ca756c686ea73baa2f48e264d657bb8c2e95c8e0037d48a87
   languageName: node
   linkType: hard
 

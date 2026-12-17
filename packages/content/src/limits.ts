@@ -29,6 +29,15 @@ export const MEDIA_LIMIT = 10
 /** The format number written with a body today. A body read back may carry an older one. */
 export const BODY_FORMAT = 1
 
+/**
+ * The largest body a draft save accepts, in UTF-8 bytes of the body as JSON. The request cap of the
+ * API is twice this, so a body over it still reaches the save and is refused with its own reason.
+ */
+export const DRAFT_BODY_MAX_BYTES = 1_000_000
+
+/** The deepest a draft body may nest, counted in arrays and objects from the body's own array. */
+export const DRAFT_BODY_MAX_DEPTH = 128
+
 const SLUG = new RegExp(SLUG_PATTERN)
 
 /** True when `slug` has the shape and length the database accepts for an article's slug. */

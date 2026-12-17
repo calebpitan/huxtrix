@@ -10,10 +10,33 @@ same column.
 
 [`TextEditorProvider`](../../apps/www/src/compositions/editor/TextEditorProvider.tsx) lives on
 [`create/layout.tsx`](../../apps/www/src/app/create/layout.tsx) and wraps
-[`CreatePlateController`](../../apps/www/src/app/create/plate-controller.tsx), so both routes see
-the same draft, edit/preview mode, and saved snapshot, and the sidebar can read the article editor.
-A refresh clears them. [`creator.tsx`](../../apps/www/src/app/create/creator.tsx) registers
-`controller.save()` and `controller.post()`; both log the current body.
+[`CreatePlateController`](../../apps/www/src/app/create/plate-controller.tsx). It holds the
+controller and a draft store
+([`draft-store.ts`](../../apps/www/src/compositions/editor/draft-store.ts)): one session per draft,
+keyed by the draft's id, or `null` for the new draft of `/create`. A session holds the draft, the
+saved snapshot, the edit/preview mode, the draft's id and revision, the stored asset ids, and how
+many scopes show it. The store is made by the provider, never at module level, so two providers
+never share a session. A refresh clears it.
+
+Each route renders its page, its app bar and its sidebar inside a
+[`DraftScope`](../../apps/www/src/compositions/editor/DraftScope.tsx) with the route's draft id
+(`null` on `/create` and `/create/publish`). The scope opens the draft's session in a lazy
+`useState` initialiser, reads it with `useSyncExternalStore`, and provides what `useTextEditor()`
+returns: the draft and its writers as before, plus `draftId`, `revision` and `scopeKey`. The scope
+is keyed by its id, so another draft mounts a fresh subtree. The page, the app bar and the sidebar
+of one route read the one session, so a write in the page shows in the other two at once; both
+`/create` routes open the `null` session, so they share the draft, mode, and saved snapshot as
+before. The app bar and sidebar slots are server pages wrapping a scope around
+[`CreatorAppBar`](../../apps/www/src/app/create/CreatorAppBar.tsx) and
+[`CreatorSidebar`](../../apps/www/src/app/create/CreatorSidebar.tsx).
+
+Readers above every scope (the navigation guard, the publish request and its dialog) use
+`useEditorController()` and `useActiveDraftRef()`: the draft of the scope mounted last, read in a
+handler. Publish's `attempted` is held per draft key. The Plate editors take their id from the
+scope's key: `article:<key>` and `post:<key>` (`new` for `null`), and the outline asks for
+`article:<key>` with `useEditorRef(id)`, so it never reads another draft's editor that is still
+registered. [`creator.tsx`](../../apps/www/src/app/create/creator.tsx) registers `controller.save()`
+and `controller.post()`; both log the current body.
 
 [`create/layout.tsx`](../../apps/www/src/app/create/layout.tsx) calls `requireSignIn()` from
 [`create/sign-in.ts`](../../apps/www/src/app/create/sign-in.ts), which reads the session with
@@ -137,10 +160,10 @@ non-empty. Routes under `/create` stay inside the draft, so `/create/publish` do
   is not the root layout.
 - **The check is not the security boundary.** It keeps a signed-out visitor out of an editor that
   cannot save. Each draft procedure checks the session itself (#69).
-- **Saved is a snapshot on the provider.** `markSaved()` copies the draft after `controller.save()`.
-  The header shows Saved while the live draft still matches that copy, so a write of the same body
-  keeps the marker, and a trip to `/create/publish` keeps it too. Any real field change drops it.
-  Nothing is written to storage.
+- **Saved is a snapshot on the draft's session.** `markSaved()` copies the draft after
+  `controller.save()`. The header shows Saved while the live draft still matches that copy, so a
+  write of the same body keeps the marker, and a trip to `/create/publish` keeps it too. Any real
+  field change drops it. Nothing is written to storage.
 - **Words come from plain text.** Title, subtitle, and the text nodes in the Plate body are joined,
   then split on whitespace. Adjacent blocks are separated so two paragraphs stay separate words.
   Read time is `max(1, round(words / 200))` once there is a word, and omitted at zero.

@@ -1,8 +1,9 @@
+import { DRAFT_BODY_MAX_BYTES } from '@hux/content'
 import { TRPCError } from '@trpc/server'
 
 import { describe, expect, test } from 'vitest'
 
-import { limitRequestBody } from './requestLimit'
+import { REQUEST_MAX_BYTES, limitRequestBody } from './requestLimit'
 
 const URL = 'http://localhost/api/trpc/x'
 
@@ -28,6 +29,10 @@ async function refusal(promise: Promise<unknown>) {
   expect(error).toBeInstanceOf(TRPCError)
   return error as TRPCError
 }
+
+test('the request cap is twice the draft body cap', () => {
+  expect(REQUEST_MAX_BYTES).toBe(2 * DRAFT_BODY_MAX_BYTES)
+})
 
 describe('limitRequestBody', () => {
   test('passes a body at the cap through unchanged', async () => {
