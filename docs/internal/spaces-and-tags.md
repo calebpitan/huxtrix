@@ -33,8 +33,8 @@ drizzle-kit from [`schema/space/model.ts`](../../packages/datasource/src/schema/
 | `ck_tags_slug_shape`  | not empty, `slug = lower(slug COLLATE "C")`, no ASCII whitespace, at most 40 code points |
 | `ck_tags_name_length` | the trimmed name is 1 to 40 code points                                                  |
 
-A space is addressed by `slug` in URLs and by `id` in foreign keys. `drafts.space_id` (#68) and
-`posts.space_id` will reference `spaces.id`.
+A space is addressed by `slug` in URLs and by `id` in foreign keys. `drafts.space_id` and
+`posts.space_id` reference `spaces.id` (see [Drafts, posts, and assets](drafts.md)).
 
 ### Seed
 

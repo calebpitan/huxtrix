@@ -61,8 +61,10 @@ inside it.
 
 Per call, `publicProcedure` picks the session the call runs on and builds its services with
 `createSessionContext(session)`: `DatabaseSessionDep`, `UserRepositoryDep`, `AccountRepositoryDep`,
-`SpaceRepositoryDep`, and `TagRepositoryDep`. `ctx.runEffect` runs the effect on the runtime with
-those services provided, and maps a failure through `mapEffectError`.
+`SpaceRepositoryDep`, `TagRepositoryDep`, `DraftRepositoryDep`, `PostRepositoryDep`,
+`PostTagRepositoryDep`, and `AssetRepositoryDep` (see [Drafts, posts, and assets](drafts.md)).
+`ctx.runEffect` runs the effect on the runtime with those services provided, and maps a failure
+through `mapEffectError`.
 
 ### Transactions
 

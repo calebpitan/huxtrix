@@ -1,0 +1,198 @@
+import { describe, expect } from 'vitest'
+
+import { test } from '../../test/database'
+import { constraintViolation } from '../errors'
+import { ulid } from '../schema'
+import { insertAsset, insertDraft, insertPost, insertUser } from '../testing'
+import type { DatabaseSession } from '../type'
+import { AssetRepository } from './asset'
+
+describe('AssetRepository', () => {
+  test('create records a pending asset with no key for an existing draft', async ({ tx }) => {
+    const user = await insertUser(tx)
+    const draft = await insertDraft(tx, user.id)
+
+    const asset = await new AssetRepository(tx).create({
+      ownerId: user.id,
+      draftId: draft.id,
+      contentType: 'image/jpeg',
+      byteSize: 2048,
+    })
+
+    expect(asset).toMatchObject({
+      ownerId: user.id,
+      draftId: draft.id,
+      status: 'pending',
+      key: null,
+      contentType: 'image/jpeg',
+      byteSize: 2048,
+    })
+  })
+
+  test('create is refused for a draft that has no row', async ({ tx }) => {
+    const user = await insertUser(tx)
+    const error = await tx
+      .transaction((sp) =>
+        new AssetRepository(sp).create({
+          ownerId: user.id,
+          draftId: ulid(),
+          contentType: 'image/png',
+          byteSize: 1,
+        }),
+      )
+      .catch((reason: unknown) => reason)
+
+    expect(constraintViolation(error)).toEqual({
+      code: '23503',
+      constraint: 'fk_assets_draft_id_drafts',
+    })
+  })
+
+  test("findOwned refuses another owner's asset", async ({ tx }) => {
+    const owner = await insertUser(tx)
+    const other = await insertUser(tx)
+    const asset = await insertAsset(tx, owner.id)
+    const repo = new AssetRepository(tx)
+
+    expect(await repo.findOwned(asset.id, other.id)).toBeUndefined()
+    expect((await repo.findOwned(asset.id, owner.id))?.id).toBe(asset.id)
+  })
+
+  test('create writes only its four fields, whatever else reaches it at runtime', async ({
+    tx,
+  }) => {
+    const user = await insertUser(tx)
+    const draft = await insertDraft(tx, user.id)
+    const smuggled = {
+      ownerId: user.id,
+      draftId: draft.id,
+      contentType: 'image/png' as const,
+      byteSize: 10,
+      status: 'ready',
+      key: 'i/smuggled.png',
+      width: 1,
+      height: 1,
+    }
+
+    const asset = await new AssetRepository(tx).create(smuggled)
+
+    expect(asset).toMatchObject({ status: 'pending', key: null, width: null, height: null })
+  })
+})
+
+describe('AssetRepository.attachToPost', () => {
+  async function setup(tx: DatabaseSession) {
+    const owner = await insertUser(tx)
+    const draft = await insertDraft(tx, owner.id)
+    const post = await insertPost(tx, owner.id, { draftId: draft.id })
+    const ready = (overrides: Parameters<typeof insertAsset>[2] = {}) =>
+      insertAsset(tx, owner.id, {
+        status: 'ready',
+        key: `i/${ulid()}.png`,
+        width: 4,
+        height: 3,
+        draftId: draft.id,
+        ...overrides,
+      })
+    return { owner, draft, post, ready, repo: new AssetRepository(tx) }
+  }
+
+  test("marks the owner's ready, unattached assets of this draft", async ({ tx }) => {
+    const { owner, draft, post, ready, repo } = await setup(tx)
+    const a = await ready()
+    const b = await ready()
+
+    const marked = await repo.attachToPost({
+      postId: post.id,
+      ownerId: owner.id,
+      draftId: draft.id,
+      assetIds: [a.id, b.id],
+    })
+
+    expect(marked.sort()).toEqual([a.id, b.id].sort())
+    expect((await repo.findOwned(a.id, owner.id))?.postId).toBe(post.id)
+    expect(
+      await repo.attachToPost({
+        postId: post.id,
+        ownerId: owner.id,
+        draftId: draft.id,
+        assetIds: [],
+      }),
+    ).toEqual([])
+  })
+
+  test('skips, and leaves unchanged, an asset already attached to another post', async ({ tx }) => {
+    const { owner, draft, post, ready, repo } = await setup(tx)
+    const earlier = await insertPost(tx, owner.id)
+    const taken = await ready({ postId: earlier.id })
+
+    const marked = await repo.attachToPost({
+      postId: post.id,
+      ownerId: owner.id,
+      draftId: draft.id,
+      assetIds: [taken.id],
+    })
+
+    expect(marked).toEqual([])
+    expect((await repo.findOwned(taken.id, owner.id))?.postId).toBe(earlier.id)
+  })
+
+  test('skips a pending and a refused asset', async ({ tx }) => {
+    const { owner, draft, post, repo } = await setup(tx)
+    const pending = await insertAsset(tx, owner.id, { draftId: draft.id })
+    const refused = await insertAsset(tx, owner.id, {
+      draftId: draft.id,
+      status: 'refused',
+      refusalReason: 'asset-too-large',
+    })
+
+    const marked = await repo.attachToPost({
+      postId: post.id,
+      ownerId: owner.id,
+      draftId: draft.id,
+      assetIds: [pending.id, refused.id],
+    })
+
+    expect(marked).toEqual([])
+    expect((await repo.findOwned(pending.id, owner.id))?.postId).toBeNull()
+    expect((await repo.findOwned(refused.id, owner.id))?.postId).toBeNull()
+  })
+
+  test("skips the owner's asset uploaded for another draft", async ({ tx }) => {
+    const { owner, draft, post, ready, repo } = await setup(tx)
+    const otherDraft = await insertDraft(tx, owner.id)
+    const elsewhere = await ready({ draftId: otherDraft.id })
+
+    const marked = await repo.attachToPost({
+      postId: post.id,
+      ownerId: owner.id,
+      draftId: draft.id,
+      assetIds: [elsewhere.id],
+    })
+
+    expect(marked).toEqual([])
+    expect((await repo.findOwned(elsewhere.id, owner.id))?.postId).toBeNull()
+  })
+
+  test("skips another owner's asset", async ({ tx }) => {
+    const { owner, draft, post, repo } = await setup(tx)
+    const other = await insertUser(tx)
+    const theirs = await insertAsset(tx, other.id, {
+      status: 'ready',
+      key: `i/${ulid()}.png`,
+      width: 4,
+      height: 3,
+      draftId: draft.id,
+    })
+
+    const marked = await repo.attachToPost({
+      postId: post.id,
+      ownerId: owner.id,
+      draftId: draft.id,
+      assetIds: [theirs.id],
+    })
+
+    expect(marked).toEqual([])
+    expect((await repo.findOwned(theirs.id, other.id))?.postId).toBeNull()
+  })
+})
