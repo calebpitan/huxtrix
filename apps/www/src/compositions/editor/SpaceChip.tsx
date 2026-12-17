@@ -5,13 +5,17 @@ import { ChevronDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
 import { SpaceMenu } from './SpaceMenu'
-import { useTextEditor } from './TextEditorProvider'
-import { spaceChoice } from './space-choices'
+import { useChosenSpace } from './use-spaces'
 
 export function SpaceChip() {
-  const { draft } = useTextEditor()
-  const selected = spaceChoice(draft.spaceId)
-  const SelectedIcon = selected?.icon
+  const chosen = useChosenSpace()
+  const SelectedIcon = chosen.kind === 'chosen' ? chosen.space.icon : undefined
+  const label =
+    chosen.kind === 'chosen'
+      ? chosen.space.name
+      : chosen.kind === 'pending'
+        ? 'Loading space…'
+        : 'Choose a space'
 
   return (
     <SpaceMenu>
@@ -21,10 +25,13 @@ export function SpaceChip() {
           size="lg"
           className="rounded-full bg-transparent shadow-none dark:bg-transparent"
           aria-expanded={open}
+          aria-busy={chosen.kind === 'pending' || undefined}
           role="combobox"
         >
           {SelectedIcon ? <SelectedIcon /> : null}
-          {selected ? selected.name : (draft.spaceId ?? 'Choose a space')}
+          <span className={chosen.kind === 'pending' ? 'text-muted-foreground' : undefined}>
+            {label}
+          </span>
           <ChevronDown />
         </Button>
       )}

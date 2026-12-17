@@ -5,17 +5,23 @@ import { type KeyboardEvent, useRef } from 'react'
 import { Check } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
-import { useTextEditor } from '@/compositions/editor'
-import { spaceChoices } from '@/compositions/editor/space-choices'
+import { Skeleton } from '@/components/ui/skeleton'
+import { useTextEditor } from '@/compositions/editor/TextEditorProvider'
+import { resolveChosenSpace } from '@/compositions/editor/chosen-space'
+import { useSpaces } from '@/compositions/editor/use-spaces'
 
 import { usePublishRequest } from './request'
+
+const SKELETON_PILLS = ['w-20', 'w-16', 'w-24']
 
 export function PublishSpaceField() {
   const { draft, updateDraft } = useTextEditor()
   const { attempted } = usePublishRequest()
+  const { state, spaces, retry } = useSpaces()
   const itemsRef = useRef<Partial<Record<string, HTMLButtonElement | null>>>({})
-  const missing = draft.spaceId === null
-  const showError = attempted && missing
+  const chosen = resolveChosenSpace(draft.spaceId, spaces, state)
+  const chosenId = chosen.kind === 'chosen' ? chosen.space.id : null
+  const showError = attempted && chosen.kind === 'none'
 
   function selectSpace(id: string) {
     updateDraft({ spaceId: id })
@@ -28,17 +34,17 @@ export function PublishSpaceField() {
         : event.key === 'ArrowLeft' || event.key === 'ArrowUp'
           ? -1
           : 0
-    if (!delta) return
+    if (!delta || spaces.length === 0) return
 
     event.preventDefault()
-    const index = spaceChoices.findIndex((choice) => choice.id === draft.spaceId)
+    const index = spaces.findIndex((choice) => choice.id === chosenId)
     const nextIndex =
       index === -1
         ? delta > 0
           ? 0
-          : spaceChoices.length - 1
-        : (index + delta + spaceChoices.length) % spaceChoices.length
-    const next = spaceChoices[nextIndex]
+          : spaces.length - 1
+        : (index + delta + spaces.length) % spaces.length
+    const next = spaces[nextIndex]
     if (!next) return
     itemsRef.current[next.id]?.focus()
     selectSpace(next.id)
@@ -55,41 +61,66 @@ export function PublishSpaceField() {
         </p>
       </div>
 
-      <div
-        role="radiogroup"
-        aria-label="Space"
-        aria-invalid={showError || undefined}
-        aria-describedby={
-          showError ? 'publish-space-help publish-space-error' : 'publish-space-help'
-        }
-        className="flex flex-wrap gap-2"
-        onKeyDown={handleKeyDown}
-      >
-        {spaceChoices.map((choice, index) => {
-          const checked = draft.spaceId === choice.id
-          const tabIndex = draft.spaceId === null ? (index === 0 ? 0 : -1) : checked ? 0 : -1
+      {state === 'error' ? (
+        <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
+          <p className="text-muted-foreground">Couldn&apos;t load spaces.</p>
+          <Button type="button" variant="outline" size="sm" onClick={retry}>
+            Try again
+          </Button>
+        </div>
+      ) : (
+        <div
+          role="radiogroup"
+          aria-label="Space"
+          aria-busy={state === 'loading' || undefined}
+          aria-invalid={showError || undefined}
+          aria-describedby={
+            showError ? 'publish-space-help publish-space-error' : 'publish-space-help'
+          }
+          className="flex flex-wrap gap-2"
+          onKeyDown={handleKeyDown}
+        >
+          {state === 'loading' ? (
+            <>
+              <span role="status" className="sr-only">
+                Loading spaces…
+              </span>
+              {SKELETON_PILLS.map((width) => (
+                <Skeleton key={width} className={`h-10 rounded-full ${width}`} />
+              ))}
+            </>
+          ) : null}
 
-          return (
-            <Button
-              key={choice.id}
-              ref={(node: HTMLButtonElement | null) => {
-                itemsRef.current[choice.id] = node
-              }}
-              type="button"
-              role="radio"
-              aria-checked={checked}
-              tabIndex={tabIndex}
-              size="lg"
-              variant={checked ? 'default' : 'outline'}
-              className="rounded-full font-semibold"
-              onClick={() => selectSpace(choice.id)}
-            >
-              {checked ? <Check aria-hidden /> : null}
-              {choice.name}
-            </Button>
-          )
-        })}
-      </div>
+          {state === 'ready' && spaces.length === 0 ? (
+            <p className="text-muted-foreground text-sm">No spaces yet.</p>
+          ) : null}
+
+          {spaces.map((choice, index) => {
+            const checked = chosenId === choice.id
+            const tabIndex = chosenId === null ? (index === 0 ? 0 : -1) : checked ? 0 : -1
+
+            return (
+              <Button
+                key={choice.id}
+                ref={(node: HTMLButtonElement | null) => {
+                  itemsRef.current[choice.id] = node
+                }}
+                type="button"
+                role="radio"
+                aria-checked={checked}
+                tabIndex={tabIndex}
+                size="lg"
+                variant={checked ? 'default' : 'outline'}
+                className="rounded-full font-semibold"
+                onClick={() => selectSpace(choice.id)}
+              >
+                {checked ? <Check aria-hidden /> : null}
+                {choice.name}
+              </Button>
+            )
+          })}
+        </div>
+      )}
 
       {showError ? (
         <p id="publish-space-error" role="alert" className="text-destructive text-sm">

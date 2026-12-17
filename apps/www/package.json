@@ -18,6 +18,7 @@
     "@emoji-mart/data": "1.2.1",
     "@hookform/resolvers": "^7.0.12",
     "@hux/auth": "workspace:^",
+    "@hux/content": "workspace:^",
     "@hux/datasource": "workspace:^",
     "@hux/logger": "workspace:^",
     "@hux/trpc": "workspace:^",

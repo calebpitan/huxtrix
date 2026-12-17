@@ -3,7 +3,7 @@
 import { Check, CircleDashed } from 'lucide-react'
 
 import { useTextEditor } from '@/compositions/editor'
-import { spaceChoice } from '@/compositions/editor/space-choices'
+import { useChosenSpace } from '@/compositions/editor/use-spaces'
 import { cn } from '@/lib/utils'
 
 interface ChecklistMarkProps {
@@ -37,7 +37,8 @@ interface PublishChecklistProps {
 
 export function PublishChecklist({ className }: PublishChecklistProps) {
   const { draft } = useTextEditor()
-  const space = spaceChoice(draft.spaceId)
+  const chosen = useChosenSpace()
+  const space = chosen.kind === 'chosen' ? chosen.space : undefined
   const rows = [
     {
       id: 'title',

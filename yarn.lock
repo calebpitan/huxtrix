@@ -2563,6 +2563,7 @@ __metadata:
     "@emoji-mart/data": "npm:1.2.1"
     "@hookform/resolvers": "npm:^7.0.12"
     "@hux/auth": "workspace:^"
+    "@hux/content": "workspace:^"
     "@hux/datasource": "workspace:^"
     "@hux/eslint": "workspace:^"
     "@hux/logger": "workspace:^"

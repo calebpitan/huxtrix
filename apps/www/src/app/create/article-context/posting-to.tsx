@@ -3,15 +3,15 @@
 import { Check } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
-import { useTextEditor } from '@/compositions/editor'
 import { SpaceMenu } from '@/compositions/editor/SpaceMenu'
-import { spaceChoice } from '@/compositions/editor/space-choices'
+import { showsMembersInPanel } from '@/compositions/editor/space-presentation'
+import { useChosenSpace } from '@/compositions/editor/use-spaces'
 
 export function PostingTo() {
-  const { draft } = useTextEditor()
-  const selected = spaceChoice(draft.spaceId)
+  const chosen = useChosenSpace()
+  const selected = chosen.kind === 'chosen' ? chosen.space : undefined
   const Icon = selected?.icon
-  const members = selected && selected.id !== 'Maths & Science' ? selected.members : undefined
+  const members = selected && showsMembersInPanel(selected.slug) ? selected.members : undefined
 
   return (
     <section className="flex flex-col gap-4 py-2">
