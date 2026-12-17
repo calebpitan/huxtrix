@@ -1,9 +1,9 @@
-import { describe, expect } from 'vitest'
+import { describe, expect, onTestFinished, vi } from 'vitest'
 
 import { test } from '../../test/database'
 import { sql } from '../drizzle'
 import { constraintViolation } from '../errors'
-import { PostTagModel, ulid } from '../schema'
+import { PostModel, PostTagModel, ulid } from '../schema'
 import {
   insertArticle,
   insertPost,
@@ -240,6 +240,34 @@ describe('PostRepository.findPublished, the read rule (#77)', () => {
     }
   })
 
+  test('a refused read never fetches the body', async ({ tx }) => {
+    const { author, stranger, space } = await seed(tx)
+    const article = await insertArticle(tx, author.id, space.id, {
+      slug: 'backstage',
+      visibility: 'space',
+      body: [{ type: 'p', children: [{ text: 'MARK-BODY' }] }],
+    })
+    // Keep the body expression of the read's statement, then run it for the same viewer.
+    let fields: Record<string, unknown> = {}
+    const watched = new Proxy(tx, {
+      get(target, prop, receiver): unknown {
+        const value: unknown = Reflect.get(target, prop, receiver)
+        if (prop !== 'select' || typeof value !== 'function') return value
+        return (selection: Record<string, unknown>) => {
+          fields = selection
+          return (value as (s: unknown) => unknown).call(target, selection)
+        }
+      },
+    })
+    await new PostRepository(watched).findPublished(author.id, { slug: 'backstage' }, stranger.id)
+
+    const [row] = await tx
+      .select({ body: fields.body as ReturnType<typeof sql> })
+      .from(PostModel.table)
+      .where(sql`${PostModel.table.id} = ${article.id}`)
+    expect(row).toEqual({ body: null })
+  })
+
   test('a post whose space is deleted is still readable, with its space name', async ({ tx }) => {
     const { author } = await seed(tx)
     const space = await insertSpace(tx, { name: 'Gone', deletedAt: new Date() })
@@ -283,5 +311,42 @@ describe('PostRepository.findPublished, a segment that is both a slug and an id'
     expect(await repo.findPublished(author.id, { slug: segment, id: post.id }, null)).toMatchObject(
       { verdict: 'readable', post: { id: article.id } },
     )
+  })
+})
+
+describe('PostRepository.findPublished, the database decides by its own clock', () => {
+  const DAY = 24 * 60 * 60 * 1000
+  const YEAR = 365 * DAY
+
+  /** Moves the app's clock only (`Date`); the database keeps its own. */
+  function appClockAt(time: number) {
+    vi.useFakeTimers({ toFake: ['Date'], now: time })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+  }
+
+  test('a post due tomorrow by the database is not found, while the app thinks a year has passed', async ({
+    tx,
+  }) => {
+    const author = await insertUser(tx)
+    const post = await insertPost(tx, author.id, { publishedAt: new Date(Date.now() + DAY) })
+    appClockAt(Date.now() + YEAR)
+
+    expect(await new PostRepository(tx).findPublished(author.id, { id: post.id }, null)).toEqual({
+      verdict: 'not-found',
+    })
+  })
+
+  test('a post published yesterday by the database is found, while the app thinks it is a year ago', async ({
+    tx,
+  }) => {
+    const author = await insertUser(tx)
+    const post = await insertPost(tx, author.id, { publishedAt: new Date(Date.now() - DAY) })
+    appClockAt(Date.now() - YEAR)
+
+    expect(
+      await new PostRepository(tx).findPublished(author.id, { id: post.id }, null),
+    ).toMatchObject({ verdict: 'readable', post: { id: post.id } })
   })
 })

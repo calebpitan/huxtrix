@@ -227,9 +227,21 @@ describe('AssetRepository.readyForPost', () => {
       ...ready('i/b.gif', { animated: true }),
     })
     await insertAsset(tx, author.id, { postId: post.id, createdAt: at(3), ...ready('i/c.png') })
-    // Not this post's, not ready, or someone else's on this post: never read.
+    // Not this post's, not ready, or someone else's on this post: never read. The pending and the
+    // refused asset hold a key and a size, so only the status keeps them out.
     await insertAsset(tx, author.id, { postId: otherPost.id, ...ready('i/d.png') })
     await insertAsset(tx, author.id, { postId: post.id })
+    await insertAsset(tx, author.id, {
+      postId: post.id,
+      ...ready('i/pending.png'),
+      status: 'pending',
+    })
+    await insertAsset(tx, author.id, {
+      postId: post.id,
+      ...ready('i/refused.png'),
+      status: 'refused',
+      refusalReason: 'asset-too-large',
+    })
     await insertAsset(tx, other.id, { postId: post.id, ...ready('i/e.png') })
 
     const repo = new AssetRepository(tx)

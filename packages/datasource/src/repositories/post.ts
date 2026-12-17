@@ -50,7 +50,7 @@ export type ReadablePostRow = Pick<
 > & {
   /** The stored body, as the author's editor wrote it. Reduce it before drawing it. */
   body: unknown
-  /** The name of the post's space, deleted or not, or null */
+  /** The name of the post's space, or null for a short post published outside one */
   spaceName: string | null
 }
 
@@ -126,15 +126,17 @@ export class PostRepository<S extends DatabaseSession> {
     const bySlug = address.slug === undefined ? undefined : eq(posts.slug, address.slug)
     const byId = address.id === undefined ? undefined : eq(posts.id, address.id)
     const at = bySlug && byId ? or(bySlug, byId) : (bySlug ?? byId)
+    const mayRead = PostReadRule.mayRead(viewerId)
     const [row] = await this.#session
       .select({
-        mayRead: sql<boolean>`(${PostReadRule.mayRead(viewerId)})`.mapWith(Boolean),
+        mayRead: sql<boolean>`(${mayRead})`.mapWith(Boolean),
         id: posts.id,
         authorId: posts.authorId,
         type: posts.type,
         title: posts.title,
         subtitle: posts.subtitle,
-        body: posts.body,
+        // Up to 1 MB: read only for a viewer who may read it, in the same statement.
+        body: sql<unknown>`CASE WHEN ${mayRead} THEN ${posts.body} END`,
         bodyFormat: posts.bodyFormat,
         excerpt: posts.excerpt,
         wordCount: posts.wordCount,
@@ -155,8 +157,8 @@ export class PostRepository<S extends DatabaseSession> {
     if (!row) return { verdict: 'not-found' }
     if (!row.mayRead) return { verdict: 'members-only' }
 
-    const { mayRead, ...post } = row
-    void mayRead
+    const { mayRead: allowed, ...post } = row
+    void allowed
     return { verdict: 'readable', post }
   }
 
