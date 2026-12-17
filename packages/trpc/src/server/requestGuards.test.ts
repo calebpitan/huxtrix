@@ -7,8 +7,8 @@ import z from 'zod'
 import { test } from '../../test/database'
 import { TRPC_MAX_BATCH_SIZE } from '../limits'
 import {
-  TRPC_ENDPOINT,
   type TRPCCall,
+  TRPC_ENDPOINT,
   fetchTRPC,
   readTRPCResponse,
   testAuth,
