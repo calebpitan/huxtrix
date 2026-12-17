@@ -5,6 +5,8 @@ import { describe, expect, test, vi } from 'vitest'
 
 import { POST_BODY_TEXT, PostBody } from './PostBody'
 
+// The reader is server code; these tests draw it in a plain environment.
+vi.mock('server-only', () => ({}))
 vi.mock('./katex-styles', () => ({}))
 
 const ASSET = '01JFZ3Q8V4K2M5N7P9R1S3T5V7'

@@ -1,3 +1,5 @@
+import 'server-only'
+
 import type { ReadableBlock } from '@hux/content'
 import {
   BaseBlockquotePlugin,

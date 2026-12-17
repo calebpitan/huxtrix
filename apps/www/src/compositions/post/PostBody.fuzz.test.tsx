@@ -5,6 +5,8 @@ import { describe, expect, test, vi } from 'vitest'
 
 import { PostBody } from './PostBody'
 
+// The reader is server code; these tests draw it in a plain environment.
+vi.mock('server-only', () => ({}))
 vi.mock('./katex-styles', () => ({}))
 
 // Near-valid bodies: the node types the editors really write, each with one field broken (the
