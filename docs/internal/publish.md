@@ -62,9 +62,13 @@ The form, top to bottom:
   [`use-suggested-tags.ts`](../../apps/www/src/app/create/publish/use-suggested-tags.ts) (debounced
   150 ms) and lists the catalog tags that start with the normalized text, then tags created this
   session that match. A normalized text that is none of those is offered as Create. A failed request
-  adds a “Suggestions unavailable” row, and Create still works. Space commits the current text. A
-  duplicate is ignored. The input takes at most `TAG_MAX_LENGTH` (40) characters. A sixth tag
-  (`TAG_LIMIT`) is refused and the field says you can add up to 5. The counter reads `n of 5`.
+  adds a “Suggestions unavailable” status beside the list (outside the listbox), and Create still
+  works. Space commits the current text. Enter chooses the highlighted row: the field controls
+  cmdk's `value` so that whenever the rows change, including when suggestions arrive after the text,
+  the first row is highlighted, unless the author moved the highlight with the arrow keys or the
+  pointer since their last keystroke. A duplicate is ignored. The input takes at most
+  `TAG_MAX_LENGTH` (40) characters. A sixth tag (`TAG_LIMIT`) is refused and the field says you can
+  add up to 5. The counter reads `n of 5`.
 - [`visibility-field.tsx`](../../apps/www/src/app/create/publish/visibility-field.tsx) is an inset
   `rounded-full` track with radio semantics. In dark mode the fill is `foreground/20`, lighter than
   the Post | Article track. Everyone and Space members write `everyone` and `space`.
