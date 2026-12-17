@@ -413,6 +413,32 @@ In `packages/trpc/src/server/routers/draft/`: `get.test.ts`, `save.test.ts`, `de
 payloads included), and `logging.test.ts`. `usecases/draft/sanitize.test.ts` covers the cleaning
 with no database.
 
+### Drafts in memory
+
+The create routes hold drafts in the browser in a store the create layout's `TextEditorProvider`
+owns ([`draft-store.ts`](../../apps/www/src/compositions/editor/draft-store.ts)), one session per
+draft id, `null` being the new draft of `/create`. Each route subtree opens its draft's session
+through a `DraftScope`; see [Article editor](article-editor.md). Nothing loads a stored draft yet
+(#70 adds `/create/<id>`); every route opens the `null` session today.
+
+A scope is given the server's copy of its draft (`initial`: the draft, its revision, the stored
+asset ids). It loads that copy only when:
+
+- the provider holds no session for the id; or
+- it holds one that no scope has committed yet, and whose revision is not higher than the copy's (a
+  render React dropped). The copy is loaded in place, keeping the session object, so two scopes
+  rendering in one pass never hold different sessions; or
+- it holds one with no scope mounted, no unsaved change, and a lower revision than the copy's.
+
+A session a scope shows, or one with unsaved changes, never takes a copy: a refresh, a revalidation,
+or a back or forward navigation leaves it as it is. Only `replaceDraft` will replace it, added when
+the conflict view (#72) needs it. So a save (#71) never fights a re-render.
+
+The Plate editors' ids come from the key the scope was opened with, not from the session's current
+id. When the first save (#71) gives the new draft an id, the URL must change with
+`window.history.replaceState`, not `router.replace`: a navigation would remount the subtree under
+another key, and the editor with it, dropping the focus and the selection.
+
 ### What may leave the server
 
 Each entity's doc comment lists it. In short: a draft goes to its author only, without `lastSaveId`,
@@ -511,3 +537,7 @@ constraint's name.
   referencing table. Their parents are never hard-deleted today; index them with the feature that
   deletes them.
 - The schema keeps copies of the `@hux/content` limits; a test, not an import, keeps them equal.
+- Drafts held in memory last as long as the create layout. Leaving `/create` and coming back, or a
+  refresh, starts from the server's copies: an unsaved change is lost. The back button inside create
+  shows a draft as the author left it, from memory; leaving with unsaved changes is the save flow's
+  to handle (#71).

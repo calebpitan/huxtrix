@@ -25,12 +25,20 @@ import {
 } from '../services/injection'
 import type { TRPCSessionFn } from './createContext'
 
-interface TRPCRuntimeOptions<F extends TRPCSessionFn = TRPCSessionFn> {
+/**
+ * What the API needs from the app besides the session reader. The route's handler and the
+ * in-process caller both take it, so the app builds it in one place and the two cannot differ.
+ */
+export interface TRPCRuntimeDependencies {
   /**
    * What each mutation opens its transaction on: the root database in the app. A transaction works
    * too, and each mutation then runs in a savepoint inside it.
    */
   database: DatabaseSession
+}
+
+interface TRPCRuntimeOptions<F extends TRPCSessionFn = TRPCSessionFn>
+  extends TRPCRuntimeDependencies {
   auth: F
 }
 

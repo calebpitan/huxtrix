@@ -1,3 +1,5 @@
+import { DraftScope } from '@/compositions/editor'
+
 import { signedInMetadata } from '../sign-in'
 import { PublishStep } from './step'
 
@@ -9,5 +11,9 @@ export function generateMetadata() {
 }
 
 export default function CreatePublishPage() {
-  return <PublishStep />
+  return (
+    <DraftScope draftId={null}>
+      <PublishStep />
+    </DraftScope>
+  )
 }

@@ -144,23 +144,9 @@ export const publicProcedure = t.procedure.use(async ({ ctx, meta, next, path, t
   return result
 })
 
-export const apiProcedure = publicProcedure.use((opts) => {
-  if (!opts.ctx.req || !opts.ctx.res) {
-    throw new TRPCError({
-      code: 'INTERNAL_SERVER_ERROR',
-      message: 'You are missing `req` or `res` in your call.',
-    })
-  }
-
-  return opts.next({
-    ctx: {
-      req: opts.ctx.req,
-      res: opts.ctx.res,
-    },
-  })
-})
-
-export const protectedProcedure = apiProcedure.use((opts) => {
+// Nothing is read from the HTTP request: a Server Component calls in process with no request, and
+// gets the same chain. The session is the only thing a procedure may need from the caller.
+export const protectedProcedure = publicProcedure.use((opts) => {
   if (!opts.ctx.session?.user?.id || !opts.ctx.session?.user?.email) {
     throw new TRPCError({
       code: 'UNAUTHORIZED',

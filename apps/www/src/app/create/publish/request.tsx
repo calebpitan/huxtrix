@@ -2,25 +2,32 @@
 
 import { createContext, use, useCallback, useState } from 'react'
 
-import { useTextEditor } from '@/compositions/editor/TextEditorProvider'
+import {
+  type DraftKey,
+  useActiveSessionRef,
+  useTextEditor,
+} from '@/compositions/editor/TextEditorProvider'
 import { resolveChosenSpace } from '@/compositions/editor/chosen-space'
 import { useSpaces } from '@/compositions/editor/use-spaces'
 
 import { ConfirmPostDialog } from '../confirm-post-dialog'
 
 interface PublishRequestContextType {
-  attempted: boolean
+  /** The drafts a publish was asked for and refused, so each shows its own errors. */
+  attemptedKeys: ReadonlySet<DraftKey>
   requestPublish: () => void
 }
 
 const PublishRequestContext = createContext<PublishRequestContextType | null>(null)
 
+/** For a reader inside a `DraftScope`: whether its draft was refused, and the request. */
 export function usePublishRequest() {
   const context = use(PublishRequestContext)
+  const { scopeKey } = useTextEditor()
   if (!context) {
     throw new Error('usePublishRequest must be used within a <PublishRequestProvider />')
   }
-  return context
+  return { attempted: context.attemptedKeys.has(scopeKey), requestPublish: context.requestPublish }
 }
 
 interface PublishRequestProviderProps {
@@ -28,25 +35,28 @@ interface PublishRequestProviderProps {
 }
 
 export function PublishRequestProvider({ children }: PublishRequestProviderProps) {
-  const editor = useTextEditor()
+  const activeRef = useActiveSessionRef()
   // Also warms the space list for every route under /create.
   const { spaces, state } = useSpaces()
-  const [attempted, setAttempted] = useState(false)
+  const [attemptedKeys, setAttemptedKeys] = useState<ReadonlySet<DraftKey>>(() => new Set())
   const [confirmOpen, setConfirmOpen] = useState(false)
 
   const requestPublish = useCallback(() => {
-    const draft = editor.draftRef.current
+    const session = activeRef.current
+    if (!session) return
+    const draft = session.draftRef.current
     if (draft.type !== 'article') return
     const space = resolveChosenSpace(draft.spaceId, spaces, state)
     if (draft.title.trim().length === 0 || space.kind !== 'chosen') {
-      setAttempted(true)
+      const { key } = session
+      setAttemptedKeys((current) => (current.has(key) ? current : new Set(current).add(key)))
       return
     }
     setConfirmOpen(true)
-  }, [editor.draftRef, spaces, state])
+  }, [activeRef, spaces, state])
 
   return (
-    <PublishRequestContext value={{ attempted, requestPublish }}>
+    <PublishRequestContext value={{ attemptedKeys, requestPublish }}>
       {children}
       <ConfirmPostDialog
         open={confirmOpen}
