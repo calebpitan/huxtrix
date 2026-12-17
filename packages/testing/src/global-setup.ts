@@ -8,7 +8,12 @@ import postgres from 'postgres'
 import { getContainerRuntimeClient } from 'testcontainers'
 import type { TestProject } from 'vitest/node'
 
-import { type HuxPostgres, postgresUrl } from './provided'
+import {
+  type HuxPostgres,
+  POSTGRES_IDLE_IN_TRANSACTION_TIMEOUT_MS,
+  POSTGRES_LOCK_TIMEOUT_MS,
+  postgresUrl,
+} from './provided'
 import { snapshotSeedRows } from './seed'
 
 /**
@@ -114,6 +119,11 @@ export default async function setup(project: TestProject) {
       'full_page_writes=off',
       '-c',
       'max_connections=300',
+      // Backstops: no lock wait and no idle transaction outlives a test run (see provided.ts).
+      '-c',
+      `lock_timeout=${POSTGRES_LOCK_TIMEOUT_MS}`,
+      '-c',
+      `idle_in_transaction_session_timeout=${POSTGRES_IDLE_IN_TRANSACTION_TIMEOUT_MS}`,
     ])
     .start()
 
