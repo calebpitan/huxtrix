@@ -33,7 +33,15 @@ export interface TestTRPC {
  * how a race between two requests is tested. Queries do not retry, so a rejected call fails at
  * once.
  */
-export function createTestTRPC(): TestTRPC {
+export interface TestTRPCOptions {
+  /**
+   * The query client to use. The default does not retry and never collects; pass the app's
+   * `makeQueryClient()` to hydrate a server's dehydrated state as the browser does.
+   */
+  queryClient?: QueryClient
+}
+
+export function createTestTRPC({ queryClient: given }: TestTRPCOptions = {}): TestTRPC {
   const calls: PendingTRPCCall[] = []
 
   const link: TRPCLink<AppRouter> = () => {
@@ -61,9 +69,11 @@ export function createTestTRPC(): TestTRPC {
       })
   }
 
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
-  })
+  const queryClient =
+    given ??
+    new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+    })
   const client = createTRPCClient<AppRouter>({ links: [link] })
 
   function TestTRPCWrapper({ children }: { children: ReactNode }) {

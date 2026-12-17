@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 
 import { useTextEditor } from '@/compositions/editor'
 
+import { createPaths } from '../paths'
 import { PublishSpaceField } from './PublishSpaceField'
 import { PublishChecklist } from './checklist'
 import { PublishCoverField } from './cover-field'
@@ -18,11 +19,11 @@ import { PublishVisibilityField } from './visibility-field'
 
 export function PublishStep() {
   const router = useRouter()
-  const { draft } = useTextEditor()
+  const { draft, scopeKey } = useTextEditor()
 
   useLayoutEffect(() => {
-    if (draft.type === 'post') router.replace('/create')
-  }, [draft.type, router])
+    if (draft.type === 'post') router.replace(createPaths(scopeKey).edit)
+  }, [draft.type, router, scopeKey])
 
   if (draft.type === 'post') return null
 

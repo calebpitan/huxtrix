@@ -9,6 +9,7 @@ import { ProfileSetup } from '@/compositions/profile'
 import { ThemeProvider } from '@/compositions/providers'
 import { SessionProvider } from '@/lib/auth/client'
 import { getSession } from '@/lib/auth/server'
+import { getSessionUser } from '@/lib/datasource/user'
 import { getServerTRPC } from '@/lib/trpc/server'
 import { evaluate } from '@/lib/utils'
 
@@ -18,14 +19,12 @@ interface RootLayoutProps {
 }
 
 export async function RootLayout({ children }: RootLayoutProps) {
-  const { queryClient, trpc } = getServerTRPC()
+  const { queryClient } = getServerTRPC()
   const session = await getSession()
   const { shouldForceUserUpdate, user } = await evaluate(async () => {
-    if (session) {
-      const user = await queryClient.fetchQuery(
-        trpc.user.getByID.queryOptions({ id: session.user.id }),
-      )
-
+    // Into the request's query client, which is dehydrated below for the browser's `user.getByID`.
+    const user = await getSessionUser()
+    if (user) {
       return {
         shouldForceUserUpdate: user.username === null,
         user: {

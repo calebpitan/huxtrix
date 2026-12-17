@@ -1,6 +1,7 @@
 import 'server-only'
 
 import type { QueryClient } from '@tanstack/react-query'
+import { TRPCError } from '@trpc/server'
 import { type TRPCOptionsProxy, createTRPCOptionsProxy } from '@trpc/tanstack-react-query'
 
 import { Effect } from 'effect'
@@ -9,7 +10,7 @@ import { makeQueryClient } from '../react/query-client'
 import type { Context, TRPCSessionFn } from './createContext'
 import { type TRPCRuntimeDependencies, createTRPCRuntime } from './createRuntime'
 import { type AppRouter, appRouter } from './routers/app'
-import { createCallerFactory, createTRPCContextInner } from './trpc'
+import { createCallerFactory, createTRPCContextInner, logTRPCHandlerError } from './trpc'
 
 export interface ServerTRPCOptions extends TRPCRuntimeDependencies {
   /** Reads the visitor's session. Called at most once per request object. */
@@ -47,7 +48,7 @@ type CreateInnerContext = Effect.Success<typeof createTRPCContextInner>
 
 /**
  * The API called in process, for Server Components. Build it once per process, as the route builds
- * its handler: the runtime holds the database handle, the session reader and the logger, and
+ * its handler: the runtime holds the database handle, the session reader, the storage and the logger, and
  * nothing of any visitor.
  *
  * Each request object reads the session once, on its first call, and every call it makes runs
@@ -72,10 +73,21 @@ export function createServerTRPC(options: ServerTRPCOptions): ServerTRPC {
   function forRequest(): RequestTRPC {
     let context: Promise<Context> | undefined
 
+    // A failure here (the session reader threw, the runtime could not start) happens before any
+    // procedure, so no procedure logs it, and an in-process caller has no handler `onError`. It is
+    // logged once here, by the failure-log policy, and every call of the request gets a fixed
+    // INTERNAL_SERVER_ERROR whose message holds nothing of the original.
     const getContext = () => {
-      context ??= Promise.all([auth(), getCreateContext()]).then(([session, createContext]) =>
-        createContext({ session, runtime }),
-      )
+      context ??= Promise.all([auth(), getCreateContext()])
+        .then(([session, createContext]) => createContext({ session, runtime }))
+        .catch((error: unknown) => {
+          logTRPCHandlerError(error, {})
+          throw new TRPCError({
+            code: 'INTERNAL_SERVER_ERROR',
+            message: 'The request could not be read',
+            cause: error,
+          })
+        })
       return context
     }
 

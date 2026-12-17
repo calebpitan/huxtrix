@@ -31,8 +31,9 @@ instead, `SOME_FLAG=1 yarn workspace @hux/trpc test`, which does not go through 
 is in `globalEnv` and works either way.
 
 Backend tests need a running Docker engine: Docker Desktop, OrbStack, or colima. The first run pulls
-`postgres:17-alpine` and `testcontainers/ryuk`. Nothing else has to be started by hand. When no
-engine can be reached, the run stops with a `DockerUnavailableError` that says so.
+`postgres:17-alpine` and `testcontainers/ryuk`, and the storage tests pull the S3 gateway image.
+Nothing else has to be started by hand. When no engine can be reached, the run stops with a
+`DockerUnavailableError` that says so.
 
 ### Where tests live
 
@@ -92,6 +93,34 @@ Measured on a development laptop with the image cached:
 | Rollback, per test                  | about 1 ms                              |
 | Truncate, per test                  | about 10 ms                             |
 | Full `yarn test`                    | about 10 s                              |
+
+### Object storage in tests
+
+Procedure and request tests get an in-memory storage: `createTestCaller` and `fetchTRPC` build the
+runtime with a fresh `createMemoryStorage()` from `@hux/trpc/testing` unless the test passes
+`storage`. Pass one to look inside it afterwards (`keys(bucket)`), to put an object in place
+(`seed`), to make the next calls of one operation fail as an outage would (`failNext`), or to send
+the browser's PUT to a signed URL (`putSigned`, which answers 200 or 403).
+
+The memory storage and the R2 storage run one shared suite, `describeStorageContract` in
+`packages/trpc/src/services/storage/storage.contract.ts`: a signed upload binds the content type,
+the byte size, and expiry; a refused upload stores nothing; reads are capped; missing objects head
+and read as `null`. A rule the upload flow relies on goes in that suite, so the fake cannot drift
+from R2.
+
+`r2.test.ts` runs the suite against an S3-compatible server in a container, started with
+`startS3Container()` from `@hux/testing/s3`. It is Versity's S3 gateway (`S3_IMAGE`, pinned by
+version and digest in that file only), on tmpfs, with random root credentials, published on
+`127.0.0.1`. It checks SigV4 signatures, signed headers, and expiry as R2 does. The container starts
+once for the file, in about 1 to 2 s with the image cached. Its `beforeAll` has a 120 s timeout for
+the first pull. MinIO is not used: its images are no longer published on Docker Hub.
+
+`assertDockerIsRunning` in `packages/testing/src/docker.ts` is shared by the Postgres setup and the
+S3 container, so both fail with the same message. `docker.test.ts` pins that message with a
+connection that fails, so the test needs no stopped engine and is deterministic everywhere.
+
+`*.contract.ts` files hold shared suites, not tests: Vitest does not collect them, the build leaves
+them out, and the barrels do not export them.
 
 ### The two isolation modes
 
@@ -237,6 +266,13 @@ test('updates the profile', async ({ tx }) => {
 See `packages/trpc/src/server/trpc.test.ts`, and `packages/trpc/src/server/transaction.test.ts` for
 a test router.
 
+The asset tests share [`packages/trpc/test/assets.ts`](../../packages/trpc/test/assets.ts):
+`authorWithDraft`, `assetCaller` (a caller with a memory store, disposed when the test ends),
+`upload` (`createUpload`, then the browser's signed PUT), `insertAssetRows` (many rows in one
+statement), `reasonOf` (a failed call's reason), and `untilAnotherSessionWaits` for the races, which
+run in commit mode. Pass a wrapped memory store to make something happen between two steps of a
+confirm, as `confirm.test.ts` does for a row deleted between the image write and the commit.
+
 ### Reading what was logged
 
 In `packages/trpc`, `captureLogs()` from `test/logs.ts` spies on the logger's `debug`, `info`,
@@ -308,6 +344,28 @@ Inside a test, `DATABASE_URL` is the guard value `postgres://hux-test-guard.inva
 
 - **If a test imports it by accident**, it fails: zod rejects the missing `SERVER_EMAIL_ADDRESS`, or
   a query fails to resolve the `.invalid` host. It cannot reach the development database.
+
+### Values held for one render
+
+React's `cache` memoises only inside a Server Component render, under the `react-server` condition.
+In a test it is a pass-through, so a test cannot see that `getSession` or `getServerTRPC` is read
+once per render. `apps/www/src/lib/request-cache.test.ts` mocks `cache` with a stand-in that
+memoises until the test starts a new render, and checks both: one read per render, a new one for the
+next. Removing `cache` from either module fails it.
+
+### Server routes and Next's interrupts
+
+`apps/www/src/app/create/draft-route.test.ts` runs a route's reads against the real router and the
+test database. It mocks `@/lib/datasource` and `@/lib/auth/server` to hand the in-process caller the
+file's database and the session the test picks, and `@/lib/trpc/server` to keep one request object
+per test (a test may set a stand-in whose call rejects, for a failure the database cannot make).
+`notFound()`, `unauthorized()` and `redirect()` need Next's runtime, so the file replaces them with
+functions that throw a recognisable error; like the real ones, nothing after the call runs. A route
+file's own wiring (what it hands its client components) is tested by calling the async page and
+reading the element's props, with the route module mocked: `draft-pages.test.tsx`.
+
+Two test files must not share a name up to the extension (`x.test.ts` and `x.test.tsx`): TypeScript
+keeps one of them, and lint cannot parse the other.
 
 ### Component and hook tests
 
@@ -433,6 +491,10 @@ assert on a log line, spy on the logger with `vi.spyOn`.
 - **The port is published on `127.0.0.1`.** `@testcontainers/postgresql` has no option for the host
   address. `LoopbackPostgreSqlContainer` sets the port binding before the container is created. On a
   remote Docker engine it keeps the library's default, because loopback there would be unreachable.
+- **An S3 gateway in a container, plus an in-memory fake, both held to one suite.** The R2 code is
+  tested against a real S3 server for what only a server shows (signatures, signed headers, expiry,
+  status codes). Procedure tests use the fake, which is fast and needs no bucket per test, and the
+  shared suite keeps it honest.
 - **The test helpers are split by what they import.** `@hux/testing` imports no `@hux` package, so
   `datasource`, `trpc`, and `www` can all depend on it without a cycle. Helpers that need the schema
   or the router live in `@hux/datasource/testing` and `@hux/trpc/testing`. They are plain functions
@@ -451,4 +513,6 @@ assert on a log line, spy on the logger with `vi.spyOn`.
   runtime and context factory) is tested by calling `createTRPCFetchHandler` once and sending
   several requests through it.
 - Docker Hub limits anonymous image pulls. If CI hits the limit, point `POSTGRES_IMAGE` at a mirror
-  such as `public.ecr.aws/docker/library/postgres:17-alpine`.
+  such as `public.ecr.aws/docker/library/postgres:17-alpine`, and `S3_IMAGE` likewise.
+- The S3 gateway is not R2. The contract suite checks the rules both share; R2's own behaviour
+  (lifecycle rules, CORS, the custom domain) is checked against a real bucket, by hand.

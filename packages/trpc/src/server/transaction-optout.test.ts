@@ -3,7 +3,7 @@ import { insertUser } from '@hux/datasource/testing'
 import type { AnyTRPCProcedure } from '@trpc/server'
 
 import { Effect } from 'effect'
-import { describe, expect } from 'vitest'
+import { describe, expect, onTestFinished, vi } from 'vitest'
 import z from 'zod'
 
 import { test } from '../../test/database'
@@ -12,13 +12,14 @@ import { fetchTRPC, readTRPCResponse, trpcBatchRequest } from '../testing'
 import { UserExistsError } from './errors/user/exists'
 import { type ProcedureMeta, runsInTransaction } from './meta'
 import { appRouter } from './routers/app'
+import { createServerTRPC } from './server'
 import { createTRPCRouter, publicProcedure } from './trpc'
 
 /**
  * The only procedures allowed to run a mutation without an enclosing transaction. Adding one is a
  * decision for review: see "Transactions" in docs/internal/api.md.
  */
-const MUTATIONS_WITHOUT_TRANSACTION: string[] = []
+const MUTATIONS_WITHOUT_TRANSACTION: string[] = ['asset.confirm']
 
 interface ProcedureDef {
   type: string
@@ -146,5 +147,51 @@ describe('a mutation that opts out, over HTTP', () => {
     expect(response.results.map((result) => result.ok)).toEqual([false, false])
     expect(await readGivenName(database.handle.url, kept.id)).toBe('After')
     expect(await readGivenName(database.handle.url, rolledBack.id)).toBe('Before')
+  })
+})
+
+/** Calls `path` on an in-process caller, whatever the router's shape. */
+function callByPath(caller: unknown, path: string, input: unknown): Promise<unknown> {
+  const procedure = path
+    .split('.')
+    .reduce<unknown>((node, key) => (node as Record<string, unknown>)[key], caller)
+  return (procedure as (input: unknown) => Promise<unknown>)(input)
+}
+
+describe('the app router opens a transaction for every mutation but the listed ones', () => {
+  // Signed out and with no input, every call is refused, but the transaction opens first: it sits
+  // in publicProcedure, ahead of the session check and the input. So a mutation that opens none
+  // shows here, whatever it would do with a valid call.
+  const mutations = () =>
+    appProcedures()
+      .filter(([, def]) => def.type === 'mutation')
+      .map(([path]) => path)
+      .sort()
+
+  test('over HTTP', async ({ tx }) => {
+    const opened = vi.spyOn(tx, 'transaction')
+    const without: string[] = []
+    for (const path of mutations()) {
+      const before = opened.mock.calls.length
+      await fetchTRPC(trpcBatchRequest([{ path }]), { db: tx, session: null })
+      if (opened.mock.calls.length === before) without.push(path)
+    }
+
+    expect(mutations().length).toBeGreaterThan(MUTATIONS_WITHOUT_TRANSACTION.length)
+    expect(without).toEqual(MUTATIONS_WITHOUT_TRANSACTION)
+  })
+
+  test('in process', async ({ tx }) => {
+    const opened = vi.spyOn(tx, 'transaction')
+    const server = createServerTRPC({ database: tx, auth: () => Promise.resolve(null) })
+    onTestFinished(server.dispose)
+    const without: string[] = []
+    for (const path of mutations()) {
+      const before = opened.mock.calls.length
+      await callByPath(server.forRequest().caller, path, undefined).catch(() => undefined)
+      if (opened.mock.calls.length === before) without.push(path)
+    }
+
+    expect(without).toEqual(MUTATIONS_WITHOUT_TRANSACTION)
   })
 })

@@ -55,3 +55,22 @@ describe('Links.signin and Links.signup', () => {
     expect(Links.signup()).toBe('/signup?callbackUrl=%2F')
   })
 })
+
+describe('Links.post', () => {
+  const id = '01JF000000000000000000000P'
+
+  test('an article is its slug under its author', () => {
+    expect(Links.post({ username: 'ada', type: 'article', id, slug: 'hi' })).toBe('/ada/hi')
+  })
+
+  test('a short post, or an article without a slug, is its id under its author', () => {
+    expect(Links.post({ username: 'ada', type: 'post', id, slug: null })).toBe(`/ada/${id}`)
+    expect(Links.post({ username: 'ada', type: 'article', id, slug: null })).toBe(`/ada/${id}`)
+  })
+
+  test('each segment is encoded', () => {
+    expect(Links.post({ username: 'a/b', type: 'article', id, slug: 'c d?' })).toBe(
+      '/a%2Fb/c%20d%3F',
+    )
+  })
+})

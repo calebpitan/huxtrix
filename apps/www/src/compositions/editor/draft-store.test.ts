@@ -49,14 +49,16 @@ describe('DraftStore.open', () => {
     })
   })
 
-  test('an uncommitted session loads a copy that is not older, in place', () => {
+  test('an uncommitted session loads a newer copy in place, and keeps its own on the same revision', () => {
     const store = new DraftStore()
     const session = store.open(ID, copy({ title: 'First' }, 2))
     const listener = vi.fn()
     session.subscribe(listener)
+    const before = session.getSnapshot()
 
-    expect(store.open(ID, copy({ title: 'Same revision' }, 2))).toBe(session)
-    expect(session.getSnapshot().draft.title).toBe('Same revision')
+    // A second scope deserialized the same copy: the same draft, so the same snapshot object.
+    expect(store.open(ID, copy({ title: 'First' }, 2))).toBe(session)
+    expect(session.getSnapshot()).toBe(before)
 
     expect(store.open(ID, copy({ title: 'Newer' }, 3))).toBe(session)
     expect(session.getSnapshot()).toMatchObject({ revision: 3, draft: { title: 'Newer' } })
@@ -166,4 +168,17 @@ describe('DraftSession', () => {
 test('draftEditorId names the editor after the scope key', () => {
   expect(draftEditorId('article', ID)).toBe(`article:${ID}`)
   expect(draftEditorId('post', null)).toBe('post:new')
+})
+
+test('a lazy copy is read only when the store uses it', () => {
+  const store = new DraftStore()
+  const first = vi.fn(() => copy({ title: 'First' }, 2))
+  const same = vi.fn(() => copy({ title: 'First' }, 2))
+
+  store.open(ID, { revision: 2, read: first })
+  store.open(ID, { revision: 2, read: same })
+
+  expect(first).toHaveBeenCalledOnce()
+  expect(same).not.toHaveBeenCalled()
+  expect(store.open(ID).getSnapshot().draft.title).toBe('First')
 })

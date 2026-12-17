@@ -8,3 +8,11 @@ import type { Metadata } from 'next'
 export const unauthorizedMetadata: Metadata = {
   title: 'Sign in needed — Huxtrix',
 }
+
+/**
+ * The 404 page's metadata. `not-found.tsx` exports it, and a page that may be replaced by the 404
+ * page returns it from `generateMetadata`, for the same reason as `unauthorizedMetadata`.
+ */
+export const notFoundMetadata: Metadata = {
+  title: 'Page not found — Huxtrix',
+}
