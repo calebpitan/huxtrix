@@ -7,7 +7,10 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { RootLayout } from './Root'
 
 // Signed out, so the layout makes no tRPC call of its own.
-vi.mock('@/lib/auth/server', () => ({ auth: () => Promise.resolve(null) }))
+vi.mock('@/lib/auth/server', () => ({ getSession: () => Promise.resolve(null) }))
+
+// The real module opens the app's database at import. Signed out, nothing reads it.
+vi.mock('@/lib/datasource', () => ({ database: {} }))
 
 afterEach(() => {
   vi.unstubAllEnvs()

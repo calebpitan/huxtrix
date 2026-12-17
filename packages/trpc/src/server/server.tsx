@@ -1,15 +1,9 @@
 import 'server-only'
 
-import { cache } from 'react'
-
-import { getLogger } from '@hux/logger'
 import type { QueryClient } from '@tanstack/react-query'
-import { createTRPCClient, httpBatchLink, loggerLink } from '@trpc/client'
-import { AnyRouter } from '@trpc/server'
 import { type TRPCOptionsProxy, createTRPCOptionsProxy } from '@trpc/tanstack-react-query'
 
 import { Effect } from 'effect'
-import superjson from 'superjson'
 
 import { makeQueryClient } from '../react/query-client'
 import type { Context, TRPCSessionFn } from './createContext'
@@ -96,52 +90,4 @@ export function createServerTRPC(options: ServerTRPCOptions): ServerTRPC {
   }
 
   return { forRequest, dispose: () => runtime.dispose() }
-}
-
-// The HTTP loopback below stays until the app calls the API in process.
-
-/** The request's query client for the loopback client. */
-export const getQueryClient = cache(makeQueryClient)
-
-/**
- * Configuration options for creating tRPC instances
- */
-export interface TRPCConfig {
-  /** The URL for external tRPC server calls */
-  externalUrl?: string
-  /** Optional headers for external requests */
-  headers?: () => Record<string, string>
-}
-
-/** Creates an external tRPC client for cross-server communication. */
-export function createExternalTRPC<Router extends AnyRouter>(
-  config: Required<Pick<TRPCConfig, 'externalUrl'>> & Pick<TRPCConfig, 'headers'>,
-) {
-  return createTRPCOptionsProxy<Router>({
-    client: createTRPCClient<AnyRouter>({
-      links: [
-        loggerLink({
-          enabled: () => process.env.NODE_ENV === 'development',
-          logger(event) {
-            const log = getLogger()
-            const fields = { path: event.path, type: event.type, direction: event.direction }
-            if (event.direction === 'down' && event.result instanceof Error) {
-              log.error('external tRPC request failed', event.result, fields)
-              return
-            }
-            log.debug('external tRPC request', {
-              ...fields,
-              elapsedMs: event.direction === 'down' ? event.elapsedMs : undefined,
-            })
-          },
-        }),
-        httpBatchLink({
-          url: config.externalUrl,
-          transformer: superjson,
-          headers: config.headers ?? (() => ({})),
-        }),
-      ],
-    }),
-    queryClient: getQueryClient,
-  })
 }

@@ -1,5 +1,7 @@
 import 'server-only'
 
+import { cache } from 'react'
+
 import { Auth, type InitAuthOptions, initAuth } from '@hux/auth'
 
 import { cookies, headers } from 'next/headers'
@@ -32,4 +34,10 @@ const { handlers, signIn, signOut, ...apis } = initAuth(database, options)
 
 const auth: Auth = apis.auth
 
-export { auth, handlers, signIn, signOut }
+/**
+ * The visitor's session, read once per Server Component render: the layout, its pages and the
+ * in-process API share one answer. Outside a render (a route handler) it reads each time.
+ */
+const getSession = cache(() => auth())
+
+export { auth, getSession, handlers, signIn, signOut }
