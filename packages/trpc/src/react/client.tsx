@@ -17,7 +17,12 @@ export const { TRPCProvider, useTRPC } = createTRPCContext<AppRouter>()
 
 let browserQueryClient: QueryClient
 
-const isFn = (v: unknown): v is CallableFunction => typeof v === 'function'
+/**
+ * Where the browser sends API calls: a path on the page's own origin, never a host. The server
+ * mounts the API at the same path, in two other places: the route folder `app/api/trpc/[trpc]` and
+ * its `endpoint` in `apps/www/src/app/api/trpc/[trpc]/route.ts`.
+ */
+const TRPC_PATH = '/api/trpc'
 
 function getQueryClient() {
   if (typeof window === 'undefined') {
@@ -32,10 +37,16 @@ function getQueryClient() {
   return browserQueryClient
 }
 
-export function TRPCReactProvider(
-  props: Readonly<{ children: React.ReactNode; url: string | (() => string) }>,
-) {
-  const url = isFn(props.url) ? props.url() : props.url
+export interface TRPCReactProviderProps {
+  readonly children: React.ReactNode
+}
+
+/**
+ * The app's tRPC client and React Query cache. It takes no address: rendered by a Server
+ * Component, any address passed in would be the server's own, not the one the page was loaded
+ * from.
+ */
+export function TRPCReactProvider({ children }: TRPCReactProviderProps) {
   // NOTE: Avoid useState when initializing the query client if you don't
   //       have a suspense boundary between this and the code that may
   //       suspend because React will throw away the client on the initial
@@ -61,7 +72,7 @@ export function TRPCReactProvider(
         }),
         httpBatchLink({
           transformer: superjson,
-          url,
+          url: TRPC_PATH,
         }),
       ],
     }),
@@ -70,7 +81,7 @@ export function TRPCReactProvider(
   return (
     <QueryClientProvider client={queryClient}>
       <TRPCProvider trpcClient={trpcClient} queryClient={queryClient}>
-        {props.children}
+        {children}
       </TRPCProvider>
     </QueryClientProvider>
   )

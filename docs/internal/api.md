@@ -89,11 +89,18 @@ A batch with a failed call answers with status 207 and one result or error per c
 
 ### Callers
 
-- **Browser**: `httpBatchLink` to `/api/trpc`.
+- **Browser**: `TRPCReactProvider` in
+  [`packages/trpc/src/react/client.tsx`](../../packages/trpc/src/react/client.tsx) sends calls with
+  `httpBatchLink` to the path `/api/trpc` (`TRPC_PATH`), with no host, so each call goes to the
+  origin the page was loaded from and carries its session cookie. The provider takes no address from
+  the server. It also renders on the server, where it builds a client of its own that sends nothing:
+  the app's client components read with `useQuery`, which fetches only in the browser.
 - **Server components**: today they call the API over an HTTP loopback to the same route, through
   `createExternalTRPC` in
-  [`apps/www/src/lib/trpc/server.ts`](../../apps/www/src/lib/trpc/server.ts). That request forwards
-  no cookies, so it carries no session: a protected procedure answers `UNAUTHORIZED`.
+  [`apps/www/src/lib/trpc/server.ts`](../../apps/www/src/lib/trpc/server.ts). Its address comes from
+  `serverLoopbackUrl()` in that file: `https://$VERCEL_URL/api/trpc` on Vercel, otherwise
+  `http://localhost:3000/api/trpc`. That request forwards no cookies, so it carries no session: a
+  protected procedure answers `UNAUTHORIZED`.
 - **In process**: `createCallerFactory` (in `trpc.ts`) and `createServerTRPC` (in `server.tsx`) call
   procedures through the same middleware chain, so they get the same transaction boundary. Nothing
   calls them yet. The caller builds the context with `createTRPCRuntime({ database, auth })` and
@@ -151,6 +158,13 @@ one. See [Testing](testing.md) for the harness.
   `protectedProcedure`, so a signed-out or invalid mutation opens and rolls back an empty
   transaction. Accepted for now.
 
+- **The browser's address is a path, written in the client.** The root layout, a Server Component,
+  used to pass the provider an address from a `server-only` helper. Its `typeof window` check could
+  never run there, so the browser was handed the server's own address (`http://localhost:3000`, or
+  the deployment's `VERCEL_URL`), serialized into every page. Any other host, port, alias, or custom
+  domain then failed as cross-origin. A same-origin path needs nothing from the server, and the
+  provider has no address prop for one to arrive through.
+
 ## Limits
 
 - Postgres's default isolation, read committed. No retry on a serialization failure or a deadlock;
@@ -161,3 +175,16 @@ one. See [Testing](testing.md) for the harness.
 - A refused mutation (no session, invalid input) still opens and rolls back a transaction.
 - Work outside the database, such as an upload or an email, is not rolled back with the transaction.
 - Subscriptions are not covered; the app has none.
+- The browser client must be mounted on the same origin as the route: it sends to a path, never to
+  another host. The path is written in three places that must change together: the route folder
+  `apps/www/src/app/api/trpc/[trpc]`, the route's `endpoint`, and `TRPC_PATH` in the provider. The
+  server-side loopback in `lib/trpc/server.ts` writes it a fourth time.
+- The provider's client must not fetch while rendering on the server. A relative path cannot be
+  fetched there, so a `useSuspenseQuery` through it would fail during server rendering rather than
+  call another server.
+- The server-side loopback is still wrong outside its two cases. It is hard-coded to
+  `http://localhost:3000` (or `https://$VERCEL_URL`), so a server on another port or host calls a
+  different server, or none. It forwards no cookies, so it carries no visitor's session. `BASE_URL`
+  in `apps/www/src/lib/config/server.ts` exists and is not used there. How Server Components should
+  call the API (in process with `createServerTRPC` and the request's session, or over HTTP with the
+  cookie forwarded) is an open question with the owner.
