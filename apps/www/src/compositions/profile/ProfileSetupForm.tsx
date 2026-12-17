@@ -3,7 +3,7 @@
 import { ComponentProps } from 'react'
 
 import { zodResolver } from '@hookform/resolvers/zod'
-import { isValidUsername } from '@hux/content'
+import { USERNAME_NOT_AVAILABLE, isReservedPath, isValidUsername } from '@hux/content'
 
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
@@ -21,7 +21,10 @@ export interface ProfileSetupProps extends ComponentProps<'div'> {
 const formSchema = z.object({
   firstName: z.string().nonempty(),
   lastName: z.string(),
-  username: z.string().refine(isValidUsername, { error: 'Invalid username' }),
+  username: z
+    .string()
+    .refine(isValidUsername, { error: 'Invalid username' })
+    .refine((value) => !isReservedPath(value), { error: USERNAME_NOT_AVAILABLE }),
 })
 
 export function ProfileSetupForm({ data, onSave, ...props }: ProfileSetupProps) {

@@ -3,7 +3,7 @@
 import { ComponentProps, SubmitEvent, useMemo } from 'react'
 
 import { zodResolver } from '@hookform/resolvers/zod'
-import { isValidUsername } from '@hux/content'
+import { USERNAME_NOT_AVAILABLE, isReservedPath, isValidUsername } from '@hux/content'
 
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
@@ -31,7 +31,10 @@ type SocialType = keyof typeof SOCIAL_TYPES
 const profileFormSchema = z.object({
   givenName: z.string().min(1, 'First name is required'),
   familyName: z.string().min(1, 'Last name is required'),
-  username: z.string().refine(isValidUsername, 'Invalid username format'),
+  username: z
+    .string()
+    .refine(isValidUsername, 'Invalid username format')
+    .refine((value) => !isReservedPath(value), USERNAME_NOT_AVAILABLE),
   summary: z.string().max(500, 'Summary must be less than 500 characters').optional(),
   image: z
     .string()

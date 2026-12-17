@@ -21,3 +21,6 @@ export const USERNAME_PATTERN = /^[A-Za-z][A-Za-z0-9]*(?:[_.][A-Za-z0-9]+)*$/
 export function isValidUsername(value: string): boolean {
   return value.length > 0 && value.length <= USERNAME_MAX_LENGTH && USERNAME_PATTERN.test(value)
 }
+
+/** What a person sees when the username they chose is one of the app's own paths. */
+export const USERNAME_NOT_AVAILABLE = 'That username is not available.'

@@ -124,3 +124,33 @@ describe('user.updateUsername applies the username rule (#85)', () => {
     expect((await readNames(tx, me.id))?.username).toBe(username)
   })
 })
+
+describe('a reserved name is refused at save: no lookup would ever find it (#77)', () => {
+  const SAVES = [
+    {
+      path: 'user.updateUsername',
+      call: (caller: Caller, username: string) =>
+        caller.user.updateUsername({ data: { username } }),
+    },
+    {
+      path: 'user.update',
+      call: (caller: Caller, username: string) =>
+        caller.user.update({ data: { firstName: 'Ada', lastName: 'L', username } }),
+    },
+  ]
+  const RESERVED = ['settings', 'Bookmarks', 'ROBOTS.TXT', 'favicon.ico', 'admin']
+
+  test.for(SAVES.flatMap((save) => RESERVED.map((username) => ({ ...save, username }))))(
+    '$path refuses $username as not available, and changes nothing',
+    async ({ call, username }, { tx }) => {
+      const me = await insertUser(tx, { username: CALLER.username })
+      const { caller, dispose } = await createTestCaller({ db: tx, session: testSession(me) })
+      onTestFinished(dispose)
+
+      const error: unknown = await call(caller, username).catch((reason: unknown) => reason)
+      expect(error).toMatchObject({ code: 'BAD_REQUEST' })
+      expect(String((error as Error).message)).toContain('That username is not available.')
+      expect((await readNames(tx, me.id))?.username).toBe(CALLER.username)
+    },
+  )
+})
