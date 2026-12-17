@@ -11,9 +11,9 @@ import { createImageSlots, imageSlots } from '../../services/image/slots'
 import type { Storage } from '../../services/storage/types'
 import { unconfiguredStorage } from '../../services/storage/unconfigured'
 import { HTML, SVG, solidPng } from '../../testing/images'
-import { confirmAsset } from './confirm'
 import { testSession } from '../../testing/session'
 import { type MemoryStorage, createMemoryStorage } from '../../testing/storage'
+import { confirmAsset } from './confirm'
 
 const sharp = loadSharp()
 
@@ -324,13 +324,21 @@ describe('asset.confirm: a refusal the row could not record', () => {
     const { user, storage, id, row } = await uploaded(tx, await webp(), 'image/jpeg')
     const assets = new AssetRepository(tx)
     vi.spyOn(assets, 'markRefused').mockRejectedValueOnce(new Error('connection lost'))
-    const deps = { assets, storage, slots: createImageSlots({ slots: 1, maxWaiting: 4, maxWaitMs: 15_000 }) }
+    const deps = {
+      assets,
+      storage,
+      slots: createImageSlots({ slots: 1, maxWaiting: 4, maxWaitMs: 15_000 }),
+    }
 
-    await expect(confirmAsset({ id }, user.id, deps)).rejects.toMatchObject({ reason: 'asset-type-mismatch' })
+    await expect(confirmAsset({ id }, user.id, deps)).rejects.toMatchObject({
+      reason: 'asset-type-mismatch',
+    })
     expect(await row()).toMatchObject({ status: 'pending', confirmingUntil: null })
     expect(storage.keys('uploads')).toEqual([`u/${id}`])
 
-    await expect(confirmAsset({ id }, user.id, deps)).rejects.toMatchObject({ reason: 'asset-type-mismatch' })
+    await expect(confirmAsset({ id }, user.id, deps)).rejects.toMatchObject({
+      reason: 'asset-type-mismatch',
+    })
     expect((await row())?.status).toBe('refused')
     expect(storage.keys('uploads')).toEqual([])
   })
@@ -379,14 +387,54 @@ describe('asset.confirm: the log line', () => {
   })
 })
 
-describe('asset.confirm: two at once', { timeout: RACE_TIMEOUT }, () => {
-  test('both answer the same asset, and the image is written once', async ({ db }) => {
+describe('asset.confirm: two confirms on one instance', { timeout: RACE_TIMEOUT }, () => {
+  test('share the one slot and run one after the other: both answer the same asset, and the image is written once', async ({
+    db,
+  }) => {
     const { caller, storage, id } = await uploaded(db, await png(), 'image/png')
     const write = vi.spyOn(storage, 'write')
 
     const [a, b] = await Promise.all([caller.asset.confirm({ id }), caller.asset.confirm({ id })])
 
     expect(a).toEqual(b)
+    expect(write).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('asset.confirm: two confirms on two instances', { timeout: RACE_TIMEOUT }, () => {
+  test('the claim lets one through: one ready, one asset-busy, and one image written', async ({
+    db,
+  }) => {
+    const { user, storage, id, row } = await uploaded(db, await png(), 'image/png')
+    const read = storage.read.bind(storage)
+    let entered!: () => void
+    const inRead = new Promise<void>((resolve) => (entered = resolve))
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    vi.spyOn(storage, 'read').mockImplementationOnce(async (...args) => {
+      entered()
+      await held
+      return read(...args)
+    })
+    const write = vi.spyOn(storage, 'write')
+    // Each instance has its own slots, as two serverless instances would.
+    const instance = () => ({
+      assets: new AssetRepository(db),
+      storage,
+      slots: createImageSlots({ slots: 1, maxWaiting: 4, maxWaitMs: 15_000 }),
+    })
+
+    const first = confirmAsset({ id }, user.id, instance())
+    await inRead
+    const second = await confirmAsset({ id }, user.id, instance()).then(
+      () => 'answered',
+      (error: unknown) => (error as { reason?: string }).reason,
+    )
+    release()
+
+    expect(second).toBe('asset-busy')
+    expect(await first).toMatchObject({ id })
+    expect((await row())?.status).toBe('ready')
     expect(write).toHaveBeenCalledTimes(1)
   })
 })

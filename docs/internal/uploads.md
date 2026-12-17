@@ -358,10 +358,11 @@ real photograph is part of the check against the real bucket.
   s on the Vercel estimate.
 - **Not stopped by the timeout:** mozjpeg's last pass, the GIF writer's, and the palette PNG
   writer's quantisation. They run after libvips's last progress signal: with a 1 s limit, a 25 MP
-  noise JPEG finished after 6.1 s, a 25 MP noise image written as GIF stopped only after 16.9 s, and
-  a 36 MP palette PNG finished after 1.8 s. For those only the pixel limits bound the time. Their
-  measured worst cases (JPEG 9.5 s, GIF 6.0 s, palette PNG 2.9 s) stay inside the 45 s confirm
-  budget on the Vercel estimate.
+  noise JPEG finished after 6.1 s and a 36 MP palette PNG after 1.8 s. GIF comes out only from GIF
+  in, so the GIF writer's worst case is a noise GIF under the 10 MiB upload limit (about 7 MP of
+  256-colour noise, or 23 MP of two-colour noise): 0.9 to 2.1 s on a laptop. For those only the
+  pixel and byte limits bound the time. Their measured worst cases (JPEG 9.5 s, GIF 6.0 s, palette
+  PNG 2.9 s) stay inside the 45 s confirm budget on the Vercel estimate.
 - **The Vercel CPU is assumed 2 to 2.5 times slower** than the measurements above, so the worst
   accepted image (the 50 MP noise JPEG) takes about 20 to 24 s there. The confirm budget stays at 45
   s. To be measured on a preview deployment.
