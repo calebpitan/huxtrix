@@ -422,6 +422,63 @@ DOM after each test.
 - `yarn test` was run with `DATABASE_URL` pointing at an unreachable address and passed, so nothing
   in the suite reads it.
 
+### When a test times out
+
+A test that times out fails with its own timeout, and the file goes on:
+
+- **Before its fixture is ready.** A file's first database test pays for creating the file's
+  database, and on a busy machine that can take longer than the test's 5 s. The test fails; `tx` and
+  `db` are never handed to it, so its body never runs and leaves nothing behind.
+- **While its transaction is being opened.** `tx` rolls the transaction back unused, and the body
+  never runs.
+- **In the middle of its body.** `tx` rolls back at the timeout, without waiting for Vitest's own
+  teardown. A statement the body sends on `tx` afterwards is refused by postgres.js
+  (`UNSAFE_TRANSACTION: The transaction has ended`); it never lands in another test's transaction.
+  `db` truncates at the timeout, and once more if that deadlocks with the body.
+
+The body of a timed-out test is not stopped: JavaScript cannot stop it. In rollback mode it can no
+longer write. In commit mode it can: rows it writes after the timeout reach the file's later tests.
+So when a commit-mode test times out, read the failures after it in the same file as possibly caused
+by it, and fix the timeout first.
+
+The timeout handling assumes tests are not retried: a retry gives the test a new signal. The server
+limits below are what is left if that changes.
+
+`packages/testing/src/timeout.test.ts` and `timeout-commit.test.ts` time tests out at each of these
+moments on purpose (`test.fails` with a tiny timeout), so their order matters.
+
+### The server's limits
+
+The test container sets two limits, `POSTGRES_LOCK_TIMEOUT_MS` and
+`POSTGRES_IDLE_IN_TRANSACTION_TIMEOUT_MS` in `packages/testing/src/provided.ts`, both 60 s:
+
+- `lock_timeout`: no statement waits longer than that for a lock;
+- `idle_in_transaction_session_timeout`: the server ends a session that sits idle inside a
+  transaction for longer than that.
+
+They are a backstop, so that no wait outlives a run even if the fixtures miss a case. The tests that
+wait for a lock or keep a transaction idle on purpose are the race tests (`draft.race.test.ts` in
+`@hux/datasource`, `routers/draft/race.test.ts` in `@hux/trpc`): they wait well under a second,
+inside a 15 s test timeout. 60 s is four times the longest test timeout and far below CI's 20-minute
+job limit. `timeout.test.ts` checks that a test database has both.
+
+The upload tests (#75) hold a claim on an asset, but the claim is a lease in the row, not a database
+lock. Their advisory and row locks last for the transaction of one call, and none of them makes a
+second session wait on purpose.
+
+The file's teardown drops the database with `FORCE` before it closes the client, so a statement
+still queued on a connection cannot hold it.
+
+### On a busy machine
+
+- Run one workspace at a time, with fewer workers: `yarn run -T vitest run --maxWorkers=2` in the
+  workspace, rather than `yarn test` at the root, which runs four workspaces at once.
+- Rerun a file that timed out on its own before reading anything into the timeout.
+- Do not raise a timeout to get a loaded run to pass.
+
+A test does not assert on elapsed time: the same work takes many times longer on a busy machine. A
+limit on work is proved by counting the work.
+
 ### Keeping test helpers out of the app
 
 - `@hux/testing` is never built. `@hux/datasource/testing` and `@hux/trpc/testing` are built, but no

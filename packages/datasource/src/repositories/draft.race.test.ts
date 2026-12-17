@@ -10,7 +10,7 @@ import { DraftRepository, type DraftSaveInput, type DraftSaveOutcome } from './d
 /**
  * Commit mode: each `db.transaction` runs on its own pooled connection, so two of them race for
  * real. A test holds the first transaction open, starts the second, waits until Postgres shows it
- * blocked on a lock, then lets the first finish. No sleeps.
+ * blocked by the first (`pg_blocking_pids`), then lets the first finish.
  *
  * About 150 ms each when the machine is quiet. They hold a second connection and poll for its lock
  * wait, so under a full parallel run they take longer: {@link RACE_TIMEOUT} gives them room.
@@ -19,15 +19,28 @@ import { DraftRepository, type DraftSaveInput, type DraftSaveOutcome } from './d
 /** Two connections and a polled lock wait; slower than a rollback test when suites run in parallel. */
 const RACE_TIMEOUT = 15_000
 
-/** Resolves once another session of this database is waiting on a lock. Polls, never sleeps. */
-async function untilAnotherSessionWaits(db: Database) {
-  for (let attempt = 0; attempt < 5_000; attempt++) {
-    const [row] = await db.execute<{ waiting: number }>(sql`
-      SELECT count(*)::int AS waiting FROM pg_stat_activity
-      WHERE datname = current_database() AND wait_event_type = 'Lock'`)
-    if ((row?.waiting ?? 0) > 0) return
+/** The backend process of `session`'s connection, to tell who blocks whom. */
+async function backendPid(session: Pick<Database, 'execute'>) {
+  const [row] = await session.execute<{ pid: number }>(sql`SELECT pg_backend_pid() AS pid`)
+  if (!row) throw new Error('no backend pid')
+  return row.pid
+}
+
+/**
+ * Resolves once a session is blocked by `holder`, the transaction the test keeps open. Checks
+ * every 5 ms, up to 1,000 times, well inside the test's timeout; another test's lock waits in the
+ * same database never count.
+ */
+async function untilBlockedBy(db: Database, holder: Pick<Database, 'execute'>) {
+  const pid = await backendPid(holder)
+  for (let attempt = 0; attempt < 1_000; attempt++) {
+    const [row] = await db.execute<{ blocked: number }>(sql`
+      SELECT count(*)::int AS blocked FROM pg_stat_activity
+      WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`)
+    if ((row?.blocked ?? 0) > 0) return
+    await new Promise((resolve) => setTimeout(resolve, 5))
   }
-  throw new Error('no session started waiting on a lock')
+  throw new Error(`no session became blocked by ${pid}`)
 }
 
 const save = (input: DraftSaveInput) => (session: DatabaseSession) =>
@@ -65,7 +78,7 @@ describe('DraftRepository: concurrent saves', { timeout: RACE_TIMEOUT }, () => {
           changes: { title: 'B' },
         })(b),
       )
-      await untilAnotherSessionWaits(db)
+      await untilBlockedBy(db, a)
       return outcome
     })
 
@@ -89,7 +102,7 @@ describe('DraftRepository: concurrent saves', { timeout: RACE_TIMEOUT }, () => {
       second = db.transaction((b) =>
         save({ id, authorId: user.id, baseRevision: 0, saveId: 'B', changes: {} })(b),
       )
-      await untilAnotherSessionWaits(db)
+      await untilBlockedBy(db, a)
       return outcome
     })
 
@@ -110,7 +123,7 @@ describe('DraftRepository: a save racing a publish', { timeout: RACE_TIMEOUT }, 
       racing = db.transaction((b) =>
         save({ id: draft.id, authorId: user.id, baseRevision: 1, saveId: 'late', changes: {} })(b),
       )
-      await untilAnotherSessionWaits(db)
+      await untilBlockedBy(db, publish)
       await insertPost(publish, user.id, { draftId: draft.id })
       expect(await drafts.deleteOwned(draft.id, user.id)).toBe(true)
     })
@@ -156,7 +169,7 @@ describe('DraftRepository: a save racing a publish', { timeout: RACE_TIMEOUT }, 
       locked = db.transaction((publish) =>
         new DraftRepository(publish).lockForPublish(draft.id, user.id, 1),
       )
-      await untilAnotherSessionWaits(db)
+      await untilBlockedBy(db, a)
     })
 
     expect(await locked).toBeUndefined()
@@ -176,7 +189,7 @@ describe('DraftRepository: a save racing a publish', { timeout: RACE_TIMEOUT }, 
       racing = db.transaction((b) =>
         save({ id: draft.id, authorId: user.id, baseRevision: 0, saveId: 'tab-b', changes: {} })(b),
       )
-      await untilAnotherSessionWaits(db)
+      await untilBlockedBy(db, publish)
     })
 
     expect(await racing).toEqual({ kind: 'not-found' })
