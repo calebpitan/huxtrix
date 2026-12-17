@@ -62,6 +62,21 @@ describe('deserializeInput', () => {
     expect(decoded.a).not.toBe(decoded.b)
   })
 
+  test('drops a __proto__ key at any depth, and keeps constructor and prototype', () => {
+    const encoded = JSON.parse(
+      '{"json":{"__proto__":{"a":1},"b":[{"__proto__":{"c":1},"constructor":1,"prototype":2}]}}',
+    ) as unknown
+
+    const decoded = deserializeInput(encoded) as { b: object[] }
+
+    expect(Object.getPrototypeOf(decoded)).toBe(Object.prototype)
+    expect(Object.getPrototypeOf(decoded.b[0])).toBe(Object.prototype)
+    expect(decoded).toEqual({ b: [{ constructor: 1, prototype: 2 }] })
+    expect(Object.keys(decoded.b[0] ?? {})).toEqual(['constructor', 'prototype'])
+    expect(Object.prototype).not.toHaveProperty('a')
+    expect(Object.prototype).not.toHaveProperty('c')
+  })
+
   test('refuses what superjson cannot decode as BAD_REQUEST', () => {
     const unknownClass = { json: {}, meta: { values: { '': [['class', 'Nope']] } } }
     expect(refusalOf(() => deserializeInput(unknownClass)).code).toBe('BAD_REQUEST')

@@ -1,7 +1,7 @@
 import { appRouter, createTRPCFetchHandler } from '@hux/trpc'
 
 import { auth } from '@/lib/auth/server'
-import { database } from '@/lib/datasource'
+import { trpcDependencies } from '@/lib/trpc/dependencies'
 
 let trpcHandler: ReturnType<typeof createTRPCFetchHandler> | undefined
 
@@ -12,7 +12,7 @@ const handler = (req: Request) => {
     // where the browser sends its calls. Change all three together.
     endpoint: '/api/trpc',
     router: appRouter,
-    database,
+    ...trpcDependencies(),
     auth,
   })
   return trpcHandler(req)

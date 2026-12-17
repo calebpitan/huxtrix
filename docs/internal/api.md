@@ -16,7 +16,7 @@ feature with no user doc.
 | [`packages/trpc/src/server/handler.ts`](../../packages/trpc/src/server/handler.ts)               | `createTRPCFetchHandler`: builds the runtime and serves requests             |
 | [`packages/trpc/src/server/createRuntime.ts`](../../packages/trpc/src/server/createRuntime.ts)   | `createTRPCRuntime` and `createSessionContext`                               |
 | [`packages/trpc/src/server/createContext.ts`](../../packages/trpc/src/server/createContext.ts)   | The tRPC context: session, request, response headers, runtime                |
-| [`packages/trpc/src/server/trpc.ts`](../../packages/trpc/src/server/trpc.ts)                     | `publicProcedure`, `apiProcedure`, `protectedProcedure`, failure logging     |
+| [`packages/trpc/src/server/trpc.ts`](../../packages/trpc/src/server/trpc.ts)                     | `publicProcedure`, `protectedProcedure`, failure logging                     |
 | [`packages/trpc/src/server/transaction.ts`](../../packages/trpc/src/server/transaction.ts)       | `runInTransaction`: one transaction per mutation                             |
 | [`packages/trpc/src/server/meta.ts`](../../packages/trpc/src/server/meta.ts)                     | `ProcedureMeta`: the options a procedure sets with `.meta()`                 |
 | [`packages/trpc/src/server/mapEffectError.ts`](../../packages/trpc/src/server/mapEffectError.ts) | Maps an Effect failure to a `TRPCError`                                      |
@@ -34,8 +34,7 @@ flowchart LR
   route["route.ts"] --> handler["createTRPCFetchHandler"]
   handler --> context["createContext (auth)"]
   context --> pub["publicProcedure: session, transaction, logging"]
-  pub --> api["apiProcedure: needs req and res"]
-  api --> prot["protectedProcedure: needs a session with a user id"]
+  pub --> prot["protectedProcedure: needs a session with a user id"]
   prot --> proc["procedure: input, resolver, output"]
   proc --> uc["use case / service"]
   uc --> repo["repository"]
@@ -73,10 +72,10 @@ through `mapEffectError`.
 ### Transactions
 
 - **Mutation**: `runInTransaction` opens a transaction on the root handle and runs the rest of the
-  chain inside it: `apiProcedure`, `protectedProcedure`, input parsing, the resolver, and output
-  parsing. When the chain succeeds, the transaction commits. When it fails for any reason (a tagged
-  error, a defect, a refused session, invalid input, output that fails its schema), the transaction
-  rolls back and the call's own error goes to the client unchanged.
+  chain inside it: `protectedProcedure`, input parsing, the resolver, and output parsing. When the
+  chain succeeds, the transaction commits. When it fails for any reason (a tagged error, a defect, a
+  refused session, invalid input, output that fails its schema), the transaction rolls back and the
+  call's own error goes to the client unchanged.
 - **Commit failure**: when the chain succeeded but the transaction cannot commit, the call fails
   with `INTERNAL_SERVER_ERROR` and the message `Unknown error`; the cause is logged, not sent. The
   usual reason is a statement that failed while the use case caught the error and went on: Postgres
@@ -137,11 +136,12 @@ reason.
 
 - **Byte cap**, [`requestLimit.ts`](../../packages/trpc/src/server/requestLimit.ts):
   `createTRPCFetchHandler` passes tRPC the request through
-  `limitRequestBody(req, REQUEST_MAX_BYTES)`, 2,000,000 bytes. tRPC's fetch adapter reads the whole
-  body with no limit of its own. A body whose `content-length` is over the cap is refused without
-  reading it; any other body is counted as it is read, and the read stops at the first chunk past
-  the cap. The answer is 413 `PAYLOAD_TOO_LARGE`, reason `request-too-large`, "This request is too
-  large."
+  `limitRequestBody(req, REQUEST_MAX_BYTES)`: twice `DRAFT_BODY_MAX_BYTES` from `@hux/content`,
+  2,000,000 bytes, so a draft body over its own cap still reaches the save and gets
+  `draft-too-large`. tRPC's fetch adapter reads the whole body with no limit of its own. A body
+  whose `content-length` is over the cap is refused without reading it; any other body is counted as
+  it is read, and the read stops at the first chunk past the cap. The answer is 413
+  `PAYLOAD_TOO_LARGE`, reason `request-too-large`, "This request is too large."
 - **Input decoding**, [`transformer.ts`](../../packages/trpc/src/server/transformer.ts): the
   server's transformer decodes each call's input with `deserializeInput` and encodes output with
   plain superjson; the client keeps plain superjson both ways.
@@ -154,6 +154,9 @@ reason.
     default), so the values arrive the same without it; only object identity is lost, and no
     procedure relies on it. Dropping rather than refusing keeps an input that repeats an object
     working.
+  - Every own `__proto__` key is deleted from the parsed input, at any depth, in the same walk.
+    `JSON.parse` keeps `"__proto__"` as an ordinary key, but superjson's copy assigns it, which
+    makes it the copied object's prototype. `constructor` and `prototype` stay ordinary keys.
   - Anything superjson throws while decoding (an unknown class, a path through `__proto__`) is a 400
     "This request could not be read.", never a 500.
 
@@ -169,27 +172,54 @@ hand over HTTP and checks that the next request through the same handler still s
   origin the page was loaded from and carries its session cookie. The provider takes no address from
   the server. It also renders on the server, where it builds a client of its own that sends nothing:
   the app's client components read with `useQuery`, which fetches only in the browser.
-- **Server components**: today they call the API over an HTTP loopback to the same route, through
-  `createExternalTRPC` in
-  [`apps/www/src/lib/trpc/server.ts`](../../apps/www/src/lib/trpc/server.ts). Its address comes from
-  `serverLoopbackUrl()` in that file: `https://$VERCEL_URL/api/trpc` on Vercel, otherwise
-  `http://localhost:3000/api/trpc`. That request forwards no cookies, so it carries no session: a
-  protected procedure answers `UNAUTHORIZED`.
-- **In process**: `createCallerFactory` (in `trpc.ts`) and `createServerTRPC` (in `server.tsx`) call
-  procedures through the same middleware chain, so they get the same transaction boundary. Nothing
-  calls them yet. The caller builds the context with `createTRPCRuntime({ database, auth })` and
-  `createTRPCContext`. `apiProcedure` refuses a call whose context has no `req` or `res`, so an
-  in-process caller has to supply both.
+- **Server components**: call the API in process, as the visitor, through `getServerTRPC()` in
+  [`apps/www/src/lib/trpc/server.ts`](../../apps/www/src/lib/trpc/server.ts). It wraps the package's
+  `createServerTRPC` (below) in React's `cache`, so one render gets one request object. The session
+  comes from `getSession` in
+  [`apps/www/src/lib/auth/server.ts`](../../apps/www/src/lib/auth/server.ts), `auth()` wrapped in
+  `cache`, so the layout, the page and the API read it once per render. The database comes from
+  `trpcDependencies()` in
+  [`apps/www/src/lib/trpc/dependencies.ts`](../../apps/www/src/lib/trpc/dependencies.ts), which the
+  route's handler reads too: the two runtimes are built from the same things and differ only in
+  their session reader (the request's cookie for the route, the render's for the caller). `caller`
+  returns data the server renders; `trpc` and `queryClient` prefetch queries that `RootLayout`
+  dehydrates for the browser, under the same keys the browser's `useQuery` reads.
+- **A refused call in a Server Component**: the error is a `TRPCError` thrown in the render.
+  `routeRefusal(error)` in
+  [`apps/www/src/lib/trpc/refusal.ts`](../../apps/www/src/lib/trpc/refusal.ts) answers
+  `UNAUTHORIZED` with `unauthorized()` (the 401 page) and `NOT_FOUND` with `notFound()`. Anything
+  else becomes a `ServerCallError` whose message is `API call failed: <code>`, with no cause, so no
+  text from the procedure reaches the error page. `classifyRefusal(error)` gives the same choice
+  without acting on it; `getUserByUsername` reads `not-found` with it.
+- **In process**: `createServerTRPC({ database, auth })` in
+  [`server/server.tsx`](../../packages/trpc/src/server/server.tsx) builds a runtime once and returns
+  `forRequest()`, which makes one request object: `caller` (`createCallerFactory(appRouter)`),
+  `trpc` (`createTRPCOptionsProxy` with the router, for query options and keys), a `queryClient`,
+  and `getContext`. The object reads the session once, on its first call, and builds the context
+  with `createTRPCContextInner`. No procedure reads the request: a context without `req` and `res`
+  is served like any other.
+
+  | Over HTTP and in process alike                                     | Over HTTP only                               |
+  | ------------------------------------------------------------------ | -------------------------------------------- |
+  | The session check (`protectedProcedure`)                           | The request guards and the byte cap          |
+  | A mutation's own transaction, commit and rollback                  | The batch limit                              |
+  | Input validation: a malformed input is `BAD_REQUEST`               | The transformer (superjson, the depth guard) |
+  | Output validation: keys outside the schema are dropped             | The error formatter: no `data.reason`        |
+  | `mapEffectError`, the failure line and the completion line, `meta` | `logTRPCHandlerError`                        |
+
+  A caller in process reads a refusal's reason with `errorReasonOf(error)`, which reads the cause
+  the formatter would have read.
 
 ### Errors and logging
 
 Use cases fail with tagged errors (`Data.TaggedError`), one folder per domain under
 [`server/errors/`](../../packages/trpc/src/server/errors/), each with a `mapError.ts` that gives
 every class its code: `user/` and `draft/` (`DraftNotFoundError`, `NOT_FOUND`, `draft-not-found`,
-"Draft not found.", shared by the draft API and uploads). `mapEffectError` turns a lone typed
-failure into its `TRPCError` code through those mappers. A typed failure no mapper knows answers
-with a fixed message: `NoResultFoundError` is `NOT_FOUND` "Not found", `MultipleResultsFoundError`
-is `CONFLICT` "Conflict", and anything else, a driver error included, is `INTERNAL_SERVER_ERROR`
+"Draft not found.", shared by the draft API and uploads; the draft API's other refusals are listed
+in [Drafts, posts, and assets](drafts.md), Refusals). `mapEffectError` turns a lone typed failure
+into its `TRPCError` code through those mappers. A typed failure no mapper knows answers with a
+fixed message: `NoResultFoundError` is `NOT_FOUND` "Not found", `MultipleResultsFoundError` is
+`CONFLICT` "Conflict", and anything else, a driver error included, is `INTERNAL_SERVER_ERROR`
 "Unknown error". A defect or several failures together are `INTERNAL_SERVER_ERROR` "Unknown error"
 too, with the Effect cause kept on the error, never sent.
 
@@ -288,6 +318,17 @@ failure that stays. See [Testing](testing.md) for the harness.
 - **The transaction opens before the session check.** It sits in `publicProcedure`, ahead of
   `protectedProcedure`, so a signed-out or invalid mutation opens and rolls back an empty
   transaction. Accepted for now.
+- **No procedure needs the HTTP request.** `apiProcedure` used to sit between `publicProcedure` and
+  `protectedProcedure` and refuse a context without `req` and `res`. Nothing read either, and a call
+  made in process has no request, so it was removed (#70): the four procedures readable without a
+  session are `publicProcedure`, and `protectedProcedure` is built on `publicProcedure`. Giving an
+  in-process call a made-up `Request` was rejected: it would look like request data nothing has.
+- **Server Components call in process, not over an HTTP loopback (#70).** The loopback sent to a
+  hard-coded `http://localhost:3000` (or `https://$VERCEL_URL`), so a server on another port or host
+  called a different server, and it forwarded no cookie, so a protected procedure always answered
+  `UNAUTHORIZED`. Forwarding the cookie over HTTP was rejected: it pays a request and a
+  serialization round trip per render, and still needs the server's own address. In process, the
+  call runs the same procedure chain with the render's session.
 
 - **The browser's address is a path, written in the client.** The root layout, a Server Component,
   used to pass the provider an address from a `server-only` helper. Its `typeof window` check could
@@ -309,16 +350,21 @@ failure that stays. See [Testing](testing.md) for the harness.
 - On Vercel the platform refuses a request body over 4.5 MB before the handler runs, with its own
   413 that is not shaped as a tRPC answer. The byte cap sits below it, so the app's own refusal is
   the one a client normally meets.
+- A record key that looks like a short identifier (a letter, `_` or `$`, then up to 39 letters,
+  digits, `_` or `$`) is kept in a refused input's issue path, both in the failure line and in the
+  answer; any other key becomes `*`. So an author's text that happens to have that shape, typed as a
+  record key, would reach the log. No input schema today has a record whose keys an author types:
+  the only record is a draft body node, checked at its top level only, where the keys are the
+  editor's, and its values are `unknown`, so it never produces an issue under a key.
 - The browser client must be mounted on the same origin as the route: it sends to a path, never to
   another host. The path is written in three places that must change together: the route folder
-  `apps/www/src/app/api/trpc/[trpc]`, the route's `endpoint`, and `TRPC_PATH` in the provider. The
-  server-side loopback in `lib/trpc/server.ts` writes it a fourth time.
+  `apps/www/src/app/api/trpc/[trpc]`, the route's `endpoint`, and `TRPC_PATH` in the provider.
 - The provider's client must not fetch while rendering on the server. A relative path cannot be
   fetched there, so a `useSuspenseQuery` through it would fail during server rendering rather than
   call another server.
-- The server-side loopback is still wrong outside its two cases. It is hard-coded to
-  `http://localhost:3000` (or `https://$VERCEL_URL`), so a server on another port or host calls a
-  different server, or none. It forwards no cookies, so it carries no visitor's session. `BASE_URL`
-  in `apps/www/src/lib/config/server.ts` exists and is not used there. How Server Components should
-  call the API (in process with `createServerTRPC` and the request's session, or over HTTP with the
-  cookie forwarded) is an open question with the owner.
+- A Server Component's call skips the HTTP layer: the byte cap, the batch limit and the decoding
+  depth guard do not run in process. Its input is written by the server, never sent by a client, so
+  nothing needs them; input validation still runs.
+- `getServerTRPC` and `getSession` hold one value per render only inside a Server Component render.
+  In a route handler or a server action React's `cache` is a pass-through: each call makes a new
+  request object and reads the session again.

@@ -1,0 +1,266 @@
+/**
+ * The drafts the create routes hold in memory, one session per draft. No React here: the provider
+ * owns one store for as long as the create layout stays mounted, and each route's `DraftScope`
+ * opens the session of its draft. Nothing is kept at module level, so two providers (two tabs'
+ * renders on one server, two tests) never share a session.
+ */
+
+export type DraftType = 'post' | 'article'
+export type DraftVisibility = 'everyone' | 'space'
+export type EditorMode = 'edit' | 'preview'
+
+export interface Draft {
+  type: DraftType
+  title: string
+  subtitle: string
+  body: string
+  spaceId: string | null
+  tags: string[]
+  media: string[]
+  coverUrl: string | null
+  visibility: DraftVisibility
+  rewardsEnabled: boolean
+  scheduledAt: string | null
+}
+
+/** The draft's key in the store: its id, or `null` for the new draft of `/create`, never saved. */
+export type DraftKey = string | null
+
+/** The asset ids the stored draft holds. The editor's `coverUrl` and `media` are browser URLs. */
+export interface StoredAssets {
+  coverAssetId: string | null
+  media: string[]
+}
+
+/** Why the stored body could not be shown in the editor. */
+export type DraftBodyIssue = 'unreadable'
+
+/** A draft as the server holds it, for a scope to open its session with. */
+export interface DraftCopy {
+  draft: Draft
+  /** The stored row's revision. A newer copy has a higher one. */
+  revision: number
+  stored: StoredAssets
+  bodyIssue: DraftBodyIssue | null
+}
+
+export interface DraftSessionSnapshot {
+  readonly draftId: string | null
+  readonly revision: number
+  readonly draft: Draft
+  /** The draft as last saved, or `null` when nothing is saved yet. */
+  readonly savedDraft: Draft | null
+  readonly mode: EditorMode
+  readonly stored: StoredAssets
+  readonly bodyIssue: DraftBodyIssue | null
+}
+
+export const initialDraft: Draft = {
+  type: 'article',
+  title: '',
+  subtitle: '',
+  body: '',
+  spaceId: null,
+  tags: [],
+  media: [],
+  coverUrl: null,
+  visibility: 'everyone',
+  rewardsEnabled: true,
+  scheduledAt: null,
+}
+
+/** Which Plate editor shows a draft. */
+export type DraftEditorKind = 'article' | 'post'
+
+/**
+ * The Plate editor id of a draft's editor, from the key its scope was opened with: a different
+ * draft is always a different editor, and the outline finds the one it belongs to.
+ */
+export function draftEditorId(kind: DraftEditorKind, key: DraftKey) {
+  return `${kind}:${key ?? 'new'}`
+}
+
+const NO_STORED_ASSETS: StoredAssets = { coverAssetId: null, media: [] }
+
+export function snapshotDraft(draft: Draft): Draft {
+  return { ...draft, tags: [...draft.tags], media: [...draft.media] }
+}
+
+export function draftsEqual(a: Draft, b: Draft) {
+  return (
+    a.type === b.type &&
+    a.title === b.title &&
+    a.subtitle === b.subtitle &&
+    a.body === b.body &&
+    a.spaceId === b.spaceId &&
+    a.coverUrl === b.coverUrl &&
+    a.visibility === b.visibility &&
+    a.rewardsEnabled === b.rewardsEnabled &&
+    a.scheduledAt === b.scheduledAt &&
+    a.tags.length === b.tags.length &&
+    a.tags.every((tag, index) => tag === b.tags[index]) &&
+    a.media.length === b.media.length &&
+    a.media.every((url, index) => url === b.media[index])
+  )
+}
+
+function snapshotFrom(draftId: string | null, copy: DraftCopy | undefined): DraftSessionSnapshot {
+  if (!copy) {
+    return {
+      draftId,
+      revision: 0,
+      draft: initialDraft,
+      savedDraft: null,
+      mode: 'edit',
+      stored: NO_STORED_ASSETS,
+      bodyIssue: null,
+    }
+  }
+  return {
+    draftId,
+    revision: copy.revision,
+    draft: copy.draft,
+    // The server holds this copy: it is what the author last saved.
+    savedDraft: snapshotDraft(copy.draft),
+    mode: 'edit',
+    stored: copy.stored,
+    bodyIssue: copy.bodyIssue,
+  }
+}
+
+/**
+ * One draft held in memory: an external store for `useSyncExternalStore`, with the writers the
+ * editor uses. A write notifies the scopes reading it.
+ */
+export class DraftSession {
+  private snapshot: DraftSessionSnapshot
+  private readonly listeners = new Set<() => void>()
+  private loadedCopy: DraftCopy | undefined
+  private mounted = 0
+  private everCommitted = false
+
+  /**
+   * The latest draft, written as soon as it changes, before any render. For handlers that run
+   * between a write and the next render.
+   */
+  readonly draftRef: { current: Draft }
+
+  /** The key the store holds the session under. */
+  readonly key: DraftKey
+
+  constructor(key: DraftKey, copy: DraftCopy | undefined) {
+    this.key = key
+    this.snapshot = snapshotFrom(key, copy)
+    this.loadedCopy = copy
+    this.draftRef = { current: this.snapshot.draft }
+  }
+
+  readonly subscribe = (listener: () => void) => {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  readonly getSnapshot = (): DraftSessionSnapshot => this.snapshot
+
+  /** Whether a scope for this draft has ever committed. */
+  get committed() {
+    return this.everCommitted
+  }
+
+  /** How many scopes for this draft are mounted now. */
+  get mountedScopes() {
+    return this.mounted
+  }
+
+  /** Whether the draft differs from what the server holds (or from empty, before any save). */
+  get hasUnsavedChanges() {
+    const { draft, savedDraft } = this.snapshot
+    return !draftsEqual(draft, savedDraft ?? initialDraft)
+  }
+
+  /** Called by a scope's effect when it mounts. Returns the call for its cleanup. */
+  readonly mountScope = () => {
+    this.mounted += 1
+    this.everCommitted = true
+    return () => {
+      this.mounted -= 1
+    }
+  }
+
+  readonly updateDraft = (partial: Partial<Draft>) => {
+    const next = { ...this.draftRef.current, ...partial }
+    this.draftRef.current = next
+    this.set({ draft: next })
+  }
+
+  readonly setContent = (body: string) => {
+    this.updateDraft({ body })
+  }
+
+  readonly markSaved = () => {
+    this.set({ savedDraft: snapshotDraft(this.draftRef.current) })
+  }
+
+  readonly toggleMode = () => {
+    this.set({ mode: this.snapshot.mode === 'edit' ? 'preview' : 'edit' })
+  }
+
+  /**
+   * Replaces the session with `copy`, in place, without notifying: only the store calls it, and
+   * only when no scope reads the session (see {@link DraftStore.open}).
+   */
+  loadSilently(copy: DraftCopy) {
+    this.snapshot = snapshotFrom(this.snapshot.draftId, copy)
+    this.loadedCopy = copy
+    this.draftRef.current = this.snapshot.draft
+  }
+
+  /** Whether `copy` is the very object this session last loaded. */
+  holds(copy: DraftCopy) {
+    return this.loadedCopy === copy
+  }
+
+  private set(partial: Partial<DraftSessionSnapshot>) {
+    this.snapshot = { ...this.snapshot, ...partial }
+    for (const listener of this.listeners) listener()
+  }
+}
+
+/**
+ * Every draft session of one create layout, by draft key. Read in render (a lazy `useState`
+ * initialiser): `open` creates or returns a session and notifies no one.
+ */
+export class DraftStore {
+  private readonly sessions = new Map<DraftKey, DraftSession>()
+
+  /**
+   * The session of `key`, created from `copy` when there is none. A held session loads `copy` only
+   * when nothing can be lost:
+   *
+   * - no scope has committed it yet (a render React dropped), and `copy` is not older; or
+   * - no scope is mounted, it has no unsaved change, and `copy` is newer.
+   *
+   * A session a scope shows, or one with unsaved changes, keeps what it holds.
+   */
+  open(key: DraftKey, copy?: DraftCopy): DraftSession {
+    const held = this.sessions.get(key)
+    if (!held) {
+      const session = new DraftSession(key, copy)
+      this.sessions.set(key, session)
+      return session
+    }
+    if (!copy || held.holds(copy)) return held
+
+    const { revision } = held.getSnapshot()
+    const abandoned = !held.committed && copy.revision >= revision
+    const idle = held.mountedScopes === 0 && !held.hasUnsavedChanges && copy.revision > revision
+    if (abandoned || idle) held.loadSilently(copy)
+    return held
+  }
+
+  get(key: DraftKey): DraftSession | undefined {
+    return this.sessions.get(key)
+  }
+}

@@ -10,7 +10,7 @@ import { ParagraphPlugin, Plate, createPlatePlugin, usePlateEditor } from 'plate
 import { LinkKit } from '@/components/editor/plugins/link-kit'
 import { CodeLeaf } from '@/components/ui/code-node'
 import { ParagraphElement } from '@/components/ui/paragraph-node'
-import { useTextEditor } from '@/compositions/editor'
+import { useDraftEditorId, useTextEditor } from '@/compositions/editor'
 
 import { flattenPostFragment, postParagraphValue, serializePostBody } from './body'
 
@@ -54,7 +54,9 @@ export function PostComposerPlate({ children }: PostComposerPlateProps) {
   const editedRef = useRef(false)
   const previewing = state.mode === 'preview'
 
+  const editorId = useDraftEditorId('post')
   const editor = usePlateEditor({
+    id: editorId,
     value: initial.value,
     plugins: PostComposerKit,
   })
