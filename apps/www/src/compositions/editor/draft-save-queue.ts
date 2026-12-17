@@ -535,8 +535,15 @@ export class DraftSaveQueue {
 
     this.update()
 
-    void this.options.transport
-      .send(built.request, { signal: controller.signal })
+    let pending: Promise<SaveOutcome>
+    try {
+      pending = this.options.transport.send(built.request, { signal: controller.signal })
+    } catch {
+      // A transport that throws before it returns a promise sent nothing: no answer.
+      pending = Promise.resolve({ kind: 'retry' })
+    }
+
+    void pending
       .catch((): SaveOutcome => ({ kind: 'retry' }))
       .then((outcome) => {
         clearTimeout(timeout)

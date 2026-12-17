@@ -639,6 +639,43 @@ describe('what is sent', () => {
   })
 })
 
+describe('a transport that throws before it returns', () => {
+  test('counts as no answer at once, not after the 30 s timeout, and is retried identically', async () => {
+    harness = savedDraft()
+    const sends: SaveRequest[] = []
+    const queue = new DraftSaveQueue({
+      draftId: ID,
+      revision: 1,
+      confirmed: { ...NEW_DRAFT_FIELDS },
+      read: () => ({ fields: { ...NEW_DRAFT_FIELDS, title: 'A' }, body: [] }),
+      transport: {
+        send: (request) => {
+          sends.push(request)
+          if (sends.length === 1) throw new Error('thrown before a promise')
+          return Promise.resolve({ kind: 'saved', id: ID, revision: 2, created: false })
+        },
+      },
+      env: {
+        isOnline: () => true,
+        onOnline: () => () => undefined,
+        random: () => 0.5,
+        newSaveId: () => 'save',
+      },
+      bodyLimits: { maxBytes: 1_000, maxDepth: 64 },
+      keepaliveMaxBytes: 65_536,
+    })
+
+    queue.markChanged('title')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(queue.getStatus().phase).toBe('failed')
+
+    await vi.advanceTimersByTimeAsync(RETRY_BASE_MS)
+    expect(sends).toHaveLength(2)
+    expect(sends[1]).toBe(sends[0])
+    expect(queue.getStatus()).toMatchObject({ phase: 'saved', revision: 2 })
+  })
+})
+
 describe('body limits', () => {
   test('a body over the byte limit is not sent; the stop names it; shortening resumes', async () => {
     harness = savedDraft({ bodyLimits: { maxBytes: 100, maxDepth: 64 } })
