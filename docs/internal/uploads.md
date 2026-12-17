@@ -202,6 +202,51 @@ most 3 in flight), and retry `asset-busy` with backoff. In a batch, one slow con
 every answer of the batch, and a timeout would lose them all; the server refuses a batched confirm,
 so the mistake shows in development. #76 owns the client.
 
+### The cleanup
+
+`cleanupAssets` ([`usecases/asset/cleanup.ts`](../../packages/trpc/src/usecases/asset/cleanup.ts))
+runs once a day from `GET /api/cron/assets`, on the root database with no transaction.
+
+- It removes pending and refused assets older than 24 hours, with `u/<id>` and, when a key was
+  recorded, `i/<key>`; and ready assets older than 24 hours that no draft and no post holds (a
+  draft's delete sets `draft_id` null; publish sets `post_id`), with `i/<key>`.
+- Objects first, then the row, and the row only if it is still as it was listed. A row deleted first
+  would leave an object nothing can find. Deleting a missing object succeeds, so a run cut short is
+  finished by the next. A row whose object delete failed stays for the next run.
+- `CLEANUP_BATCH` (100) rows a query, `CLEANUP_CONCURRENCY` (8) rows' objects at once, until both
+  queries return less than a batch or `CLEANUP_BUDGET_MS` (50 s) runs out; then `more: true`, and
+  the next day goes on.
+- One info line, `asset cleanup`: `removedPending`, `removedRefused`, `removedOrphans`,
+  `failedObjects`, `more`, `durationMs`, and `storage`, the `{ operation, kind, status, code }` of
+  the first failed delete. Counts and codes only.
+
+The route
+([`apps/www/src/app/api/cron/assets/route.ts`](../../apps/www/src/app/api/cron/assets/route.ts))
+compares `Authorization: Bearer <CRON_SECRET>` in constant time on SHA-256 digests. It answers 401
+with no body when the header is missing or wrong or `CRON_SECRET` is unset, 503
+`{ "error": "storage-unavailable" }` with no storage, 200 with the counts, and 500 with no detail,
+each with `Cache-Control: no-store`. `maxDuration` is 60. [`vercel.json`](../../vercel.json) at the
+repository root schedules it at 04:17 UTC. Vercel runs crons on production deployments only.
+
+### Configuration
+
+| Variable                                                                                                                | When                | Notes                                                                                 |
+| ----------------------------------------------------------------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------- |
+| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_UPLOADS_BUCKET`, `R2_IMAGES_BUCKET`, `IMAGES_BASE_URL` | all or none         | A partial set fails on the first request, naming the missing variables, never a value |
+| `R2_ENDPOINT`                                                                                                           | never in production | Replaces the account's endpoint, for a local S3-compatible server                     |
+| `CRON_SECRET`                                                                                                           | the cron route      | Unset, the route answers 401                                                          |
+
+- With none set (a developer without Cloudflare access, CI, the tests), the app runs: the upload
+  calls answer `storage-unavailable` and the cron route 503.
+- Read on first use ([`apps/www/src/lib/storage.ts`](../../apps/www/src/lib/storage.ts)), not at
+  import, so `next build` needs none of them.
+- The names are in `turbo.json`'s `globalEnv` and in `apps/www/.env.example`.
+- The tRPC route sets `maxDuration = 60`. Its test checks that the claim (120 s) outlives it by 30 s
+  or more and that the confirm budget (45 s) ends inside it.
+- `sharp` and `aws4fetch` stay out of the browser bundle. After `yarn workspace @hux/www build`,
+  `grep -rlE 'aws4fetch|@img/sharp|libvips|VipsForeignLoad|sharp\.(block|unblock|concurrency)' apps/www/.next/static`
+  prints nothing; each marker is found in `.next/server`.
+
 ### Measurements
 
 Measured in a container with 1 CPU and 2 GB (the size of a Vercel Hobby function), sharp 0.35.6 and

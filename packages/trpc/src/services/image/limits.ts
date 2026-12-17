@@ -69,5 +69,17 @@ export const CONFIRM_LEASE_SECONDS = 120
 /** Every storage call of one confirm ends by this deadline, under the route's `maxDuration`. */
 export const CONFIRM_BUDGET_MS = 45_000
 
+/** The age past which the cleanup removes a pending or refused asset, or a ready one no draft or post holds */
+export const CLEANUP_AGE_SECONDS = 24 * 60 * 60
+
+/** Rows the cleanup reads per query */
+export const CLEANUP_BATCH = 100
+
+/** Object deletes the cleanup has in flight at once */
+export const CLEANUP_CONCURRENCY = 8
+
+/** How long one cleanup run may work, under the cron route's `maxDuration` (60 s) */
+export const CLEANUP_BUDGET_MS = 50_000
+
 /** The most assets `asset.listForDraft` returns: a day's uploads */
 export const LIST_FOR_DRAFT_LIMIT = UPLOADS_PER_DAY
