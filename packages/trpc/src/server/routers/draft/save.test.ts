@@ -18,6 +18,7 @@ import {
 import { describe, expect, onTestFinished, vi } from 'vitest'
 
 import { test } from '../../../../test/database'
+import { DraftChangesInput } from '../../../usecases/draft/input'
 import { type DraftSaveInput, createTestCaller, draftSave, testSession } from '../../../testing'
 
 const EMOJI = '\u{1F600}'
@@ -200,6 +201,60 @@ describe('draft.save: the protocol', () => {
     await expect(save(draftSave(ulid(), { baseRevision: 4 }))).rejects.toMatchObject(
       refusal('NOT_FOUND', 'draft-not-found'),
     )
+  })
+})
+
+describe('draft.save: every key of changes', () => {
+  type Changes = Required<NonNullable<DraftSaveInput['changes']>>
+
+  test('each key the input allows is written and read back; a later save of one key keeps the rest', async ({
+    tx,
+  }) => {
+    const { user, caller, save } = await setup(tx)
+    const draft = await insertDraft(tx, user.id)
+    const space = await insertSpace(tx)
+    const cover = await readyAsset(tx, user.id, draft.id)
+    const photo = await readyAsset(tx, user.id, draft.id)
+    const before = await caller.draft.get({ id: draft.id })
+    if (before.status !== 'draft') throw new Error('expected the draft')
+
+    // Typed as every key, so a key added to the schema must be added here to compile.
+    const changes: Changes = {
+      type: 'post',
+      title: 'Every key',
+      subtitle: 'All of them',
+      body: [{ type: 'p', children: [{ text: 'Hello' }] }],
+      spaceId: space.id,
+      coverAssetId: cover.id,
+      media: [photo.id],
+      tags: ['one', 'two'],
+      visibility: 'space',
+      rewardsEnabled: !before.draft.rewardsEnabled,
+    }
+    // And checked at run time against the schema itself.
+    expect(Object.keys(changes).sort()).toEqual(Object.keys(DraftChangesInput.shape).sort())
+    for (const key of Object.keys(changes) as (keyof Changes)[]) {
+      expect(before.draft[key], `${key} must differ from the stored value`).not.toEqual(
+        changes[key],
+      )
+    }
+
+    await save(draftSave(draft.id, { baseRevision: 1, changes }))
+    const after = await caller.draft.get({ id: draft.id })
+    if (after.status !== 'draft') throw new Error('expected the draft')
+    for (const key of Object.keys(changes) as (keyof Changes)[]) {
+      expect(after.draft[key], key).toEqual(changes[key])
+    }
+
+    await save(draftSave(draft.id, { baseRevision: 2, changes: { title: 'Only the title' } }))
+    const later = await caller.draft.get({ id: draft.id })
+    if (later.status !== 'draft') throw new Error('expected the draft')
+    expect(later.draft).toEqual({
+      ...after.draft,
+      title: 'Only the title',
+      revision: 3,
+      updatedAt: later.draft.updatedAt,
+    })
   })
 })
 
