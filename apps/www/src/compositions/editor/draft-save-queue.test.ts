@@ -475,6 +475,19 @@ describe('failures', () => {
     expect(harness.last().request.saveId).not.toBe(harness.calls[0]?.request.saveId)
   })
 
+  test('an image that cannot be used is not resumed by a body change: the server never checks the body', async () => {
+    harness = savedDraft()
+    harness.change('title', 'A')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    await harness.last().answer({ kind: 'refused', reason: 'draft-image-not-usable' })
+
+    harness.changeBody([paragraph('changed')])
+    harness.change('spaceId', 'space-2')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS * 4)
+    expect(harness.calls).toHaveLength(1)
+    expect(harness.queue.getStatus().reason).toBe('draft-image-not-usable')
+  })
+
   test('signed out stops; Try again sends a new request with what was refused', async () => {
     harness = savedDraft()
     harness.change('title', 'A')

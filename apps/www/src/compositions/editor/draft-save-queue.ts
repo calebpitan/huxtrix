@@ -155,7 +155,7 @@ const RESUMED_BY: Partial<Record<StopReason, readonly SavedFieldName[]>> = {
   'request-too-large': ['body'],
   'draft-body-too-deep': ['body'],
   'input-too-deep': ['body'],
-  'draft-image-not-usable': ['body'],
+  // #76 adds the cover and the gallery to SAVED_FIELDS and resumes this reason on them.
   'draft-space-not-found': ['spaceId'],
 }
 
