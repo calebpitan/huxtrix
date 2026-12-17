@@ -1,5 +1,5 @@
 import { sql } from '@hux/datasource'
-import { insertSpace, insertUser } from '@hux/datasource/testing'
+import { insertSpaces, insertUser } from '@hux/datasource/testing'
 
 import { describe, expect, onTestFinished } from 'vitest'
 
@@ -55,7 +55,7 @@ describe('space.list', () => {
   })
 
   test('returns at most 100 spaces', async ({ tx }) => {
-    for (let i = 0; i < 120; i++) await insertSpace(tx)
+    await insertSpaces(tx, 120)
     const { caller, dispose } = await createTestCaller({ db: tx, session: null })
     onTestFinished(dispose)
 

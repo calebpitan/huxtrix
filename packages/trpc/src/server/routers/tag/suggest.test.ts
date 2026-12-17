@@ -1,4 +1,4 @@
-import { insertTag } from '@hux/datasource/testing'
+import { insertTags } from '@hux/datasource/testing'
 
 import { describe, expect, onTestFinished } from 'vitest'
 
@@ -44,7 +44,10 @@ describe('tag.suggest', () => {
   )
 
   test('returns at most 10 tags', async ({ tx }) => {
-    for (let i = 0; i < 15; i++) await insertTag(tx, { slug: `zq${String(i).padStart(2, '0')}` })
+    await insertTags(
+      tx,
+      Array.from({ length: 15 }, (_, i) => ({ slug: `zq${String(i).padStart(2, '0')}` })),
+    )
     const caller = await signedOutCaller(tx)
 
     const tags = await caller.tag.suggest({ query: 'zq' })
