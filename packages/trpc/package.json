@@ -30,6 +30,7 @@
     "typecheck": "yarn p:typecheck"
   },
   "dependencies": {
+    "@hux/content": "workspace:^",
     "@hux/datasource": "workspace:^",
     "@hux/logger": "workspace:^",
     "@tanstack/react-query": "^5.108.7",

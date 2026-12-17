@@ -2529,6 +2529,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@hux/trpc@workspace:packages/trpc"
   dependencies:
+    "@hux/content": "workspace:^"
     "@hux/datasource": "workspace:^"
     "@hux/eslint": "workspace:^"
     "@hux/logger": "workspace:^"

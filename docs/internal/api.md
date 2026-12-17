@@ -59,9 +59,9 @@ database. A test may pass its rollback transaction, and each mutation then runs 
 inside it.
 
 Per call, `publicProcedure` picks the session the call runs on and builds its services with
-`createSessionContext(session)`: `DatabaseSessionDep`, `UserRepositoryDep`, and
-`AccountRepositoryDep`. `ctx.runEffect` runs the effect on the runtime with those services provided,
-and maps a failure through `mapEffectError`.
+`createSessionContext(session)`: `DatabaseSessionDep`, `UserRepositoryDep`, `AccountRepositoryDep`,
+`SpaceRepositoryDep`, and `TagRepositoryDep`. `ctx.runEffect` runs the effect on the runtime with
+those services provided, and maps a failure through `mapEffectError`.
 
 ### Transactions
 
