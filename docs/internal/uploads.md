@@ -247,6 +247,33 @@ repository root schedules it at 04:17 UTC. Vercel runs crons on production deplo
   `grep -rlE 'aws4fetch|@img/sharp|libvips|VipsForeignLoad|sharp\.(block|unblock|concurrency)' apps/www/.next/static`
   prints nothing; each marker is found in `.next/server`.
 
+### Checks against the real bucket
+
+The tests use the in-memory store and an S3-compatible container; neither is R2.
+[`scripts/r2-smoke.mjs`](../../scripts/r2-smoke.mjs) runs the upload path against a real bucket pair
+with the app's own built code (`yarn build` first). It reads the six storage variables from the
+environment, refuses buckets whose names lack `preview` unless given `--production`, prints only
+`step: PASS|FAIL <status>`, and deletes every object it wrote.
+
+| Step                  | Passes when                                                                                          |
+| --------------------- | ---------------------------------------------------------------------------------------------------- |
+| `put-and-confirm`     | a signed PUT is accepted (200), and the object is read, re-encoded, and written to the images bucket |
+| `type-bound`          | a PUT with another content type than signed is refused (403)                                         |
+| `length-bound`        | a PUT longer than signed is refused (403). Cloudflare does not document this binding                 |
+| `expired`             | a PUT on an expired URL is refused (403)                                                             |
+| `head-public`         | the image host serves the image: 200, `image/png`, `nosniff`, and the immutable cache header         |
+| `upload-not-public`   | the image host answers 404 for an upload key                                                         |
+| `cleanup-own-objects` | the script's own objects are deleted                                                                 |
+
+Against the S3-compatible test container, the first four steps pass and the two public ones fail, as
+there is no image host. Still to check by hand on a preview deployment, with a signed-in browser:
+
+- an upload and a confirm from the preview's origin (CORS);
+- a real phone photograph, and its stored size against the upload;
+- sharp running on Vercel: one confirm's duration and memory in the function's logs;
+- the worst cases measured here (the 50 MP noise JPEG, the 100 MP animated WebP, the 50 MP
+  two-colour PNG), timed on the preview against the 2 to 2.5 times estimate.
+
 ### Measurements
 
 Measured in a container with 1 CPU and 2 GB (the size of a Vercel Hobby function), sharp 0.35.6 and
