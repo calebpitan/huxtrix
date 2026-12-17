@@ -28,9 +28,11 @@ export type DraftDict = InferSelectModel<typeof drafts>
  * Work in progress. Every content column has a default, because a draft may be empty. The id is
  * generated in the browser, so a draft has a URL before its first save.
  *
- * Only `author_id` is indexed. A save rewrites the row every few seconds; with no indexed column
- * among the ones a save changes, Postgres can update it in place on its page (a heap-only update).
+ * Only `author_id` and `cover_asset_id` are indexed. A save rewrites the row every few seconds;
+ * when no indexed column changes, Postgres can update it in place on its page (a heap-only update).
  * The table's fillfactor is 90 (migration `0008_drafts_fillfactor`), which leaves room for that.
+ * The cover index serves the foreign key when an asset is deleted; a save that changes the cover
+ * is not heap-only, which is rare.
  */
 export const drafts = model(
   NAME,
@@ -76,6 +78,10 @@ export const drafts = model(
   },
   (s): t.PgTableExtraConfigValue[] => [
     t.index(model.ix(NAME, s.authorId)).on(s.authorId),
+    t
+      .index(model.ix(NAME, s.coverAssetId))
+      .on(s.coverAssetId)
+      .where(sql`${s.coverAssetId} IS NOT NULL`),
     t.check(
       model.ck(NAME, 'type'),
       sql`${s.type} IN (${sql.raw(sqlList(Object.values(PostType)))})`,

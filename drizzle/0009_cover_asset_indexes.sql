@@ -1,0 +1,2 @@
+CREATE INDEX "ix_drafts_cover_asset_id" ON "drafts" USING btree ("cover_asset_id") WHERE "drafts"."cover_asset_id" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "ix_posts_cover_asset_id" ON "posts" USING btree ("cover_asset_id") WHERE "posts"."cover_asset_id" IS NOT NULL;

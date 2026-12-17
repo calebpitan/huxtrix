@@ -64,6 +64,13 @@
       "when": 1797473149286,
       "tag": "0008_drafts_fillfactor",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797475893146,
+      "tag": "0009_cover_asset_indexes",
+      "breakpoints": true
     }
   ]
 }

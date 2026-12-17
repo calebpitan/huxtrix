@@ -66,6 +66,10 @@ export const posts = model(
   (s): t.PgTableExtraConfigValue[] => [
     t.uniqueIndex(model.uq(NAME, s.draftId)).on(s.draftId),
     t
+      .index(model.ix(NAME, s.coverAssetId))
+      .on(s.coverAssetId)
+      .where(sql`${s.coverAssetId} IS NOT NULL`),
+    t
       .uniqueIndex(model.uq(NAME, s.authorId, s.slug))
       .on(s.authorId, s.slug)
       .where(sql`${s.slug} IS NOT NULL`),

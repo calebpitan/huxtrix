@@ -4,7 +4,7 @@ import { describe, expect } from 'vitest'
 import { test } from '../../../test/database'
 import { CHECK_VIOLATION, expectRefused, refusalCode } from '../../../test/errors'
 import { sql } from '../../drizzle'
-import { insertDraft, insertUser } from '../../testing'
+import { insertAsset, insertDraft, insertUser } from '../../testing'
 import { MEDIA_LIMIT, SUBTITLE_MAX_LENGTH, TAG_LIMIT, TITLE_MAX_LENGTH } from '../limits'
 import { type BodyNode, DraftModel } from './model'
 
@@ -139,7 +139,9 @@ describe('drafts', () => {
     ).toBe('22001')
   })
 
-  test('a save is a heap-only update: no column a save writes is indexed', async ({ tx }) => {
+  test('a save is a heap-only update, except one that changes the indexed cover', async ({
+    tx,
+  }) => {
     const user = await insertUser(tx)
     const draft = await insertDraft(tx, user.id)
 
@@ -163,10 +165,18 @@ describe('drafts', () => {
         .where(eq(drafts.id, draft.id))
     }
 
-    const [counts] = await tx.execute<{ updated: string; hot: string }>(sql`
-      SELECT pg_stat_get_xact_tuples_updated('drafts'::regclass) AS updated,
-             pg_stat_get_xact_tuples_hot_updated('drafts'::regclass) AS hot`)
-    expect(Number(counts?.updated)).toBe(10)
-    expect(Number(counts?.hot)).toBe(10)
+    const counts = async () => {
+      const [row] = await tx.execute<{ updated: string; hot: string }>(sql`
+        SELECT pg_stat_get_xact_tuples_updated('drafts'::regclass) AS updated,
+               pg_stat_get_xact_tuples_hot_updated('drafts'::regclass) AS hot`)
+      return { updated: Number(row?.updated), hot: Number(row?.hot) }
+    }
+    expect(await counts()).toEqual({ updated: 10, hot: 10 })
+
+    // The cover is indexed (ix_drafts_cover_asset_id), so the save that changes it is not heap-only.
+    const cover = await insertAsset(tx, user.id)
+    await tx.update(drafts).set({ coverAssetId: cover.id }).where(eq(drafts.id, draft.id))
+
+    expect(await counts()).toEqual({ updated: 11, hot: 10 })
   })
 })
