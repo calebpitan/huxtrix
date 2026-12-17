@@ -309,6 +309,14 @@ Inside a test, `DATABASE_URL` is the guard value `postgres://hux-test-guard.inva
 - **If a test imports it by accident**, it fails: zod rejects the missing `SERVER_EMAIL_ADDRESS`, or
   a query fails to resolve the `.invalid` host. It cannot reach the development database.
 
+### Values held for one render
+
+React's `cache` memoises only inside a Server Component render, under the `react-server` condition.
+In a test it is a pass-through, so a test cannot see that `getSession` or `getServerTRPC` is read
+once per render. `apps/www/src/lib/request-cache.test.ts` mocks `cache` with a stand-in that
+memoises until the test starts a new render, and checks both: one read per render, a new one for the
+next. Removing `cache` from either module fails it.
+
 ### Component and hook tests
 
 The `dom` project runs `*.test.tsx` in jsdom with Testing Library. `test/setup-dom.ts` cleans up the
