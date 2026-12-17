@@ -11,6 +11,11 @@
  * merge without conflict.
  */
 export const ERROR_REASONS = [
+  // draft
+  'draft-not-found',
+  // request
+  'input-too-deep',
+  'request-too-large',
   // user
   'user-exists',
   'user-not-found',

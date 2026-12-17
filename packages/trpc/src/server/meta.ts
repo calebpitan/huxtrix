@@ -16,9 +16,22 @@ export interface ProcedureMeta {
    * it (`transaction-optout.test.ts`).
    */
   transaction?: 'none'
+
+  /**
+   * Read by `publicProcedure`: the level of the line written when the call succeeds. Absent: info
+   * for a mutation, debug for a query. `'debug'` suits a mutation the client sends often and on
+   * its own, such as an autosave, so production (which logs at info) writes no line per call. A
+   * failed call still writes its warning or error line.
+   */
+  completedLog?: 'debug' | 'info'
 }
 
 /** True when a procedure of `type` with `meta` runs inside its own transaction. */
 export function runsInTransaction(type: string, meta: ProcedureMeta | undefined): boolean {
   return type === 'mutation' && meta?.transaction !== 'none'
+}
+
+/** The level of the line written when a procedure of `type` with `meta` succeeds. */
+export function completedLogLevel(type: string, meta: ProcedureMeta | undefined): 'debug' | 'info' {
+  return meta?.completedLog ?? (type === 'mutation' ? 'info' : 'debug')
 }
