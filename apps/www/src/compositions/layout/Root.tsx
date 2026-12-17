@@ -10,7 +10,6 @@ import { ProfileSetup } from '@/compositions/profile'
 import { ThemeProvider } from '@/compositions/providers'
 import { SessionProvider } from '@/lib/auth/client'
 import { auth } from '@/lib/auth/server'
-import { getUrl } from '@/lib/trpc/server'
 import { trpc } from '@/lib/trpc/server'
 import { evaluate } from '@/lib/utils'
 
@@ -46,7 +45,7 @@ export async function RootLayout({ children }: RootLayoutProps) {
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
       <NavigationGuardProvider>
         <SessionProvider session={session}>
-          <TRPCReactProvider url={getUrl()}>
+          <TRPCReactProvider>
             <HydrationBoundary state={dehydrate(queryClient)}>
               <AppBarProvider>
                 <div data-component="root-layout" className="relative flex min-h-dvh flex-col">
