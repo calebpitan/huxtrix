@@ -39,6 +39,9 @@ describe('public URLs', () => {
     'ftp://images.example.test',
     'https://images.example.test/?v=1',
     'https://images.example.test/#x',
+    'https://user@images.example.test',
+    'https://user:secret@images.example.test',
+    'https://:secret@images.example.test',
     'images.example.test',
   ])('refuse the base %s', (base) => {
     expect(() => normaliseBaseUrl(base)).toThrow()

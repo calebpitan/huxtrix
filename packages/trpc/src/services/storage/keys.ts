@@ -29,6 +29,9 @@ export function normaliseBaseUrl(base: string): string {
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {
     throw new TypeError('The image host must be an http or https URL')
   }
+  if (url.username !== '' || url.password !== '') {
+    throw new TypeError('The image host must not hold a username or password')
+  }
   if (url.search !== '' || url.hash !== '') {
     throw new TypeError('The image host must not have a query or fragment')
   }

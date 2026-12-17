@@ -155,6 +155,9 @@ export async function processImage(
   }
 
   const metadata = await readMetadata(bytes)
+  // No known file reaches this: the four loaders allowed in `sharp.ts` decide on the same
+  // leading bytes as the sniff. It guards a loader added to that list later, which could read a
+  // file the sniff named differently.
   if (FORMAT_TYPES[metadata.format] !== actual) throw new AssetNotAnImageError()
   checkLimits(metadata)
 

@@ -42,8 +42,16 @@ function amzDate(date: Date): string {
   return date.toISOString().replace(/[:-]|\.\d{3}/g, '')
 }
 
-/** Reads a body, stopping as soon as it passes `maxBytes`. */
-async function readCapped(response: Response, maxBytes: number): Promise<Uint8Array> {
+/**
+ * Reads a body, stopping as soon as it passes `maxBytes`, or when `signal` aborts: the attempt's
+ * timer, which keeps running while the body arrives. A real `fetch` body errors on that abort by
+ * itself; the explicit wait covers any body that does not.
+ */
+async function readCapped(
+  response: Response,
+  maxBytes: number,
+  signal: AbortSignal,
+): Promise<Uint8Array> {
   const declared = Number(response.headers.get('content-length') ?? Number.NaN)
   if (declared > maxBytes) {
     await response.body?.cancel()
@@ -52,10 +60,25 @@ async function readCapped(response: Response, maxBytes: number): Promise<Uint8Ar
   if (!response.body) return new Uint8Array()
 
   const reader = response.body.getReader()
+  const aborted = new Promise<never>((_resolve, reject) => {
+    const onAbort = () => {
+      reject(new Error('aborted'))
+    }
+    if (signal.aborted) onAbort()
+    else signal.addEventListener('abort', onAbort, { once: true })
+  })
+  // Nothing awaits it when the body finishes first.
+  aborted.catch(() => undefined)
+
   const chunks: Uint8Array[] = []
   let total = 0
   for (;;) {
-    const { done, value } = await reader.read()
+    const { done, value } = await Promise.race([reader.read(), aborted]).catch(
+      async (error: unknown) => {
+        await reader.cancel().catch(() => undefined)
+        throw error
+      },
+    )
     if (done) break
     total += value.byteLength
     if (total > maxBytes) {
@@ -158,7 +181,7 @@ export function createR2Storage(
     },
 
     async read(bucket, key, maxBytes, options): Promise<Uint8Array | null> {
-      const { response, release } = await request('read', 'GET', bucket, key, options)
+      const { response, signal, release } = await request('read', 'GET', bucket, key, options)
       try {
         if (response.status === 404) {
           await response.body?.cancel()
@@ -168,13 +191,13 @@ export function createR2Storage(
           await response.body?.cancel()
           fail('read', response)
         }
-        return await readCapped(response, maxBytes)
+        return await readCapped(response, maxBytes, signal)
       } catch (error) {
         if (error instanceof ObjectTooLargeError || error instanceof StorageRequestError)
           throw error
-        throw new StorageRequestError('read', {
-          kind: options?.signal?.aborted ? 'aborted' : 'network',
-        })
+        // The attempt's signal aborts on its own timer or on the caller's deadline.
+        const kind = options?.signal?.aborted ? 'aborted' : signal.aborted ? 'timeout' : 'network'
+        throw new StorageRequestError('read', { kind })
       } finally {
         release()
       }

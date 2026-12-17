@@ -1,10 +1,11 @@
 import { type StartedS3, startS3Container } from '@hux/testing/s3'
 
 import { AwsClient } from 'aws4fetch'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest'
 
 import { ObjectTooLargeError } from './errors'
 import { createR2Storage, r2Endpoint } from './r2'
+import { RETRY_POLICIES } from './send'
 import { describeStorageContract } from './storage.contract'
 
 const UPLOADS = 'contract-uploads'
@@ -121,6 +122,31 @@ describe('createR2Storage', () => {
     await expect(storage.read('uploads', 'u/a', 250)).rejects.toBeInstanceOf(ObjectTooLargeError)
     expect(cancelled).toBe(true)
     expect(pulled).toBeLessThanOrEqual(4)
+  })
+
+  test('reports a body that stalls past the attempt timer as a timeout', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    let cancelled = false
+    const stalled = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(10))
+      },
+      cancel() {
+        cancelled = true
+      },
+    })
+    const storage = createR2Storage(OFFLINE, {
+      fetch: () => Promise.resolve(new Response(stalled, { status: 200 })),
+    })
+
+    const outcome = storage.read('uploads', 'u/a', 100).catch((error: unknown) => error)
+    await vi.advanceTimersByTimeAsync(RETRY_POLICIES.read.timeoutMs)
+
+    expect(await outcome).toMatchObject({ name: 'StorageRequestError', kind: 'timeout' })
+    expect(cancelled).toBe(true)
   })
 
   test('never reaches the network on a key it refuses', async () => {

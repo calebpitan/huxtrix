@@ -56,7 +56,10 @@ export function createImageSlots(options: ImageSlotsOptions): ImageSlots {
         const waiter: Waiter = {
           grant: resolve,
           timer: setTimeout(() => {
-            waiting.splice(waiting.indexOf(waiter), 1)
+            // Always found: a granted waiter's timer is cleared first. Guarded anyway, since
+            // `splice(-1, 1)` would drop the last waiter instead.
+            const index = waiting.indexOf(waiter)
+            if (index !== -1) waiting.splice(index, 1)
             reject(new AssetBusyError())
           }, options.maxWaitMs),
         }
