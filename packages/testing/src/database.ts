@@ -4,13 +4,18 @@ import postgres from 'postgres'
 import { inject } from 'vitest'
 
 import { type HuxPostgres, TEST_DATABASE_PREFIX, postgresUrl } from './provided'
+import { restoreSeedRows, seededTables } from './seed'
 
 export interface TestDatabase {
   /** `hux_test_<random>` */
   readonly name: string
   /** The connection string for this database on the run's container */
   readonly url: string
-  /** Empties every table except the migrations journal */
+  /**
+   * Empties every table except the migrations journal, then puts back the rows the migrations
+   * seeded, in one transaction. Afterwards the database holds what the migrations seeded, and
+   * nothing else.
+   */
   truncate(): Promise<void>
   /** Closes this helper's connection and drops the database, closing any connection left open */
   drop(): Promise<void>
@@ -82,7 +87,11 @@ export async function createTestDatabase(): Promise<TestDatabase> {
       cleaner ??= postgres(url, quiet)
       const tables = await userTables(cleaner)
       if (tables.length === 0) return
-      await cleaner.unsafe(`TRUNCATE ${tables.join(', ')} RESTART IDENTITY CASCADE`)
+      const seeded = await seededTables(cleaner)
+      await cleaner.begin(async (tx) => {
+        await tx.unsafe(`TRUNCATE ${tables.join(', ')} RESTART IDENTITY CASCADE`)
+        await restoreSeedRows(tx, seeded)
+      })
     },
     async drop() {
       await cleaner?.end()

@@ -9,6 +9,7 @@ import { getContainerRuntimeClient } from 'testcontainers'
 import type { TestProject } from 'vitest/node'
 
 import { type HuxPostgres, postgresUrl } from './provided'
+import { snapshotSeedRows } from './seed'
 
 /**
  * The one place the Postgres image is named. When it changes, check that the image still keeps its
@@ -81,6 +82,7 @@ async function createTemplate(target: HuxPostgres) {
       migrationsFolder: MIGRATIONS_FOLDER,
       migrationsSchema: 'public',
     })
+    await snapshotSeedRows(template)
   } finally {
     // A database is copied only while nothing is connected to it.
     await template.end()
