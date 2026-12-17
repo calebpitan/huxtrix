@@ -67,6 +67,7 @@
     "date-fns": "^4.1.0",
     "effect": "^4.2.1",
     "is-hotkey": "^0.2.0",
+    "katex": "0.16.22",
     "lowlight": "^3.3.0",
     "lucide-react": "^1.89.0",
     "motion": "^12.12.1",
