@@ -43,6 +43,13 @@
       "when": 1797459004163,
       "tag": "0005_spaces_and_tags",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797469382403,
+      "tag": "0006_seed_spaces_and_tags",
+      "breakpoints": true
     }
   ]
 }
