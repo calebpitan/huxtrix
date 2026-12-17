@@ -92,6 +92,8 @@ export function createDraftSaveTransport(client: TRPCClient<AppRouter>): SaveTra
         kind: 'saved',
         id: answer.id,
         revision: answer.revision,
+        // The server does not say whether it created the row: a first save reports created, and
+        // so does a repeat of one whose first attempt had already landed.
         created: request.baseRevision === 0,
       }
     } catch (error) {

@@ -40,7 +40,8 @@ const ORIGIN = 'http://127.0.0.1:3190'
 /** Signs a new author in and returns a client whose network is the route handler. */
 async function signIn(db: Database) {
   state.database = db
-  const author = await insertUser(db, { username: `author${Date.now()}` })
+  // insertUser makes a unique username from the row's own ULID.
+  const author = await insertUser(db)
   state.session = testSession(author)
   onTestFinished(() => {
     state.session = null
