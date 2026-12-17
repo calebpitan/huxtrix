@@ -81,6 +81,115 @@ describe('describeChain', () => {
   })
 })
 
+describe('the cause object Auth.js stores', () => {
+  // `new AuthError(err)` stores `{ err, ...err.cause, ...extra }`: the spread of a database error
+  // lands on this object, beside `err`.
+  const DATABASE_KEYS = ['detail', 'where', 'hint', 'query', 'parameters', 'message', 'madeUp']
+  // Shaped like an identifier, so that a rule on the shape of a value would let it through.
+  const NAME = 'Ada_Lovelace_87'
+
+  test('gives only its allowed keys and goes on with err', () => {
+    const driver = new PostgresError(`duplicate key: ${SECRET}`)
+    const query = new DrizzleQueryError(`Failed query\nparams: ${SECRET}`, { cause: driver })
+    const cause: Record<string, unknown> = { err: query, provider: 'resend', code: '23505' }
+    for (const key of DATABASE_KEYS) cause[key] = key === 'parameters' ? [NAME] : NAME
+    class AdapterError extends Error {}
+    const chain = describeChain(new AdapterError(undefined, { cause }), { frames: true })
+
+    expect(JSON.stringify(chain)).not.toContain(SECRET)
+    expect(JSON.stringify(chain)).not.toContain(NAME)
+    expect(chain.map((link) => link.type)).toEqual([
+      'AdapterError',
+      'Object',
+      'DrizzleQueryError',
+      'PostgresError',
+    ])
+    expect(chain[1]).toEqual({ type: 'Object', provider: 'resend' })
+  })
+
+  test('drops an allowed key whose value is not a short identifier', () => {
+    const chain = describeChain(
+      { err: new Error('x'), provider: `${SECRET}@example.com` },
+      {
+        frames: false,
+      },
+    )
+    expect(chain[0]).toEqual({ type: 'Object' })
+    expect(chain[1]?.type).toBe('Error')
+  })
+
+  test('ends when its err leads back up the chain', () => {
+    const first = new Error('first')
+    const second = new Error('second', { cause: { err: first } })
+    first.cause = { err: second }
+    expect(describeChain(first, { frames: false }).map((link) => link.type)).toEqual([
+      'Error',
+      'Object',
+      'Error',
+      'Object',
+    ])
+  })
+
+  test('stops a deep chain of them at six links', () => {
+    let error = new Error('bottom')
+    for (let i = 0; i < 50; i++) error = new Error(`level ${i}`, { cause: { err: error } })
+    const chain = describeChain(error, { frames: false })
+    expect(chain).toHaveLength(6)
+    expect(chain.map((link) => link.type)).toEqual([
+      'Error',
+      'Object',
+      'Error',
+      'Object',
+      'Error',
+      'Object',
+    ])
+  })
+})
+
+describe('a link that throws when read', () => {
+  test('does not break the line', () => {
+    class HostileError extends Error {
+      get code(): string {
+        throw new Error(SECRET)
+      }
+      override get cause(): unknown {
+        throw new Error(SECRET)
+      }
+    }
+    const hostile = new HostileError('x')
+    const proxy = new Proxy(
+      {},
+      {
+        get: () => {
+          throw new Error(SECRET)
+        },
+        has: () => {
+          throw new Error(SECRET)
+        },
+        getPrototypeOf: () => {
+          throw new Error(SECRET)
+        },
+      },
+    )
+
+    expect(describeChain(hostile, { frames: true })).toEqual([
+      expect.objectContaining({ type: 'HostileError' }),
+    ])
+    expect(describeChain(new Error('x', { cause: proxy }), { frames: false })).toEqual([
+      { type: 'Error' },
+      { type: 'Object' },
+    ])
+    expect(
+      describeChain(new Error('x'), {
+        frames: false,
+        expand: () => {
+          throw new Error(SECRET)
+        },
+      }),
+    ).toEqual([{ type: 'Error' }])
+  })
+})
+
 describe('frames', () => {
   test('are the frames after a message that spans lines', () => {
     const error = new Error(`first line\n    at ${SECRET}\nlast line`)

@@ -11,12 +11,20 @@ const MAX_FRAME_LENGTH = 200
 
 /** A code written by code: `ECONNREFUSED`, `40P01`, `INTERNAL_SERVER_ERROR`. */
 const CODE_TOKEN = /^[A-Z0-9_]{1,40}$/
-/** A class, constraint, table, column or routine name. */
+/** A class, constraint, table, column, routine or provider name. */
 const IDENTIFIER = /^[A-Za-z_$][\w$]{0,63}$/
 const FRAME = /^\s+at /
 
+/**
+ * The keys read from a plain object met down a chain, besides `err`, which the chain goes on
+ * with. Auth.js stores an error's cause as `{ err, ...err.cause, ...extra }`, so that object also
+ * holds the spread of a database error: `detail`, `where`, `hint`, and `query` and `parameters`
+ * when postgres.js runs with `debug`. Only the keys named here are read.
+ */
+const PLAIN_OBJECT_KEYS = ['provider'] as const
+
 export interface FailureLink {
-  /** The class of the error, such as `DrizzleQueryError` */
+  /** The class of the error, such as `DrizzleQueryError`; `Object` for a plain object */
   type: string
   /** How an Effect failure carried it: a typed failure, a defect, or an interruption */
   kind?: 'fail' | 'die' | 'interrupt'
@@ -26,6 +34,8 @@ export interface FailureLink {
   table?: string
   column?: string
   routine?: string
+  /** The Auth.js provider id a sign-in error names */
+  provider?: string
   frames?: string[]
 }
 
@@ -51,15 +61,48 @@ function isObject(value: unknown): value is Readable {
   return typeof value === 'object' && value !== null
 }
 
+/** A property, or `undefined` when reading it throws (a getter, a proxy). */
+function read(value: Readable, key: PropertyKey): unknown {
+  try {
+    return value[key]
+  } catch {
+    return undefined
+  }
+}
+
+function has(value: Readable, key: PropertyKey): boolean {
+  try {
+    return key in value
+  } catch {
+    return false
+  }
+}
+
 function pick(value: Readable, key: string, rule: RegExp): string | undefined {
-  const field = value[key]
+  const field = read(value, key)
   return typeof field === 'string' && rule.test(field) ? field : undefined
 }
 
+function isPlainObject(value: Readable): boolean {
+  try {
+    const prototype: unknown = Object.getPrototypeOf(value)
+    return prototype === Object.prototype || prototype === null
+  } catch {
+    return false
+  }
+}
+
 function typeOf(value: Readable): string {
-  const constructor = value.constructor
-  const name = typeof constructor === 'function' ? constructor.name : undefined
-  return name !== undefined && IDENTIFIER.test(name) ? name : 'Object'
+  const constructor = read(value, 'constructor')
+  let name: unknown
+  if (typeof constructor === 'function') {
+    try {
+      name = constructor.name
+    } catch {
+      name = undefined
+    }
+  }
+  return typeof name === 'string' && IDENTIFIER.test(name) ? name : 'Object'
 }
 
 /**
@@ -68,9 +111,10 @@ function typeOf(value: Readable): string {
  * the message gives no frames rather than a guess.
  */
 function framesOf(error: Readable): string[] | undefined {
-  if (typeof error.stack !== 'string') return undefined
-  const stack = error.stack
-  const message = typeof error.message === 'string' ? error.message : ''
+  const stack = read(error, 'stack')
+  if (typeof stack !== 'string') return undefined
+  const messageValue = read(error, 'message')
+  const message = typeof messageValue === 'string' ? messageValue : ''
 
   let rest: string
   if (message === '') {
@@ -87,6 +131,16 @@ function framesOf(error: Readable): string[] | undefined {
     .filter((line) => FRAME.test(line))
     .slice(0, MAX_FRAMES)
     .map((line) => line.trim().slice(0, MAX_FRAME_LENGTH))
+}
+
+function describePlainObject(value: Readable, kind: FailureLink['kind']): FailureLink {
+  const link: FailureLink = { type: 'Object' }
+  if (kind !== undefined) link.kind = kind
+  for (const key of PLAIN_OBJECT_KEYS) {
+    const field = pick(value, key, IDENTIFIER)
+    if (field !== undefined) link[key] = field
+  }
+  return link
 }
 
 function describeLink(
@@ -114,11 +168,25 @@ function describeLink(
   return link
 }
 
+function expandSafely(
+  expand: DescribeChainOptions['expand'],
+  value: object,
+): readonly (ChainStep | { link: FailureLink })[] {
+  if (expand === undefined) return []
+  try {
+    return expand(value) ?? []
+  } catch {
+    return []
+  }
+}
+
 /**
  * Each error down the chain of `error`, first to last: the error, what `expand` leads to, and
- * every `cause`. At most 6 links; a chain that loops stops.
+ * every `cause`. A plain object (the cause Auth.js stores) gives only the keys it is allowed to,
+ * and the chain goes on with its `err`. At most 6 links; a chain that loops stops.
  *
- * Never a message, a statement, a parameter, a database `detail` or `where`, or a stack header.
+ * Never a message, a statement, a parameter, a database `detail`, `where` or `hint`, or a stack
+ * header.
  */
 export function describeChain(error: unknown, options: DescribeChainOptions): FailureLink[] {
   const links: FailureLink[] = []
@@ -136,13 +204,19 @@ export function describeChain(error: unknown, options: DescribeChainOptions): Fa
     }
     if (seen.has(value)) continue
     seen.add(value)
-    links.push(describeLink(value, kind, options.frames))
 
-    for (const step of options.expand?.(value) ?? []) {
+    if (isPlainObject(value)) {
+      links.push(describePlainObject(value, kind))
+      if (has(value, 'err')) queue.push({ value: read(value, 'err') })
+      continue
+    }
+
+    links.push(describeLink(value, kind, options.frames))
+    for (const step of expandSafely(options.expand, value)) {
       if ('link' in step) links.push(step.link)
       else queue.push(step)
     }
-    if ('cause' in value) queue.push({ value: value.cause })
+    if (has(value, 'cause')) queue.push({ value: read(value, 'cause') })
   }
 
   return links
