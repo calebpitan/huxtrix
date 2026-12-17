@@ -4,6 +4,7 @@
 
 export * from './app'
 export * from './asset/index'
+export * from './draft/index'
 export * from './space/index'
 export * from './tag/index'
 export * from './user/index'

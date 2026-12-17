@@ -4,6 +4,7 @@
 
 export * from './asset'
 export * from './base'
+export * from './draft'
 export * from './space'
 export * from './tag'
 export * from './user'

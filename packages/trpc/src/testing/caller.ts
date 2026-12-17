@@ -55,7 +55,7 @@ export function createTestRuntime(
 
 /**
  * The context a server-side caller gets, built through the real `createTRPCContext`: `auth()`, and
- * the `req` and `res` that `apiProcedure` requires. Pass it to `createCallerFactory(router)` to call
+ * the request's `req` and `res`. Pass it to `createCallerFactory(router)` to call
  * a router other than `appRouter`.
  */
 export async function createTestContext(options: TestContextOptions): Promise<TestContext> {
@@ -83,7 +83,7 @@ export async function createTestContext(options: TestContextOptions): Promise<Te
 
 /**
  * A server-side caller for `appRouter` that goes through the real context: `auth()`, then the
- * `req` and `res` that `apiProcedure` requires, then `protectedProcedure`'s session check.
+ * request's `req` and `res`, then `protectedProcedure`'s session check.
  */
 export async function createTestCaller(options: TestCallerOptions): Promise<TestCaller> {
   const { context, runtime, dispose } = await createTestContext(options)

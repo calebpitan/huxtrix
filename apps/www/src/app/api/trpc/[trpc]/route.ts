@@ -1,8 +1,7 @@
 import { appRouter, createTRPCFetchHandler } from '@hux/trpc'
 
 import { auth } from '@/lib/auth/server'
-import { database } from '@/lib/datasource'
-import { getStorage } from '@/lib/storage'
+import { trpcDependencies } from '@/lib/trpc/dependencies'
 
 /**
  * Seconds a call may run on Vercel. `asset.confirm` reads, re-encodes, and writes an image inside
@@ -20,9 +19,8 @@ const handler = (req: Request) => {
     // where the browser sends its calls. Change all three together.
     endpoint: '/api/trpc',
     router: appRouter,
-    database,
+    ...trpcDependencies(),
     auth,
-    storage: getStorage(),
   })
   return trpcHandler(req)
 }

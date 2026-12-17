@@ -1,10 +1,12 @@
-import { type Database, sql } from '@hux/datasource'
+import { type Database, sql, ulid } from '@hux/datasource'
 import { insertUser } from '@hux/datasource/testing'
 import { CONFIRM_BUDGET_MS, CONFIRM_LEASE_SECONDS, type TRPCSession } from '@hux/trpc'
 import {
+  draftSave,
   readTRPCResponse,
   testSession,
   trpcBatchRequest,
+  trpcQueryRequest,
   updateProfileInput,
 } from '@hux/trpc/testing'
 
@@ -87,4 +89,34 @@ test('a confirm claim outlives the function by 30 s or more, and its budget ends
   // confirm in; a budget past it would be cut off by Vercel instead of answering.
   expect(CONFIRM_LEASE_SECONDS).toBeGreaterThanOrEqual(maxDuration + 30)
   expect(CONFIRM_BUDGET_MS).toBeLessThan(maxDuration * 1000)
+})
+
+test('a first draft save through POST, then the draft through GET', async ({ db }) => {
+  state.database = db
+  const ada = await insertUser(db)
+  state.session = testSession(ada)
+  onTestFinished(() => {
+    state.session = null
+  })
+  const id = ulid()
+
+  const saved = await readTRPCResponse(
+    await POST(
+      new NextRequest(
+        trpcBatchRequest([
+          { path: 'draft.save', input: draftSave(id, { changes: { title: 'Through the route' } }) },
+        ]),
+      ),
+    ),
+  )
+  expect(saved.status).toBe(200)
+  expect(saved.results).toMatchObject([{ ok: true, data: { status: 'saved', id, revision: 1 } }])
+
+  const read = await readTRPCResponse(
+    await GET(new NextRequest(trpcQueryRequest('draft.get', { id }))),
+  )
+  expect(read.status).toBe(200)
+  expect(read.results).toMatchObject([
+    { ok: true, data: { status: 'draft', draft: { id, title: 'Through the route', revision: 1 } } },
+  ])
 })

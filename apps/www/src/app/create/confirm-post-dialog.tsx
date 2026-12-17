@@ -2,7 +2,7 @@
 
 import * as AppDialog from '@/components/dialog/app-dialog'
 import { Button } from '@/components/ui/button'
-import { useTextEditor } from '@/compositions/editor'
+import { useEditorController } from '@/compositions/editor'
 import { useCurrentBreakpoint } from '@/hooks/use-breakpoint'
 import { useMounted } from '@/hooks/use-mounted'
 import { cn } from '@/lib/utils'
@@ -22,14 +22,14 @@ export function ConfirmPostDialog({
   description = 'Cancel leaves the draft as it is.',
   confirmLabel = 'Post',
 }: ConfirmPostDialogProps) {
-  const editor = useTextEditor()
+  const controller = useEditorController()
   const breakpoint = useCurrentBreakpoint()
   const ready = useMounted()
 
   const dialogType = ready && breakpoint !== 'base' ? 'float' : 'swipe'
 
   const handlePost = () => {
-    editor.controller.post()
+    controller.post()
     onOpenChange(false)
   }
 

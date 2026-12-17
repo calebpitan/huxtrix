@@ -11,7 +11,7 @@ const state = vi.hoisted(() => ({ session: null as Session | null }))
 
 // The real module reads the app's config and a database; the check needs only the session.
 vi.mock('@/lib/auth/server', () => ({
-  auth: () => Promise.resolve(state.session),
+  getSession: () => Promise.resolve(state.session),
 }))
 
 // The real unauthorized() refuses to run without Next's authInterrupts flag. Like the real one,

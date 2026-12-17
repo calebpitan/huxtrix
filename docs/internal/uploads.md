@@ -250,6 +250,10 @@ repository root schedules it at 04:17 UTC. Vercel runs crons on production deplo
   while `next build` collects page data for `/api/trpc/[trpc]` and `/api/cron/assets`, so the build
   fails with `Object storage is partly configured. Missing: IMAGES_BASE_URL` (for example) and no
   deployment starts half configured. No request throws for it.
+- The storage reaches the API through `trpcDependencies()` in
+  [`apps/www/src/lib/trpc/dependencies.ts`](../../apps/www/src/lib/trpc/dependencies.ts), which both
+  the route's handler and the in-process caller (`getServerTRPC()`) read, so a Server Component's
+  `asset.listForDraft` sees the same bucket as the browser's.
 - The names are in `turbo.json`'s `globalEnv` and in `apps/www/.env.example`.
 - The tRPC route sets `maxDuration = 60`. Its test checks that the claim (120 s) outlives it by 30 s
   or more and that the confirm budget (45 s) ends inside it.

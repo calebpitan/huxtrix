@@ -1,139 +1,93 @@
 import 'server-only'
 
-import { cache } from 'react'
+import type { QueryClient } from '@tanstack/react-query'
+import { type TRPCOptionsProxy, createTRPCOptionsProxy } from '@trpc/tanstack-react-query'
 
-import { getLogger } from '@hux/logger'
-import { createTRPCClient, httpBatchLink, loggerLink } from '@trpc/client'
-import { AnyRouter } from '@trpc/server'
-import { createTRPCOptionsProxy } from '@trpc/tanstack-react-query'
-
-import { Cause, Effect, Exit } from 'effect'
-import superjson from 'superjson'
+import { Effect } from 'effect'
 
 import { makeQueryClient } from '../react/query-client'
-import type { Context } from './createContext'
-import { appRouter } from './routers/app'
+import type { Context, TRPCSessionFn } from './createContext'
+import { type TRPCRuntimeDependencies, createTRPCRuntime } from './createRuntime'
+import { type AppRouter, appRouter } from './routers/app'
+import { createCallerFactory, createTRPCContextInner } from './trpc'
 
-// IMPORTANT: Create a stable getter for the query client that
-//            will return the same client during the same request.
-export const getQueryClient = cache(makeQueryClient)
-
-/**
- * Configuration options for creating tRPC instances
- */
-export interface TRPCConfig {
-  /** The URL for external tRPC server calls */
-  externalUrl?: string
-  /** Optional headers for external requests */
-  headers?: () => Record<string, string>
+export interface ServerTRPCOptions extends TRPCRuntimeDependencies {
+  /** Reads the visitor's session. Called at most once per request object. */
+  auth: TRPCSessionFn
 }
 
+const createAppCaller = createCallerFactory(appRouter)
+
 /**
- * Creates a server-side tRPC instance for internal server-to-server calls.
- *
- * This factory function accepts a context directly, avoiding the complexity
- * of Effect-based context resolution. The calling client provides the context
- * which can be created using the existing context creation functions.
- *
- * @param context - The tRPC context to use for this instance
- * @returns Configured server-side tRPC instance
- *
- * @example
- * ```typescript
- * import { createTRPCContextInner } from '@hux/trpc'
- *
- * // Create context first
- * const contextFn = await Effect.runPromise(createTRPCContextInner)
- * const context = await contextFn()
- *
- * // Create tRPC instance with context
- * const trpc = createServerTRPC(context)
- * const result = await trpc.user.getByID.query({ id: 'user123' })
- * ```
+ * One request's view of the API, as that request's visitor. Make one per request and never share
+ * it: everything in it is bound to the one session it reads.
  */
-export function createServerTRPC(context: Context) {
-  return createTRPCOptionsProxy({
-    ctx: context,
-    router: appRouter,
-    queryClient: getQueryClient,
-  })
+export interface RequestTRPC {
+  /** Calls a procedure and returns its result, for data the server renders itself. */
+  caller: ReturnType<typeof createAppCaller>
+  /** Query options and keys, the same as the browser's, for prefetching into `queryClient`. */
+  trpc: TRPCOptionsProxy<AppRouter>
+  /** This request's query client: prefetch into it, then dehydrate it for the browser. */
+  queryClient: QueryClient
+  /**
+   * The context every call of this object runs with, built on first use. For a caller of a router
+   * other than `appRouter` (a test's own procedures): `createCallerFactory(router)(getContext)`.
+   */
+  getContext: () => Promise<Context>
 }
 
-/**
- * Creates an external tRPC client for cross-server communication.
- *
- * This client is used when you need to make tRPC calls to a separate server
- * (e.g., microservices, external APIs, or when the tRPC server is hosted
- * on a different domain/port).
- *
- * @param config - Configuration options including URL and headers
- * @returns Configured external tRPC client
- *
- * @example
- * ```typescript
- * const etrpc = createExternalTRPC({
- *   externalUrl: 'https://api.example.com/api/trpc',
- *   headers: () => ({ 'Authorization': 'Bearer token' })
- * })
- * const result = await etrpc.user.getByID.query({ id: 'user123' })
- * ```
- */
-export function createExternalTRPC<Router extends AnyRouter>(
-  config: Required<Pick<TRPCConfig, 'externalUrl'>> & Pick<TRPCConfig, 'headers'>,
-) {
-  return createTRPCOptionsProxy<Router>({
-    client: createTRPCClient<AnyRouter>({
-      links: [
-        loggerLink({
-          enabled: () => process.env.NODE_ENV === 'development',
-          logger(event) {
-            const log = getLogger()
-            const fields = { path: event.path, type: event.type, direction: event.direction }
-            if (event.direction === 'down' && event.result instanceof Error) {
-              log.error('external tRPC request failed', event.result, fields)
-              return
-            }
-            log.debug('external tRPC request', {
-              ...fields,
-              elapsedMs: event.direction === 'down' ? event.elapsedMs : undefined,
-            })
-          },
-        }),
-        httpBatchLink({
-          url: config.externalUrl,
-          transformer: superjson,
-          headers: config.headers ?? (() => ({})),
-        }),
-      ],
-    }),
-    queryClient: getQueryClient,
-  })
+export interface ServerTRPC {
+  /** A new request object. The app wraps this in React's `cache`, so each request gets one. */
+  forRequest: () => RequestTRPC
+  /** Disposes the runtime. The app never does; a test registers it with `onTestFinished`. */
+  dispose: () => Promise<void>
 }
 
-/**
- * Helper function to safely execute tRPC operations with proper error handling.
- *
- * @param operation - The tRPC operation to execute
- * @returns Promise that resolves to the operation result or rejects with an error
- */
-export async function executeTRPCOperation<T>(operation: Effect.Effect<T, Error>): Promise<T> {
-  const exit = await Effect.runPromiseExit(operation)
+type CreateInnerContext = Effect.Success<typeof createTRPCContextInner>
 
-  if (Exit.isFailure(exit)) {
-    getLogger().error('tRPC operation failed', Cause.pretty(exit.cause))
-    throw new Error(`tRPC operation failed: ${exit.cause.toString()}`)
+/**
+ * The API called in process, for Server Components. Build it once per process, as the route builds
+ * its handler: the runtime holds the database handle, the session reader, the storage and the logger, and
+ * nothing of any visitor.
+ *
+ * Each request object reads the session once, on its first call, and every call it makes runs
+ * through the same procedure chain as a call over HTTP: the session check, the transaction of a
+ * mutation, input and output validation, the error mapping, and the log lines. What it skips is the
+ * HTTP layer only: the request guards, the transformer, and the error formatter (see
+ * `docs/internal/api.md`).
+ */
+export function createServerTRPC(options: ServerTRPCOptions): ServerTRPC {
+  const { auth, ...dependencies } = options
+  const runtime = createTRPCRuntime({ ...dependencies, auth })
+  let contextFactory: Promise<CreateInnerContext> | undefined
+
+  const getCreateContext = () => {
+    contextFactory ??= runtime.runPromise(createTRPCContextInner).catch((error: unknown) => {
+      contextFactory = undefined
+      throw error
+    })
+    return contextFactory
   }
 
-  return exit.value
+  function forRequest(): RequestTRPC {
+    let context: Promise<Context> | undefined
+
+    const getContext = () => {
+      context ??= Promise.all([auth(), getCreateContext()]).then(([session, createContext]) =>
+        createContext({ session, runtime }),
+      )
+      return context
+    }
+
+    const queryClient = makeQueryClient()
+
+    return {
+      caller: createAppCaller(getContext),
+      trpc: createTRPCOptionsProxy<AppRouter>({ router: appRouter, ctx: getContext, queryClient }),
+      queryClient,
+      getContext,
+    }
+  }
+
+  return { forRequest, dispose: () => runtime.dispose() }
 }
-
-/**
- * Type-safe wrapper for the server-side tRPC instance.
- * This ensures proper typing when using the tRPC instance.
- */
-export type ServerTRPC<R extends AnyRouter> = ReturnType<typeof createTRPCOptionsProxy<R>>
-
-/**
- * Type-safe wrapper for the external tRPC client.
- */
-export type ExternalTRPC<R extends AnyRouter> = ReturnType<typeof createTRPCOptionsProxy<R>>
