@@ -1,3 +1,5 @@
+import { readingMinutes } from '@hux/content'
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
@@ -47,10 +49,8 @@ export function draftStatusLabel(saved: boolean, words: number): string {
   if (saved) parts.push('Saved')
   parts.push(words === 1 ? '1 word' : `${words} words`)
 
-  if (words > 0) {
-    const minutes = Math.max(1, Math.round(words / 200))
-    parts.push(`${minutes} min read`)
-  }
+  const minutes = readingMinutes(words)
+  if (minutes !== null) parts.push(`${minutes} min read`)
 
   return parts.join(' · ')
 }
