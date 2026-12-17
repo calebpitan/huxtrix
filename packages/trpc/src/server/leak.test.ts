@@ -1,14 +1,12 @@
-import { inspect } from 'node:util'
-
 import { ID, sql } from '@hux/datasource'
 import { insertUser } from '@hux/datasource/testing'
-import { getLogger } from '@hux/logger'
 
 import { Effect } from 'effect'
-import { describe, expect, onTestFinished, vi } from 'vitest'
+import { describe, expect } from 'vitest'
 import z from 'zod'
 
 import { test } from '../../test/database'
+import { captureLogs } from '../../test/logs'
 import { DatabaseSessionDep, UserRepositoryDep } from '../services/injection'
 import { type TRPCCall, fetchTRPC, readTRPCResponse, trpcBatchRequest } from '../testing'
 import { createTRPCRouter, publicProcedure } from './trpc'
@@ -62,38 +60,6 @@ const leakRouter = createTRPCRouter({
       .mutation(() => 'unreachable'),
   }),
 })
-
-/** What the capture reads from a spy, whatever it spies on. */
-interface Spied {
-  mock: { calls: unknown[][] }
-  mockRestore: () => void
-}
-
-/** Every argument of every log call and console write, as text that shows hidden fields too. */
-function captureLogs() {
-  const log = getLogger()
-  const spies: Spied[] = [
-    vi.spyOn(log, 'debug'),
-    vi.spyOn(log, 'info'),
-    vi.spyOn(log, 'warn'),
-    vi.spyOn(log, 'error'),
-    vi.spyOn(console, 'error').mockImplementation(() => undefined),
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined),
-    vi.spyOn(console, 'log').mockImplementation(() => undefined),
-  ]
-  onTestFinished(() => {
-    for (const spy of spies) spy.mockRestore()
-  })
-
-  return {
-    count: () => spies.reduce((total, spy) => total + spy.mock.calls.length, 0),
-    text: () =>
-      spies
-        .flatMap((spy) => spy.mock.calls)
-        .map((args) => inspect(args, { depth: Infinity, showHidden: true }))
-        .join('\n'),
-  }
-}
 
 function send(db: Parameters<typeof fetchTRPC>[1]['db'], calls: TRPCCall[]) {
   return fetchTRPC(trpcBatchRequest(calls), { db, session: null, router: leakRouter }).then(
