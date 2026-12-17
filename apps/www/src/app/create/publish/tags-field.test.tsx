@@ -189,6 +189,41 @@ test('an author who moved the highlight keeps their row when suggestions arrive'
   expect(tags()).toEqual(['ke'])
 })
 
+test('a keystroke gives the highlight back to the first row', async () => {
+  const trpc = renderField()
+
+  type('k')
+  await answer(trpc, [tag('keyboard'), tag('kotlin')])
+  fireEvent.keyDown(input(), { key: 'ArrowDown' })
+  await settle(0)
+  expect(highlighted()).toBe('kotlin')
+
+  type('ke')
+  await settle(0)
+  expect(highlighted()).toBe('keyboard')
+
+  await answer(trpc, [tag('kettle'), tag('keyboard')])
+  expect(highlighted()).toBe('kettle')
+})
+
+test('an author who moved the pointer over the list keeps their row when suggestions arrive', async () => {
+  const trpc = renderField()
+
+  type('ke')
+  await settle()
+  expect(highlighted()).toBe('Create "ke"')
+
+  fireEvent.pointerMove(screen.getByRole('option', { name: 'Create "ke"' }))
+  act(() => trpc.callsTo('tag.suggest')[0]?.resolve([tag('keyboard')]))
+  await settle(0)
+
+  expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+    'keyboard',
+    'Create "ke"',
+  ])
+  expect(highlighted()).toBe('Create "ke"')
+})
+
 test('when suggestions fail, Create stays highlighted and Enter adds the typed tag', async () => {
   const trpc = renderField()
 
