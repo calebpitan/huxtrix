@@ -126,7 +126,10 @@ test('when suggestions fail, the field says so and still creates the tag', async
   act(() => trpc.callsTo('tag.suggest')[0]?.reject())
   await settle(0)
 
-  expect(screen.getByText('Suggestions unavailable')).toBeTruthy()
+  const status = screen.getByText('Suggestions unavailable')
+  expect(status.getAttribute('role')).toBe('status')
+  // A listbox owns options and groups only, so the status sits beside the list, not in it.
+  expect(screen.getByRole('listbox').contains(status)).toBe(false)
   fireEvent.click(screen.getByRole('option', { name: 'Create "rust"' }))
   expect(tags()).toEqual(['rust'])
 })
@@ -134,4 +137,67 @@ test('when suggestions fail, the field says so and still creates the tag', async
 test('limits what can be typed to 40 characters', () => {
   renderField()
   expect(input().getAttribute('maxlength')).toBe('40')
+})
+
+/** The row Enter would choose: the one cmdk marks selected. */
+const highlighted = () =>
+  screen.getAllByRole('option').find((option) => option.getAttribute('aria-selected') === 'true')
+    ?.textContent
+
+/** Presses Enter, which chooses the highlighted row. */
+function enter() {
+  fireEvent.keyDown(input(), { key: 'Enter' })
+}
+
+test('a suggestion that arrives after typing takes the highlight, and Enter adds it', async () => {
+  const trpc = renderField()
+
+  type('ke')
+  await settle()
+  expect(highlighted()).toBe('Create "ke"')
+
+  act(() => trpc.callsTo('tag.suggest')[0]?.resolve([tag('keyboard')]))
+  await settle(0)
+
+  expect(highlighted()).toBe('keyboard')
+  enter()
+  expect(tags()).toEqual(['keyboard'])
+})
+
+test('an author who moved the highlight keeps their row when suggestions arrive', async () => {
+  const trpc = renderField()
+
+  type('k')
+  await answer(trpc, [tag('keyboard'), tag('kotlin')])
+  type('ke')
+  await settle(0)
+  expect(highlighted()).toBe('keyboard')
+
+  fireEvent.keyDown(input(), { key: 'ArrowDown' })
+  await settle(0)
+  expect(highlighted()).toBe('Create "ke"')
+
+  await answer(trpc, [tag('kettle'), tag('keyboard')])
+  expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+    'kettle',
+    'keyboard',
+    'Create "ke"',
+  ])
+  expect(highlighted()).toBe('Create "ke"')
+
+  enter()
+  expect(tags()).toEqual(['ke'])
+})
+
+test('when suggestions fail, Create stays highlighted and Enter adds the typed tag', async () => {
+  const trpc = renderField()
+
+  type('rust')
+  await settle()
+  act(() => trpc.callsTo('tag.suggest')[0]?.reject())
+  await settle(0)
+
+  expect(highlighted()).toBe('Create "rust"')
+  enter()
+  expect(tags()).toEqual(['rust'])
 })

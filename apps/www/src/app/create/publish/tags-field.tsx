@@ -14,6 +14,12 @@ import { cn } from '@/lib/utils'
 
 import { useSuggestedTags } from './use-suggested-tags'
 
+/** Keys cmdk uses to move the highlight between rows. */
+function movesHighlight(event: KeyboardEvent<HTMLInputElement>) {
+  if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return true
+  return event.ctrlKey && ['n', 'j', 'p', 'k'].includes(event.key)
+}
+
 export function PublishTagsField() {
   const { draft, updateDraft } = useTextEditor()
   const inputRef = useRef<HTMLInputElement>(null)
@@ -33,6 +39,21 @@ export function PublishTagsField() {
   const exact = catalogMatches.includes(prefix) || created.includes(prefix) || chosen(prefix)
   const showCreate = prefix.length > 0 && !exact
   const open = !overLimit && prefix.length > 0 && (matches.length > 0 || showCreate || failed)
+  const createValue = `create:${prefix}`
+  const rows = showCreate ? [...matches, createValue] : matches
+  const rowsKey = rows.join('\n')
+
+  // The highlighted row, which Enter chooses. cmdk moves it to the first row only when the typed
+  // text changes, and suggestions arrive later, so the field keeps it here: whenever the rows
+  // change, the first row is highlighted, unless the author has moved the highlight since their
+  // last keystroke and their row is still there.
+  const [highlight, setHighlight] = useState('')
+  const [authorMoved, setAuthorMoved] = useState(false)
+  const [shownRows, setShownRows] = useState(rowsKey)
+  if (shownRows !== rowsKey) {
+    setShownRows(rowsKey)
+    if (!authorMoved || !rows.includes(highlight)) setHighlight(rows[0] ?? '')
+  }
 
   function addTag(raw: string) {
     const tag = normalizeTag(raw)
@@ -66,6 +87,7 @@ export function PublishTagsField() {
   }, [open])
 
   const handleValueChange = (next: string) => {
+    setAuthorMoved(false)
     const splitAt = next.search(/\s/)
     if (splitAt === -1) {
       setQuery(next)
@@ -77,6 +99,10 @@ export function PublishTagsField() {
   }
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (movesHighlight(event)) {
+      setAuthorMoved(true)
+      return
+    }
     if (event.key !== ' ') return
     event.preventDefault()
     event.stopPropagation()
@@ -93,7 +119,12 @@ export function PublishTagsField() {
       </div>
       <p className="text-muted-foreground text-sm">Help people find it beyond the space.</p>
 
-      <Command shouldFilter={false} className="relative h-auto overflow-visible bg-transparent">
+      <Command
+        shouldFilter={false}
+        value={highlight}
+        onValueChange={setHighlight}
+        className="relative h-auto overflow-visible bg-transparent"
+      >
         <div
           className={cn(
             'border-input relative flex min-h-11 flex-wrap items-center gap-2 rounded-full border px-2 py-1.5',
@@ -135,27 +166,29 @@ export function PublishTagsField() {
         </div>
 
         {open ? (
-          <CommandList
-            id="publish-tag-list"
+          <div
             className="bg-popover absolute left-0 top-full z-50 mt-2 w-full rounded-md border shadow-md"
             onMouseDown={(event) => event.preventDefault()}
+            onPointerMove={() => setAuthorMoved(true)}
           >
-            {matches.map((tag) => (
-              <CommandItem key={tag} value={tag} onSelect={() => addTag(tag)}>
-                {labels.get(tag) ?? tag}
-              </CommandItem>
-            ))}
-            {showCreate ? (
-              <CommandItem value={`create:${prefix}`} onSelect={() => addTag(prefix)}>
-                Create &quot;{prefix}&quot;
-              </CommandItem>
-            ) : null}
+            <CommandList id="publish-tag-list">
+              {matches.map((tag) => (
+                <CommandItem key={tag} value={tag} onSelect={() => addTag(tag)}>
+                  {labels.get(tag) ?? tag}
+                </CommandItem>
+              ))}
+              {showCreate ? (
+                <CommandItem value={createValue} onSelect={() => addTag(prefix)}>
+                  Create &quot;{prefix}&quot;
+                </CommandItem>
+              ) : null}
+            </CommandList>
             {failed ? (
               <p role="status" className="text-muted-foreground px-2 py-1.5 text-sm">
                 Suggestions unavailable
               </p>
             ) : null}
-          </CommandList>
+          </div>
         ) : null}
       </Command>
 
