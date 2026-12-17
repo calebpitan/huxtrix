@@ -255,7 +255,8 @@ repository root schedules it at 04:17 UTC. Vercel runs crons on production deplo
   or more and that the confirm budget (45 s) ends inside it.
 - `sharp` and `aws4fetch` stay out of the browser bundle. After `yarn workspace @hux/www build`,
   `grep -rlE 'aws4fetch|@img/sharp|libvips|VipsForeignLoad|sharp\.(block|unblock|concurrency)' apps/www/.next/static`
-  prints nothing; each marker is found in `.next/server`.
+  prints nothing; each marker is found in `.next/server`. CI runs this check after the build and
+  fails the job on a match ([CI](ci.md#the-browser-bundle)).
 
 ### Checks against the real bucket
 

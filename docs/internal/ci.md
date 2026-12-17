@@ -39,6 +39,8 @@ The job has a 20 minute timeout. The workflow token is read-only (`permissions: 
    `TESTCONTAINERS_RYUK_DISABLED`, because the runner is discarded after the job and needs no reaper
    container.
 10. `yarn workspace @hux/www build`: the Next production build with Turbopack.
+11. Check the browser bundle: fails when `apps/www/.next/static` holds a marker of `sharp` or
+    `aws4fetch`. See [The browser bundle](#the-browser-bundle).
 
 Each command exits non-zero on failure, and the job stops at the first failing step. Lint warnings
 do not fail the job. `@hux/www` has two today; see [Known warnings](#known-warnings).
@@ -91,19 +93,23 @@ have no default. Every route is dynamic, so the build connects to neither of the
 | `SERVER_EMAIL_ADDRESS` | `ci@example.com`                     | Required string. No email is sent at build time.                   |
 
 `NODE_ENV` is set to `production` by `next build`. `BASE_URL` has a default. The auth variables in
-`apps/www/.env.example` are read only when a request is handled. So are the object storage variables
-(`R2_*`, `IMAGES_BASE_URL`) and `CRON_SECRET`: with none set, the app builds and runs, and uploads
-answer `storage-unavailable` (see [Image uploads](uploads.md#configuration)). The workflow holds no
-secrets, and the S3 gateway image the storage tests use pulls anonymously.
+`apps/www/.env.example` and `CRON_SECRET` are read only when a request is handled. The object
+storage variables (`R2_*`, `IMAGES_BASE_URL`) are read at build time and need none: with none set,
+the app builds and runs, and uploads answer `storage-unavailable`; a partial set fails the build
+(see [Image uploads](uploads.md#configuration)). CI sets none. The workflow holds no secrets, and
+the S3 gateway image the storage tests use pulls anonymously.
 
-After the www build, `sharp` and `aws4fetch` must be absent from the browser bundle:
+### The browser bundle
+
+`sharp` and `aws4fetch` are server-only. After the www build, the step "Check the browser bundle"
+runs
 
 ```sh
 grep -rlE 'aws4fetch|@img/sharp|libvips|VipsForeignLoad|sharp\.(block|unblock|concurrency)' apps/www/.next/static
 ```
 
-prints nothing, while each marker is found under `apps/www/.next/server`. It is a manual check for
-now, run before a change to the upload code is merged.
+and fails the job, listing the files, when it finds anything. Each marker is found under
+`apps/www/.next/server`, so the pattern does match the code it guards against.
 
 ### Running the same checks locally
 
