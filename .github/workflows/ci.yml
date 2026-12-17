@@ -75,6 +75,10 @@ jobs:
       # See docs/internal/ci.md.
       - name: Check the browser bundle
         run: |
+          if [ ! -d apps/www/.next/static ]; then
+            echo "::error::No browser bundle at apps/www/.next/static, so there is nothing to check."
+            exit 1
+          fi
           if grep -rlE 'aws4fetch|@img/sharp|libvips|VipsForeignLoad|sharp\.(block|unblock|concurrency)' apps/www/.next/static; then
             echo "::error::Server-only code (sharp or aws4fetch) is in the browser bundle; the files are listed above."
             exit 1

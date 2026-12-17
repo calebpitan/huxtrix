@@ -109,7 +109,9 @@ grep -rlE 'aws4fetch|@img/sharp|libvips|VipsForeignLoad|sharp\.(block|unblock|co
 ```
 
 and fails the job, listing the files, when it finds anything. Each marker is found under
-`apps/www/.next/server`, so the pattern does match the code it guards against.
+`apps/www/.next/server`, so the pattern does match the code it guards against. The step also fails
+when `apps/www/.next/static` is missing, so a build output that moved cannot make the check pass
+with nothing read.
 
 ### Running the same checks locally
 
