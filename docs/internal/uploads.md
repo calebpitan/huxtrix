@@ -236,16 +236,20 @@ repository root schedules it at 04:17 UTC. Vercel runs crons on production deplo
 
 ### Configuration
 
-| Variable                                                                                                                | When                | Notes                                                                                 |
-| ----------------------------------------------------------------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------- |
-| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_UPLOADS_BUCKET`, `R2_IMAGES_BUCKET`, `IMAGES_BASE_URL` | all or none         | A partial set fails on the first request, naming the missing variables, never a value |
-| `R2_ENDPOINT`                                                                                                           | never in production | Replaces the account's endpoint, for a local S3-compatible server                     |
-| `CRON_SECRET`                                                                                                           | the cron route      | Unset, the route answers 401                                                          |
+| Variable                                                                                                                | When                | Notes                                                                         |
+| ----------------------------------------------------------------------------------------------------------------------- | ------------------- | ----------------------------------------------------------------------------- |
+| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_UPLOADS_BUCKET`, `R2_IMAGES_BUCKET`, `IMAGES_BASE_URL` | all or none         | A partial set fails `next build`, naming the missing variables, never a value |
+| `R2_ENDPOINT`                                                                                                           | never in production | Replaces the account's endpoint, for a local S3-compatible server             |
+| `CRON_SECRET`                                                                                                           | the cron route      | Unset, the route answers 401                                                  |
 
 - With none set (a developer without Cloudflare access, CI, the tests), the app runs: the upload
   calls answer `storage-unavailable` and the cron route 503.
-- Read on first use ([`apps/www/src/lib/storage.ts`](../../apps/www/src/lib/storage.ts)), not at
-  import, so `next build` needs none of them.
+- Read once, at import, in
+  [`apps/www/src/lib/config/storage.ts`](../../apps/www/src/lib/config/storage.ts), as
+  `config/server.ts` reads the rest. None set builds. A partial set throws `StorageConfigError`
+  while `next build` collects page data for `/api/trpc/[trpc]` and `/api/cron/assets`, so the build
+  fails with `Object storage is partly configured. Missing: IMAGES_BASE_URL` (for example) and no
+  deployment starts half configured. No request throws for it.
 - The names are in `turbo.json`'s `globalEnv` and in `apps/www/.env.example`.
 - The tRPC route sets `maxDuration = 60`. Its test checks that the claim (120 s) outlives it by 30 s
   or more and that the confirm budget (45 s) ends inside it.

@@ -1,20 +1,16 @@
 import 'server-only'
 
-import { type Storage, createR2Storage, r2Endpoint } from '@hux/trpc'
+import { type Storage, createR2Storage } from '@hux/trpc'
 
-import { readStorageConfig } from '@/lib/config/storage'
+import { storageConfig } from '@/lib/config/storage'
 
-let storage: Storage | null | undefined
+const storage = storageConfig ? createR2Storage(storageConfig) : undefined
 
 /**
- * The app's object storage, built on first use from the `R2_*` variables and `IMAGES_BASE_URL`,
- * or `undefined` when none is set: the tRPC runtime then uses its unconfigured storage, and the
- * upload calls answer `storage-unavailable`. A partial set throws, naming what is missing.
+ * The app's object storage, from the configuration read at import, or `undefined` when none is
+ * set: the tRPC runtime then uses its unconfigured storage, and the upload calls answer
+ * `storage-unavailable`. Never throws: a partial configuration has already failed the import.
  */
 export function getStorage(): Storage | undefined {
-  if (storage === undefined) {
-    const config = readStorageConfig(process.env, r2Endpoint)
-    storage = config ? createR2Storage(config) : null
-  }
-  return storage ?? undefined
+  return storage
 }

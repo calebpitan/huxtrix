@@ -1,6 +1,6 @@
 import 'server-only'
 
-import type { R2StorageConfig } from '@hux/trpc'
+import { type R2StorageConfig, r2Endpoint } from '@hux/trpc'
 
 /** The variables that configure object storage. All are set, or none is. */
 export const STORAGE_VARIABLES = [
@@ -28,8 +28,6 @@ type Env = Partial<Record<string, string | undefined>>
  * developer with no bucket, CI, the tests): the app then runs, and uploads answer
  * `storage-unavailable`. Throws `StorageConfigError` for a partial set. `R2_ENDPOINT` replaces the
  * account's endpoint, for a test server only.
- *
- * Read on first use, not at import, so `next build` needs none of these.
  */
 export function readStorageConfig(
   env: Env,
@@ -54,3 +52,11 @@ export function readStorageConfig(
     imagesBaseUrl: required('IMAGES_BASE_URL'),
   }
 }
+
+/**
+ * The app's storage configuration, read once, at import, as `config/server.ts` reads the rest.
+ * `null` when none of `STORAGE_VARIABLES` is set. A partial set throws `StorageConfigError` here,
+ * so `next build` fails while it collects the routes that import this, and a deployment never
+ * starts with storage half configured; no request ever throws for it.
+ */
+export const storageConfig: R2StorageConfig | null = readStorageConfig(process.env, r2Endpoint)

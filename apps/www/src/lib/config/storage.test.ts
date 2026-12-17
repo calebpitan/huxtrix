@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import { STORAGE_VARIABLES, StorageConfigError, readStorageConfig } from './storage'
 
@@ -51,5 +51,38 @@ describe('readStorageConfig', () => {
     )
     for (const value of Object.values(FULL)) expect(message).not.toContain(value)
     expect(STORAGE_VARIABLES).toHaveLength(6)
+  })
+})
+
+describe('storageConfig, read at import', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.resetModules()
+  })
+
+  const importWith = async (env: Record<string, string>) => {
+    for (const name of STORAGE_VARIABLES) vi.stubEnv(name, env[name] ?? '')
+    vi.resetModules()
+    return import('./storage')
+  }
+
+  test('a partial set throws at the import, naming what is missing, never a value', async () => {
+    const { IMAGES_BASE_URL: _missing, ...partial } = FULL
+
+    const error: unknown = await importWith(partial).catch((caught: unknown) => caught)
+
+    expect(error).toBeInstanceOf(Error)
+    expect((error as Error).name).toBe('StorageConfigError')
+    const message = (error as Error).message
+    expect(message).toBe('Object storage is partly configured. Missing: IMAGES_BASE_URL')
+    for (const value of Object.values(FULL)) expect(message).not.toContain(value)
+  })
+
+  test('with none set, the import gives no configuration', async () => {
+    expect((await importWith({})).storageConfig).toBeNull()
+  })
+
+  test('with all set, the import gives the configuration', async () => {
+    expect((await importWith(FULL)).storageConfig).toMatchObject({ imagesBucket: 'images-preview' })
   })
 })
