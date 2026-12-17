@@ -41,9 +41,18 @@ export class AssetRepository<S extends DatabaseSession> {
     this.#session = session
   }
 
-  /** Records a pending asset with no key. */
+  /**
+   * Records a pending asset with no key. Only the four fields of the input are written, by name:
+   * a `status` or `key` that reaches it at runtime is ignored.
+   */
   async create(input: AssetCreateInput): Promise<AssetEntity> {
-    const [row] = await this.#session.insert(assets).values(input).returning()
+    const values = {
+      ownerId: input.ownerId,
+      draftId: input.draftId,
+      contentType: input.contentType,
+      byteSize: input.byteSize,
+    }
+    const [row] = await this.#session.insert(assets).values(values).returning()
     if (!row) throw new Error('AssetRepository.create: the insert returned no row')
     return AssetEntityMapper.from(row)
   }

@@ -57,6 +57,27 @@ describe('AssetRepository', () => {
     expect(await repo.findOwned(asset.id, other.id)).toBeUndefined()
     expect((await repo.findOwned(asset.id, owner.id))?.id).toBe(asset.id)
   })
+
+  test('create writes only its four fields, whatever else reaches it at runtime', async ({
+    tx,
+  }) => {
+    const user = await insertUser(tx)
+    const draft = await insertDraft(tx, user.id)
+    const smuggled = {
+      ownerId: user.id,
+      draftId: draft.id,
+      contentType: 'image/png' as const,
+      byteSize: 10,
+      status: 'ready',
+      key: 'i/smuggled.png',
+      width: 1,
+      height: 1,
+    }
+
+    const asset = await new AssetRepository(tx).create(smuggled)
+
+    expect(asset).toMatchObject({ status: 'pending', key: null, width: null, height: null })
+  })
 })
 
 describe('AssetRepository.attachToPost', () => {
