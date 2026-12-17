@@ -1,3 +1,5 @@
+import { DraftScope } from '@/compositions/editor'
+
 import { CreatorMain } from './main'
 import { signedInMetadata } from './sign-in'
 
@@ -9,5 +11,9 @@ export function generateMetadata() {
 }
 
 export default function CreatorPage() {
-  return <CreatorMain />
+  return (
+    <DraftScope draftId={null}>
+      <CreatorMain />
+    </DraftScope>
+  )
 }

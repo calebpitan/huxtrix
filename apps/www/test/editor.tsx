@@ -1,28 +1,12 @@
-import { type ReactNode, useEffect, useRef } from 'react'
+import type { ReactNode } from 'react'
 
+import { DraftScope } from '@/compositions/editor/DraftScope'
 import {
   type Draft,
   TextEditorProvider,
   useTextEditor,
 } from '@/compositions/editor/TextEditorProvider'
-
-interface SeedDraftProps {
-  draft: Partial<Draft>
-}
-
-/** Writes `draft` into the provider once, when it mounts. */
-function SeedDraft({ draft }: SeedDraftProps) {
-  const { updateDraft } = useTextEditor()
-  const seededRef = useRef(false)
-
-  useEffect(() => {
-    if (seededRef.current) return
-    seededRef.current = true
-    updateDraft(draft)
-  }, [draft, updateDraft])
-
-  return null
-}
+import { type DraftCopy, initialDraft } from '@/compositions/editor/draft-store'
 
 /** Shows the draft as JSON in `data-testid="draft"`, for assertions on what a control wrote. */
 export function DraftProbe() {
@@ -35,18 +19,34 @@ export function readDraft(element: HTMLElement): Draft {
   return JSON.parse(element.textContent ?? '{}') as Draft
 }
 
+/** A server copy of `draft`, applied over the default draft, as a scope's `initial`. */
+export function draftCopy(draft: Partial<Draft>, revision = 1): DraftCopy {
+  return {
+    draft: { ...initialDraft, ...draft },
+    revision,
+    stored: { coverAssetId: null, media: [] },
+    bodyIssue: null,
+  }
+}
+
 interface EditorTestProviderProps {
   draft?: Partial<Draft>
+  /** The scope's draft id. `null`, the default, is the new draft of `/create`. */
+  draftId?: string | null
   children: ReactNode
 }
 
-/** The real `TextEditorProvider`, starting from the default draft with `draft` applied. */
-export function EditorTestProvider({ draft, children }: EditorTestProviderProps) {
+/**
+ * The real `TextEditorProvider` with one `DraftScope`, whose draft starts as the default draft
+ * with `draft` applied, given as the scope's `initial` copy.
+ */
+export function EditorTestProvider({ draft, draftId = null, children }: EditorTestProviderProps) {
   return (
     <TextEditorProvider>
-      {draft ? <SeedDraft draft={draft} /> : null}
-      {children}
-      <DraftProbe />
+      <DraftScope draftId={draftId} initial={draft ? draftCopy(draft) : undefined}>
+        {children}
+        <DraftProbe />
+      </DraftScope>
     </TextEditorProvider>
   )
 }

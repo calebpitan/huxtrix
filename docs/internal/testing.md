@@ -331,9 +331,11 @@ DOM after each test.
   `src/compositions/editor/use-spaces.test.tsx`. A component test may instead mock the hook it
   reads.
 - **The draft.** `EditorTestProvider` from `apps/www/test/editor.tsx` is the real
-  `TextEditorProvider`, starting from the default draft with a `draft` prop applied, and renders the
-  draft as JSON; `readDraft(screen.getByTestId('draft'))` reads it back. `apps/www/test/spaces.ts`
-  holds the seven spaces as `space.list` sends them.
+  `TextEditorProvider` with one `DraftScope` (draft id `null`, or the `draftId` prop). The `draft`
+  prop, applied over the default draft, is the scope's `initial` copy (`draftCopy(draft)`), so the
+  first render already holds it and Saved starts on. It renders the draft as JSON;
+  `readDraft(screen.getByTestId('draft'))` reads it back. `apps/www/test/spaces.ts` holds the seven
+  spaces as `space.list` sends them.
 - **Layout APIs.** `test/setup-dom.ts` stubs `ResizeObserver` and `scrollIntoView`, which jsdom
   lacks and cmdk and Radix call.
 
