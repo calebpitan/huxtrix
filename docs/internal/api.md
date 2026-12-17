@@ -31,7 +31,7 @@ flowchart LR
   handler --> context["createContext (auth)"]
   context --> pub["publicProcedure: session, transaction, logging"]
   pub --> api["apiProcedure: needs req and res"]
-  api --> prot["protectedProcedure: needs a session"]
+  api --> prot["protectedProcedure: needs a session with a user id"]
   prot --> proc["procedure: input, resolver, output"]
   proc --> uc["use case / service"]
   uc --> repo["repository"]
