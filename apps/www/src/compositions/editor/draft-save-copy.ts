@@ -3,7 +3,22 @@
  * for each reason saving stopped, and the dialog shown when leaving cannot save first. Rewording
  * any of them is a change to this file alone.
  */
+import { DRAFT_BODY_MAX_BYTES, DRAFT_LIMIT } from '@hux/content'
+
 import type { DraftSavePhase, StopReason } from './draft-save-queue'
+
+/**
+ * A byte limit as an author reads it, in decimal units: 1,000,000 is `1 MB`, 64,000 is `64 KB`, and
+ * a limit that is not a whole number of units keeps one decimal: `1.5 MB`.
+ */
+export function formatByteLimit(bytes: number): string {
+  const [unit, size] =
+    bytes >= 1_000_000 ? ['MB', 1_000_000] : bytes >= 1_000 ? ['KB', 1_000] : ['bytes', 1]
+  const amount = Math.round((bytes / size) * 10) / 10
+  return `${amount.toLocaleString('en')} ${unit}`
+}
+
+const TOO_LARGE = `This draft is too long to save. The most is ${formatByteLimit(DRAFT_BODY_MAX_BYTES)}. Shorten it to keep saving.`
 
 /** The status word in the editor's header, before the counts. Phases without one show counts only. */
 export const SAVE_STATUS_WORDS: Readonly<Record<DraftSavePhase, string | null>> = {
@@ -54,11 +69,11 @@ export const STOP_REASON_COPY: Readonly<Record<StopReason, SaveAlertCopy>> = {
     action: 'sign-in',
   },
   'draft-too-large': {
-    message: 'This draft is too long to save. The most is 1 MB. Shorten it to keep saving.',
+    message: TOO_LARGE,
     action: null,
   },
   'request-too-large': {
-    message: 'This draft is too long to save. The most is 1 MB. Shorten it to keep saving.',
+    message: TOO_LARGE,
     action: null,
   },
   'draft-body-too-deep': {
@@ -78,7 +93,7 @@ export const STOP_REASON_COPY: Readonly<Record<StopReason, SaveAlertCopy>> = {
     action: null,
   },
   'draft-limit-reached': {
-    message: 'You have 200 drafts. Delete one to start another.',
+    message: `You have ${DRAFT_LIMIT} drafts. Delete one to start another.`,
     action: 'try-again',
   },
   'draft-not-found': {
