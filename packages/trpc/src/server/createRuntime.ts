@@ -20,9 +20,12 @@ import {
   PostRepositoryDep,
   PostTagRepositoryDep,
   SpaceRepositoryDep,
+  StorageDep,
   TagRepositoryDep,
   UserRepositoryDep,
 } from '../services/injection'
+import type { Storage } from '../services/storage/types'
+import { unconfiguredStorage } from '../services/storage/unconfigured'
 import type { TRPCSessionFn } from './createContext'
 
 /**
@@ -35,6 +38,11 @@ export interface TRPCRuntimeDependencies {
    * too, and each mutation then runs in a savepoint inside it.
    */
   database: DatabaseSession
+  /**
+   * Object storage for uploads and images. Without it, every storage call fails, and the upload
+   * calls answer `storage-unavailable`.
+   */
+  storage?: Storage
 }
 
 interface TRPCRuntimeOptions<F extends TRPCSessionFn = TRPCSessionFn>
@@ -50,6 +58,7 @@ export function createTRPCRuntime(options: TRPCRuntimeOptions) {
   const AppLayer = Layer.mergeAll(
     Layer.succeed(DatabaseDep, options.database),
     Layer.succeed(AuthMiddlewareDep, { auth: options.auth }),
+    Layer.succeed(StorageDep, options.storage ?? unconfiguredStorage),
     LoggerLayer,
   )
 

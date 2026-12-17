@@ -147,12 +147,14 @@ The repositories are in
 [`packages/datasource/src/repositories/`](../../packages/datasource/src/repositories/). They take
 the session of the call: the mutation's transaction or the root handle.
 
-`DraftRepository` and `AssetRepository` take the author or owner on every method and filter every
-query by it. They hold their session privately and do not extend `RepositoryFactory`, so they have
-no `find`, `findall`, `one`, `exists`, `update`, or `delete` by id. `PostRepository` reads by id,
-since a post is public, but has no `update` or `delete`. `repositories/scope.test.ts` pins this with
-`@ts-expect-error`: the day one of those methods appears, typecheck fails. This is the rule #64
-broke.
+`DraftRepository` and `AssetRepository` take the author or owner on every method an author's call
+reaches, and filter every such query by it. The exceptions are the asset steps after a confirm has
+claimed its row, which the claim already checked, and the daily cleanup, which belongs to no author
+(see [Image uploads](uploads.md)). They hold their session privately and do not extend
+`RepositoryFactory`, so they have no `find`, `findall`, `one`, `exists`, `update`, or `delete` by
+id. `PostRepository` reads by id, since a post is public, but has no `update` or `delete`.
+`repositories/scope.test.ts` pins this with `@ts-expect-error`: the day one of those methods
+appears, typecheck fails. This is the rule #64 broke.
 
 Three methods serve the draft API (#69):
 

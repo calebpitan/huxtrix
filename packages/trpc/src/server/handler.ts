@@ -24,7 +24,7 @@ type CreateContext = Effect.Success<typeof createTRPCContext>
  * Builds the fetch handler that serves tRPC requests over HTTP.
  *
  * The runtime is built once per handler and lives as long as it: it holds only the database
- * handle, the session reader, and the logger, none of which is per request. The context factory is
+ * handle, the session reader, the storage, and the logger, none of which is per request. The context factory is
  * made on the first request and kept once it has resolved; if making it fails, the next request
  * tries again. The request opens no transaction; each mutation opens its own in `publicProcedure`.
  *

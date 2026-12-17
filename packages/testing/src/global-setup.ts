@@ -5,9 +5,9 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testconta
 import { drizzle } from 'drizzle-orm/postgres-js'
 import { migrate } from 'drizzle-orm/postgres-js/migrator'
 import postgres from 'postgres'
-import { getContainerRuntimeClient } from 'testcontainers'
 import type { TestProject } from 'vitest/node'
 
+import { LOOPBACK, assertDockerIsRunning, isLocalEngine } from './docker'
 import {
   type HuxPostgres,
   POSTGRES_IDLE_IN_TRANSACTION_TIMEOUT_MS,
@@ -27,7 +27,6 @@ const DATA_DIRECTORY = '/var/lib/postgresql/data'
 const MIGRATIONS_FOLDER = fileURLToPath(new URL('../../../drizzle', import.meta.url))
 const ADMIN_DATABASE = 'hux_admin'
 const TEMPLATE_DATABASE = 'hux_template'
-const LOOPBACK = '127.0.0.1'
 
 /**
  * Publishes Postgres on the loopback address only. The library has no option for the host address,
@@ -39,31 +38,6 @@ class LoopbackPostgreSqlContainer extends PostgreSqlContainer {
     // 5432 is the only port the Postgres container exposes.
     this.hostConfig.PortBindings = { '5432/tcp': [{ HostIp: LOOPBACK, HostPort: '0' }] }
     return super.start()
-  }
-}
-
-class DockerUnavailableError extends Error {
-  override name = 'DockerUnavailableError'
-}
-
-async function assertDockerIsRunning(): Promise<string> {
-  try {
-    const client = await getContainerRuntimeClient()
-    return client.info.containerRuntime.host
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error)
-    const failure = new DockerUnavailableError(
-      [
-        'The backend tests need Docker, and no Docker engine could be reached.',
-        'Start Docker Desktop (or OrbStack, or `colima start`) and run the tests again.',
-        'With colima or a remote engine, set DOCKER_HOST to its socket.',
-        'Tests that need no database run without Docker: `yarn workspace @hux/www test --project dom`.',
-        `Cause: ${reason}`,
-      ].join('\n'),
-    )
-    // The stack would only point into this file. The message says what to do.
-    failure.stack = `${failure.name}: ${failure.message}`
-    throw failure
   }
 }
 
@@ -101,7 +75,7 @@ async function createTemplate(target: HuxPostgres) {
  */
 export default async function setup(project: TestProject) {
   const runtimeHost = await assertDockerIsRunning()
-  const local = runtimeHost === 'localhost' || runtimeHost === LOOPBACK
+  const local = isLocalEngine(runtimeHost)
 
   const builder = local
     ? new LoopbackPostgreSqlContainer(POSTGRES_IMAGE)

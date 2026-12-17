@@ -47,7 +47,7 @@ type CreateInnerContext = Effect.Success<typeof createTRPCContextInner>
 
 /**
  * The API called in process, for Server Components. Build it once per process, as the route builds
- * its handler: the runtime holds the database handle, the session reader and the logger, and
+ * its handler: the runtime holds the database handle, the session reader, the storage and the logger, and
  * nothing of any visitor.
  *
  * Each request object reads the session once, on its first call, and every call it makes runs

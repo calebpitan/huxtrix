@@ -1,6 +1,6 @@
 import { type Database, sql, ulid } from '@hux/datasource'
 import { insertUser } from '@hux/datasource/testing'
-import type { TRPCSession } from '@hux/trpc'
+import { CONFIRM_BUDGET_MS, CONFIRM_LEASE_SECONDS, type TRPCSession } from '@hux/trpc'
 import {
   draftSave,
   readTRPCResponse,
@@ -14,7 +14,7 @@ import { NextRequest } from 'next/server'
 import { expect, onTestFinished, vi } from 'vitest'
 
 import { test } from '../../../../../test/database'
-import { GET, POST } from './route'
+import { GET, POST, maxDuration } from './route'
 
 // The route reads `database` and `auth` from these two modules. The mocks hand it this file's
 // test database and the session the test picks.
@@ -82,6 +82,13 @@ test('a batched save and a refused save: the save is committed, the refusal has 
     sql`SELECT given_name, username FROM users WHERE id = ${ada.id}`,
   )
   expect(row).toEqual({ given_name: 'After', username: 'ada' })
+})
+
+test('a confirm claim outlives the function by 30 s or more, and its budget ends inside it', () => {
+  // A claim shorter than the function could expire while its confirm still runs, letting a second
+  // confirm in; a budget past it would be cut off by Vercel instead of answering.
+  expect(CONFIRM_LEASE_SECONDS).toBeGreaterThanOrEqual(maxDuration + 30)
+  expect(CONFIRM_BUDGET_MS).toBeLessThan(maxDuration * 1000)
 })
 
 test('a first draft save through POST, then the draft through GET', async ({ db }) => {
