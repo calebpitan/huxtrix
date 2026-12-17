@@ -10,6 +10,7 @@ import {
   RETRY_MAX_MS,
   SAVE_DELAY_MS,
   SAVE_MAX_WAIT_MS,
+  type SaveChanges,
   type SaveOutcome,
   type SaveRequest,
   type StopReason,
@@ -30,6 +31,16 @@ interface Call {
   answer: (outcome: SaveOutcome) => Promise<void>
   fail: (error: Error) => Promise<void>
   answered: boolean
+}
+
+/**
+ * The last request matches `expected`, and its changes are exactly `expected.changes` when given:
+ * no field is sent that is not listed.
+ */
+function expectSent(expected: Partial<SaveRequest>) {
+  const { request } = harness.last()
+  expect(request).toMatchObject(expected)
+  if (expected.changes) expect(request.changes).toEqual(expected.changes)
 }
 
 /** Lets the promise callbacks run, and the timers due now. */
@@ -131,6 +142,9 @@ function createHarness(
     statuses,
     get reads() {
       return reads
+    },
+    get saveIdsTaken() {
+      return saveIds
     },
     get maxConcurrent() {
       return maxConcurrent
@@ -245,7 +259,7 @@ describe('one request at a time', () => {
     await harness.calls[0]?.answer(harness.saved(2))
     // The changes were made long ago: they go at once, on the answered revision.
     expect(harness.calls).toHaveLength(2)
-    expect(harness.last().request).toMatchObject({
+    expectSent({
       baseRevision: 2,
       changes: { title: 'AB', subtitle: 'S' },
     })
@@ -260,7 +274,7 @@ describe('one request at a time', () => {
     expect(harness.calls).toHaveLength(1)
 
     await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
-    expect(harness.last().request).toMatchObject({ baseRevision: 7, changes: { title: 'AB' } })
+    expectSent({ baseRevision: 7, changes: { title: 'AB' } })
     expect(harness.queue.revision).toBe(7)
   })
 
@@ -298,7 +312,7 @@ describe('the identical retry', () => {
     await second.answer(harness.saved(2))
     await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
     expect(harness.calls).toHaveLength(3)
-    expect(harness.last().request).toMatchObject({
+    expectSent({
       baseRevision: 2,
       changes: { title: 'AB' },
       saveId: 'save-2',
@@ -455,7 +469,7 @@ describe('failures', () => {
     })
     harness.queue.markChanged()
     await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
-    expect(harness.last().request).toMatchObject({ baseRevision: 3, changes: { title: 'A' } })
+    expectSent({ baseRevision: 3, changes: { title: 'A' } })
   })
 
   test('a space that no longer exists resumes when the space changes, not before', async () => {
@@ -498,7 +512,7 @@ describe('failures', () => {
     harness.queue.retry()
     await settle()
     expect(harness.calls).toHaveLength(2)
-    expect(harness.last().request).toMatchObject({ baseRevision: 1, changes: { title: 'A' } })
+    expectSent({ baseRevision: 1, changes: { title: 'A' } })
     expect(harness.last().request.saveId).not.toBe(harness.calls[0]?.request.saveId)
   })
 
@@ -576,7 +590,7 @@ describe('what is sent', () => {
 
     harness.change('subtitle', 'Sub')
     await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
-    expect(harness.last().request).toMatchObject({ baseRevision: 1, changes: { subtitle: 'Sub' } })
+    expectSent({ baseRevision: 1, changes: { subtitle: 'Sub' } })
   })
 
   test('a new draft with no text is never sent: type, visibility, rewards and space alone', async () => {
@@ -601,7 +615,7 @@ describe('what is sent', () => {
     harness.queue.setId(ID)
     await vi.advanceTimersByTimeAsync(0)
     expect(harness.calls).toHaveLength(1)
-    expect(harness.last().request).toMatchObject({ id: ID, baseRevision: 0 })
+    expectSent({ id: ID, baseRevision: 0 })
     expect(() => harness.queue.setId('another')).toThrow()
   })
 
@@ -636,6 +650,64 @@ describe('what is sent', () => {
     await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
     expect(harness.calls).toHaveLength(0)
     expect(harness.queue.getStatus().phase).toBe('saved')
+  })
+})
+
+describe('what a save confirms', () => {
+  /** Changes, waits, answers saved at the next revision, and returns the changes it sent */
+  async function saveNow(change: () => void): Promise<SaveChanges> {
+    change()
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    const call = harness.last()
+    await call.answer(harness.saved(call.request.baseRevision + 1))
+    return call.request.changes
+  }
+
+  test('a field saved by an earlier request is not sent again', async () => {
+    harness = savedDraft()
+    expect(await saveNow(() => harness.change('title', 'New'))).toEqual({ title: 'New' })
+    expect(await saveNow(() => harness.change('subtitle', 'Sub'))).toEqual({ subtitle: 'Sub' })
+    expect(await saveNow(() => harness.change('tags', ['a']))).toEqual({ tags: ['a'] })
+  })
+
+  test('a change to an empty or false value is confirmed by its save, and not sent again', async () => {
+    harness = createHarness({
+      revision: 1,
+      confirmed: {
+        ...NEW_DRAFT_FIELDS,
+        title: 'Title',
+        subtitle: 'Sub',
+        spaceId: 'space-1',
+        tags: ['a'],
+        rewardsEnabled: true,
+        body: [paragraph('one')],
+      },
+    })
+    expect(
+      await saveNow(() => {
+        harness.change('title', '')
+        harness.change('subtitle', '')
+        harness.change('spaceId', null)
+        harness.change('tags', [])
+        harness.change('rewardsEnabled', false)
+      }),
+    ).toEqual({ title: '', subtitle: '', spaceId: null, tags: [], rewardsEnabled: false })
+
+    expect(await saveNow(() => harness.change('visibility', 'space'))).toEqual({
+      visibility: 'space',
+    })
+  })
+
+  test('a return to the earlier value is sent', async () => {
+    harness = savedDraft()
+    expect(await saveNow(() => harness.change('title', ''))).toEqual({ title: '' })
+    expect(await saveNow(() => harness.change('title', 'Title'))).toEqual({ title: 'Title' })
+    expect(await saveNow(() => harness.changeBody([paragraph('two')]))).toEqual({
+      body: [paragraph('two')],
+    })
+    expect(await saveNow(() => harness.changeBody([paragraph('one')]))).toEqual({
+      body: [paragraph('one')],
+    })
   })
 })
 
