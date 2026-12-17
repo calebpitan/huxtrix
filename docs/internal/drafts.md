@@ -245,9 +245,9 @@ clock. The limit is clamped to 1 to 200: a larger one returns 200, and 0 or less
 
 Each entity's doc comment lists it. In short: a draft goes to its author only, without `lastSaveId`,
 `postId`, and `deletedAt`. A post goes to readers without `draftId` (it was the private draft URL),
-`bodyText`, `rewardsEnabled`, and `deletedAt`. An asset goes out as its id, dimensions, type,
-`animated`, and a URL built from `key`; the key itself, `ownerId`, `draftId`, `postId`, `byteSize`,
-`status`, `refusalReason`, and `confirmingUntil` stay.
+`bodyText`, `rewardsEnabled`, and `deletedAt`. An asset's raw `key`, `ownerId`, and
+`confirmingUntil` never leave the server; the shape a client sees is the upload service's, in
+`@hux/trpc` (#75).
 
 ### Errors
 

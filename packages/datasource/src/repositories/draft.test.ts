@@ -285,7 +285,11 @@ describe('DraftRepository.save in separate transactions', () => {
 
     expect(first.kind).toBe('applied')
     expect(second.kind).toBe('applied')
-    if (first.kind !== 'applied' || second.kind !== 'applied') return
-    expect(second.draft.updatedAt.getTime()).toBeGreaterThan(first.draft.updatedAt.getTime())
+    // Compared in the database, in microseconds: two transactions can start in one millisecond,
+    // which a JS Date cannot tell apart. The first save wrote both columns with its own now().
+    const [row] = await db.execute<{ later: boolean }>(
+      sql`SELECT updated_at > created_at AS later FROM drafts WHERE id = ${id}`,
+    )
+    expect(row?.later).toBe(true)
   })
 })

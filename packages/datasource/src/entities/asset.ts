@@ -8,9 +8,8 @@ import { BaseEntity, ID } from './base'
 export type AssetEntity = DeepReadonly<z.infer<typeof AssetEntity>>
 
 /**
- * An uploaded image as the server holds it. A client may see `id`, `width`, `height`,
- * `contentType`, `animated`, and a URL built from `key`. The raw `key`, `ownerId`, `draftId`,
- * `postId`, `byteSize`, `status`, `refusalReason`, and `confirmingUntil` never leave the server.
+ * An uploaded image as the server holds it. The raw `key`, `ownerId`, and `confirmingUntil` never
+ * leave the server. The shape a client sees is the upload service's, in `@hux/trpc`.
  */
 export const AssetEntity = z.object({
   ...BaseEntity.shape,
