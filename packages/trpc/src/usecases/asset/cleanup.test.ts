@@ -77,6 +77,55 @@ describe('cleanupAssets', () => {
     expect(storage.keys('images')).toEqual(['i/in-draft.png', 'i/in-post.png'])
   })
 
+  test("never removes a post's cover, even one publish did not attach", async ({ tx }) => {
+    const { user } = await authorWithDraft(tx)
+    const storage = createMemoryStorage()
+    const ready = (key: string) =>
+      insertAsset(tx, user.id, { status: 'ready', key, width: 1, height: 1, createdAt: OLD })
+    const cover = await ready('i/cover.png')
+    const orphan = await ready('i/orphan.png')
+    await insertPost(tx, user.id, { coverAssetId: cover.id })
+    storage.seed('images', 'i/cover.png', new Uint8Array(1))
+    storage.seed('images', 'i/orphan.png', new Uint8Array(1))
+
+    const result = await cleanupAssets({ assets: new AssetRepository(tx), storage })
+
+    expect(result).toMatchObject({
+      removedOrphans: 1,
+      failedObjects: 0,
+      failedRows: 0,
+      more: false,
+    })
+    expect(await exists(tx, cover.id)).toBe(true)
+    expect(await exists(tx, orphan.id)).toBe(false)
+    expect(storage.keys('images')).toEqual(['i/cover.png'])
+  })
+
+  test('counts and skips a row the database will not delete, and goes on', async ({ tx }) => {
+    const { user } = await authorWithDraft(tx)
+    const stuck = await insertAsset(tx, user.id, { createdAt: hoursAgo(26) })
+    const next = await insertAsset(tx, user.id, { createdAt: OLD })
+    const assets = new AssetRepository(tx)
+    const refused = Object.assign(new Error('update or delete violates a foreign key'), {
+      cause: Object.assign(new Error('fk'), { code: '23503' }),
+    })
+    vi.spyOn(assets, 'deleteForCleanup').mockImplementation(async (row) => {
+      if (row.id === stuck.id) throw refused
+      return AssetRepository.prototype.deleteForCleanup.call(assets, row)
+    })
+    const info = vi.spyOn(getLogger(), 'info')
+
+    const result = await cleanupAssets({ assets, storage: createMemoryStorage() })
+
+    expect(result).toMatchObject({ removedPending: 1, failedRows: 1, more: false })
+    expect(await exists(tx, stuck.id)).toBe(true)
+    expect(await exists(tx, next.id)).toBe(false)
+    const line = info.mock.calls.find(([message]) => message === 'asset cleanup')?.[1]
+    expect(line).toMatchObject({ failedRows: 1, row: { type: 'Error', code: '23503' } })
+    expect(JSON.stringify(line)).not.toContain('violates')
+    info.mockRestore()
+  })
+
   test('removes an image whose draft was deleted and that no post holds', async ({ tx }) => {
     const { user, draft } = await authorWithDraft(tx)
     const asset = await insertAsset(tx, user.id, {

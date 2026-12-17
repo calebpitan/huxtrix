@@ -4,6 +4,7 @@ import { AssetEntity, AssetEntityMapper } from '../entities/asset'
 import { AssetModel } from '../schema/asset/model'
 import { DraftModel } from '../schema/draft/model'
 import { type AssetContentType, AssetStatus } from '../schema/limits'
+import { PostModel } from '../schema/post/model'
 import { DatabaseSession } from '../type'
 
 const assets = AssetModel.table
@@ -57,6 +58,16 @@ export interface AssetAttachInput {
   /** The ids found in the body, the cover, and the media */
   assetIds: readonly string[]
 }
+
+/**
+ * No post's and no draft's cover points at the asset. A cover is not always recorded on the asset
+ * (`post_id`, `draft_id`), so the cleanup checks the covers themselves before it removes anything.
+ */
+const notACover = () =>
+  and(
+    sql`NOT EXISTS (SELECT 1 FROM ${PostModel.table} WHERE ${PostModel.table.coverAssetId} = ${assets.id})`,
+    sql`NOT EXISTS (SELECT 1 FROM ${DraftModel.table} WHERE ${DraftModel.table.coverAssetId} = ${assets.id})`,
+  )
 
 /** An interval of `seconds`, in SQL */
 const intervalOf = (seconds: number) => sql`make_interval(secs => ${seconds})`
@@ -276,7 +287,8 @@ export class AssetRepository<S extends DatabaseSession> {
 
   /**
    * For the cleanup: ready assets older than `seconds` that no draft and no post holds, oldest
-   * first. Deleting a draft sets `draft_id` null; publishing sets `post_id`.
+   * first. Deleting a draft sets `draft_id` null; publishing sets `post_id`. An asset that a post's
+   * or a draft's cover points at is never listed, whatever publish recorded on the asset.
    */
   async listOrphans(seconds: number, limit: number): Promise<AssetCleanupRow[]> {
     return this.#session
@@ -287,6 +299,7 @@ export class AssetRepository<S extends DatabaseSession> {
           eq(assets.status, AssetStatus.ready),
           isNull(assets.draftId),
           isNull(assets.postId),
+          notACover(),
           sql`${assets.createdAt} < now() - ${intervalOf(seconds)}`,
         ),
       )
@@ -297,11 +310,13 @@ export class AssetRepository<S extends DatabaseSession> {
   /**
    * For the cleanup, after the row's objects are deleted: deletes the row if it is still as it was
    * listed. A pending or refused row must still have that status; a ready row must still be held
-   * by no draft and no post. False when it changed in between.
+   * by no draft, no post, and no cover. False when it changed in between.
    */
   async deleteForCleanup(row: AssetCleanupRow): Promise<boolean> {
     const unattached =
-      row.status === AssetStatus.ready ? [isNull(assets.draftId), isNull(assets.postId)] : []
+      row.status === AssetStatus.ready
+        ? [isNull(assets.draftId), isNull(assets.postId), notACover()]
+        : []
     const rows = await this.#session
       .delete(assets)
       .where(and(eq(assets.id, row.id), eq(assets.status, row.status), ...unattached))

@@ -253,6 +253,23 @@ describe('AssetRepository: cleanup', () => {
     ])
   })
 
+  test("listOrphans and deleteForCleanup leave alone an asset a post's or a draft's cover points at", async ({
+    tx,
+  }) => {
+    const { owner, ready, repo } = await setup(tx)
+    const postCover = await ready({ draftId: null, createdAt: hoursAgo(25) })
+    const draftCover = await ready({ draftId: null, createdAt: hoursAgo(25) })
+    await insertPost(tx, owner.id, { coverAssetId: postCover.id })
+    await insertDraft(tx, owner.id, { coverAssetId: draftCover.id })
+
+    expect(await repo.listOrphans(DAY, 100)).toEqual([])
+    for (const cover of [postCover, draftCover]) {
+      expect(await repo.deleteForCleanup({ id: cover.id, key: cover.key, status: 'ready' })).toBe(
+        false,
+      )
+    }
+  })
+
   test('deleteForCleanup deletes only a row still as it was listed', async ({ tx }) => {
     const { owner, draft, ready, repo } = await setup(tx)
     const pending = await insertAsset(tx, owner.id)

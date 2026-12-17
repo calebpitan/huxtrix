@@ -26,9 +26,30 @@ export interface CleanupAssetsResult {
   removedOrphans: number
   /** Rows kept because one of their objects could not be deleted; the next run tries again */
   failedObjects: number
+  /** Rows whose delete the database refused; skipped, and listed again by the next run */
+  failedRows: number
   /** True when rows were left for the next run by the budget, or by a full pass that removed none */
   more: boolean
   durationMs: number
+}
+
+/** What the line says about a refused row delete: the error's class and code, never its message */
+interface RowFailure {
+  type: string
+  code: string | undefined
+}
+
+const IDENTIFIER = /^[A-Za-z_$][\w$]{0,63}$/
+const CODE = /^[A-Z0-9_]{1,40}$/
+
+function rowFailureOf(error: unknown): RowFailure {
+  const type =
+    error instanceof Error && IDENTIFIER.test(error.constructor.name)
+      ? error.constructor.name
+      : 'unknown'
+  const cause = error instanceof Error ? (error.cause as { code?: unknown } | undefined) : undefined
+  const raw = cause?.code ?? (error as { code?: unknown } | null)?.code
+  return { type, code: typeof raw === 'string' && CODE.test(raw) ? raw : undefined }
 }
 
 /** The objects a row owns: its upload, and its image once a key is recorded */
@@ -48,8 +69,11 @@ function objectsOf(row: AssetCleanupRow): [Bucket, string][] {
  * run that stopped half-way is finished by the next. Reads `CLEANUP_BATCH` rows a query, deletes
  * `CLEANUP_CONCURRENCY` rows' objects at once, and stops after `budgetMs`.
  *
- * Writes one info line, `asset cleanup`, with the result and, when an object delete failed, the
- * first failure's `{ operation, kind, status, code }` as `storage`.
+ * A row the database will not delete is counted in `failedRows` and skipped; the run goes on.
+ *
+ * Writes one info line, `asset cleanup`, with the result; when an object delete failed, the first
+ * failure's `{ operation, kind, status, code }` as `storage`; and when a row delete failed, the
+ * first one's `{ type, code }` as `row`.
  */
 export async function cleanupAssets(options: CleanupAssetsOptions): Promise<CleanupAssetsResult> {
   const { assets, storage } = options
@@ -60,10 +84,12 @@ export async function cleanupAssets(options: CleanupAssetsOptions): Promise<Clea
     removedRefused: 0,
     removedOrphans: 0,
     failedObjects: 0,
+    failedRows: 0,
     more: true,
     durationMs: 0,
   }
   let firstFailure: StorageFailureFields | undefined
+  let firstRowFailure: RowFailure | undefined
 
   const remove = async (row: AssetCleanupRow, orphan: boolean): Promise<boolean> => {
     try {
@@ -73,7 +99,14 @@ export async function cleanupAssets(options: CleanupAssetsOptions): Promise<Clea
       firstFailure ??= storageFailureFields(error)
       return false
     }
-    if (!(await assets.deleteForCleanup(row))) return false
+    try {
+      if (!(await assets.deleteForCleanup(row))) return false
+    } catch (error) {
+      // One row the database will not delete must not stop the run.
+      result.failedRows += 1
+      firstRowFailure ??= rowFailureOf(error)
+      return false
+    }
     if (orphan) result.removedOrphans += 1
     else if (row.status === 'refused') result.removedRefused += 1
     else result.removedPending += 1
@@ -107,7 +140,7 @@ export async function cleanupAssets(options: CleanupAssetsOptions): Promise<Clea
     }
   } finally {
     result.durationMs = Date.now() - started
-    getLogger().info('asset cleanup', { ...result, storage: firstFailure })
+    getLogger().info('asset cleanup', { ...result, storage: firstFailure, row: firstRowFailure })
   }
 
   return result

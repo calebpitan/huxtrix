@@ -209,16 +209,22 @@ runs once a day from `GET /api/cron/assets`, on the root database with no transa
 
 - It removes pending and refused assets older than 24 hours, with `u/<id>` and, when a key was
   recorded, `i/<key>`; and ready assets older than 24 hours that no draft and no post holds (a
-  draft's delete sets `draft_id` null; publish sets `post_id`), with `i/<key>`.
+  draft's delete sets `draft_id` null; publish sets `post_id`), with `i/<key>`. An asset that a
+  post's or a draft's cover points at is never removed, whatever is recorded on the asset:
+  `posts.cover_asset_id` is `ON DELETE RESTRICT`, and a cover is not always attached by publish.
 - Objects first, then the row, and the row only if it is still as it was listed. A row deleted first
   would leave an object nothing can find. Deleting a missing object succeeds, so a run cut short is
-  finished by the next. A row whose object delete failed stays for the next run.
+  finished by the next. A row whose object delete failed stays for the next run. A row the database
+  will not delete is counted in `failedRows` and skipped; the run goes on, and the next run lists it
+  again.
 - `CLEANUP_BATCH` (100) rows a query, `CLEANUP_CONCURRENCY` (8) rows' objects at once, until both
   queries return less than a batch or `CLEANUP_BUDGET_MS` (50 s) runs out; then `more: true`, and
   the next day goes on.
 - One info line, `asset cleanup`: `removedPending`, `removedRefused`, `removedOrphans`,
-  `failedObjects`, `more`, `durationMs`, and `storage`, the `{ operation, kind, status, code }` of
-  the first failed delete. Counts and codes only.
+  `failedObjects`, `failedRows`, `more`, `durationMs`; `storage`, the
+  `{ operation, kind, status, code }` of the first failed object delete; and `row`, the
+  `{ type, code }` of the first failed row delete (the error's class and SQLSTATE). Counts and codes
+  only, never an error message.
 
 The route
 ([`apps/www/src/app/api/cron/assets/route.ts`](../../apps/www/src/app/api/cron/assets/route.ts))
