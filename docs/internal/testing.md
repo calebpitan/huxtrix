@@ -437,6 +437,10 @@ wait for a lock or keep a transaction idle on purpose are the race tests (`draft
 inside a 15 s test timeout. 60 s is four times the longest test timeout and far below CI's 20-minute
 job limit. `timeout.test.ts` checks that a test database has both.
 
+The upload tests (#75) hold a claim on an asset, but the claim is a lease in the row, not a database
+lock. Their advisory and row locks last for the transaction of one call, and none of them makes a
+second session wait on purpose.
+
 The file's teardown drops the database with `FORCE` before it closes the client, so a statement
 still queued on a connection cannot hold it.
 
