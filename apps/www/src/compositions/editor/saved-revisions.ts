@@ -145,8 +145,12 @@ export function createSavedRevisions(
 
 let tabRecord: SavedRevisions | undefined
 
-/** The record of this tab, made on first use. */
+/**
+ * The record of this tab, made on first use. On the server there is no tab: each call gets a new
+ * record in memory, never kept in the module, so no two requests can share one.
+ */
 export function getSavedRevisions(): SavedRevisions {
+  if (typeof window === 'undefined') return createSavedRevisions(null)
   tabRecord ??= createSavedRevisions()
   return tabRecord
 }

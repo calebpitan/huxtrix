@@ -7,6 +7,7 @@ import {
   STALE_COPY_READ_DELAYS_MS,
   createSavedRevisions,
   decideCopy,
+  getSavedRevisions,
 } from './saved-revisions'
 
 class MemoryStorage implements RecordStorage {
@@ -176,5 +177,18 @@ describe('decideCopy', () => {
 
     expect(delays).toHaveLength(3)
     expect(delays.reduce((sum, delay) => sum + delay, 0)).toBe(2_000)
+  })
+})
+
+describe('getSavedRevisions on the server', () => {
+  test('there is no window here: each call is a new record, and none is shared', () => {
+    expect(typeof window).toBe('undefined')
+    const first = getSavedRevisions()
+    const second = getSavedRevisions()
+    expect(second).not.toBe(first)
+
+    first.settle('a', 3)
+    expect(second.get('a')).toBeUndefined()
+    expect(getSavedRevisions().get('a')).toBeUndefined()
   })
 })
