@@ -220,8 +220,9 @@ so `apiProcedure` and `protectedProcedure` run as they do in production. `db` ma
 and `testSession(user)` is a signed-in one. `testAuth(session)` returns the `auth` function alone.
 
 To call a router of the test's own procedures, build the context with `createTestContext` and pass
-it to `createCallerFactory(router)`. `updateProfileInput(userId, firstName)` builds the input of
-`user.updateProfile` in one place. `draftSave(id, overrides)` builds a `draft.save` input: base
+it to `createCallerFactory(router)`. `updateProfileInput(firstName)` builds the input of
+`user.updateProfile` in one place. The procedure changes the caller's own record: the user comes
+from the session, not from the input. `draftSave(id, overrides)` builds a `draft.save` input: base
 revision 0, a new save id, and no changes, unless `overrides` says otherwise.
 
 ```ts
@@ -229,7 +230,7 @@ test('updates the profile', async ({ tx }) => {
   const user = await insertUser(tx)
   const { caller, dispose } = await createTestCaller({ db: tx, session: testSession(user) })
   onTestFinished(dispose)
-  await caller.user.updateProfile(updateProfileInput(user.id, 'Ada'))
+  await caller.user.updateProfile(updateProfileInput('Ada'))
 })
 ```
 

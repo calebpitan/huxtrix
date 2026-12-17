@@ -168,9 +168,7 @@ describe('a mutation over HTTP', () => {
     const user = await insertUser(db)
 
     const response = await fetchTRPC(
-      trpcBatchRequest([
-        { path: 'user.updateProfile', input: updateProfileInput(user.id, 'Grace') },
-      ]),
+      trpcBatchRequest([{ path: 'user.updateProfile', input: updateProfileInput('Grace') }]),
       { db, session: testSession(user) },
     ).then(readTRPCResponse)
 

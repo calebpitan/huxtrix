@@ -68,8 +68,8 @@ test('a batched save and a refused save: the save is committed, the refusal has 
   })
 
   const request = trpcBatchRequest([
-    { path: 'user.updateProfile', input: updateProfileInput(ada.id, 'After') },
-    { path: 'user.updateUsername', input: { id: ada.id, data: { username: 'grace' } } },
+    { path: 'user.updateProfile', input: updateProfileInput('After') },
+    { path: 'user.updateUsername', input: { data: { username: 'grace' } } },
   ])
   const response = await readTRPCResponse(await POST(new NextRequest(request)))
 

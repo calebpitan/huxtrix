@@ -1,8 +1,9 @@
-import { ID, SocialsVObject } from '@hux/datasource'
+import { SocialsVObject } from '@hux/datasource'
 
 import { Effect, pipe } from 'effect'
 import z from 'zod'
 
+import { UserReadEntityMapper } from '../../entities/user'
 import { UserExistsError } from '../../server/errors/user'
 import { UserRepositoryDep } from '../../services/injection'
 
@@ -23,7 +24,6 @@ const checkIfUsernameTaken = (username: string) => {
 //////////////////////////////////////////////////////////////////////////////////////////////////
 // UPDATE USER PROFILE
 export const updateUserProfileInput = z.object({
-  id: ID,
   data: z.object({
     firstName: z.string(),
     lastName: z.string(),
@@ -31,12 +31,15 @@ export const updateUserProfileInput = z.object({
   }),
 })
 
-export function updateUserProfileUseCase(input: z.infer<typeof updateUserProfileInput>) {
+export function updateUserProfileUseCase(
+  userId: string,
+  input: z.infer<typeof updateUserProfileInput>,
+) {
   return Effect.gen(function* () {
     const repo = yield* UserRepositoryDep
 
     const result = yield* Effect.promise(() =>
-      repo.update(input.id, {
+      repo.update(userId, {
         name: {
           first: input.data.firstName,
           last: input.data.lastName,
@@ -49,42 +52,47 @@ export function updateUserProfileUseCase(input: z.infer<typeof updateUserProfile
       return yield* Effect.fail(result.error)
     }
 
-    return result.value
+    return UserReadEntityMapper.fromAggregate(result.value)
   })
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////
 // UPDATE USERNAME
 export const updateUsernameInput = z.object({
-  id: ID,
   data: z.object({ username: UsernameInput }),
 })
 
-export function updateUsernameUseCase(input: z.infer<typeof updateUsernameInput>) {
-  const updateUsernameEffect = Effect.gen(function* () {
+export function updateUsernameUseCase(userId: string, input: z.infer<typeof updateUsernameInput>) {
+  return Effect.gen(function* () {
     const repo = yield* UserRepositoryDep
+    const current = yield* Effect.promise(() => repo.one(userId))
 
-    const result = yield* Effect.promise(async () => {
-      return repo.update(input.id, {
+    if (current.isErr()) {
+      return yield* Effect.fail(current.error)
+    }
+
+    if (current.value.username !== input.data.username) {
+      yield* checkIfUsernameTaken(input.data.username)
+    }
+
+    const result = yield* Effect.promise(() =>
+      repo.update(userId, {
         username: input.data.username,
-      })
-    })
+      }),
+    )
 
     if (result.isErr()) {
       return yield* Effect.fail(result.error)
     }
 
-    return result.value
+    return UserReadEntityMapper.fromAggregate(result.value)
   })
-
-  return Effect.andThen(checkIfUsernameTaken(input.data.username), updateUsernameEffect)
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////
 // UPDATE USER: Useful for doing initial user setup, for example, user's signed up with magic email
 // don't get a chance to set their first name, last name, and user name, until now.
 export const updateUserInput = z.object({
-  id: ID,
   data: z.object({
     firstName: z.string(),
     lastName: z.string(),
@@ -92,12 +100,21 @@ export const updateUserInput = z.object({
   }),
 })
 
-export function updateUserUseCase(input: z.infer<typeof updateUserInput>) {
-  const updateUserEffect = Effect.gen(function* () {
+export function updateUserUseCase(userId: string, input: z.infer<typeof updateUserInput>) {
+  return Effect.gen(function* () {
     const repo = yield* UserRepositoryDep
+    const current = yield* Effect.promise(() => repo.one(userId))
+
+    if (current.isErr()) {
+      return yield* Effect.fail(current.error)
+    }
+
+    if (current.value.username !== input.data.username) {
+      yield* checkIfUsernameTaken(input.data.username)
+    }
 
     const result = yield* Effect.promise(() =>
-      repo.update(input.id, {
+      repo.update(userId, {
         name: {
           first: input.data.firstName,
           last: input.data.lastName,
@@ -110,8 +127,6 @@ export function updateUserUseCase(input: z.infer<typeof updateUserInput>) {
       return yield* Effect.fail(result.error)
     }
 
-    return result.value
+    return UserReadEntityMapper.fromAggregate(result.value)
   })
-
-  return Effect.andThen(checkIfUsernameTaken(input.data.username), updateUserEffect)
 }
