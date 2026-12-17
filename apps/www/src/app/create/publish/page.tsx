@@ -1,13 +1,11 @@
 import { DraftScope } from '@/compositions/editor'
 
+import { publishMetadata } from '../draft-route'
 import { signedInMetadata } from '../sign-in'
 import { PublishStep } from './step'
 
 export function generateMetadata() {
-  return signedInMetadata({
-    title: 'Publish — Huxtrix',
-    description: 'Choose where your article appears',
-  })
+  return signedInMetadata(publishMetadata)
 }
 
 export default function CreatePublishPage() {

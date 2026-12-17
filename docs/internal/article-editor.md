@@ -37,6 +37,11 @@ slot falls back to one page for every route, so `CreatorAppBar` reads the step f
 or `publish`, and the draft id), not by comparing paths: a short post on `/create/<id>` shows Post
 and opens its dialog, as on `/create`.
 
+Every move between the editor and the publish step (Next, Back, Back to editing, Preview, and the
+publish step sending a short post back) goes to `createPaths(scopeKey)` from the same file:
+`/create` and `/create/publish` for the new draft, `/create/<id>` and `/create/<id>/publish` for a
+stored one, so a stored draft never lands on the new draft's routes.
+
 Readers above every scope (the navigation guard, the publish request and its dialog) use
 `useEditorController()` and `useActiveDraftRef()`: the draft of the page's scope, read in a handler.
 Only the scope marked `page` (the one around the route's page) sets it, and clears it when it

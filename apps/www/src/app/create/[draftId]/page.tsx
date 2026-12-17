@@ -1,6 +1,6 @@
 import { DraftScope } from '@/compositions/editor'
 
-import { draftRouteMetadata, enterDraftRoute, loadedOf } from '../draft-route'
+import { createMetadata, draftRouteMetadata, enterDraftRoute, loadedOf } from '../draft-route'
 import { CreatorMain } from '../main'
 
 export interface CreateDraftPageProps {
@@ -8,7 +8,7 @@ export interface CreateDraftPageProps {
 }
 
 export async function generateMetadata({ params }: CreateDraftPageProps) {
-  return draftRouteMetadata((await params).draftId)
+  return draftRouteMetadata((await params).draftId, createMetadata)
 }
 
 /** A stored draft in the editor, or an empty one whose first save creates it at this id. */

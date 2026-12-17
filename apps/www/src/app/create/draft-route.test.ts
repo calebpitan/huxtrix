@@ -17,7 +17,7 @@ import { notFoundMetadata, unauthorizedMetadata } from '@/compositions/error/met
 import { ServerCallError } from '@/lib/trpc/refusal'
 
 import { test } from '../../../test/database'
-import { draftRouteMetadata, enterDraftRoute, readDraftRoute } from './draft-route'
+import { createMetadata, draftRouteMetadata, enterDraftRoute, readDraftRoute } from './draft-route'
 
 // The in-process caller reads `database` and the session from these two modules. The mocks hand it
 // this file's test database and the session the test picks.
@@ -81,7 +81,7 @@ describe('an id the page refuses before any call', () => {
     async (draftId) => {
       await expect(readDraftRoute(draftId)).resolves.toEqual({ kind: 'not-found' })
       await expect(enterDraftRoute(draftId)).rejects.toThrow('404')
-      await expect(draftRouteMetadata(draftId)).resolves.toBe(notFoundMetadata)
+      await expect(draftRouteMetadata(draftId, createMetadata)).resolves.toBe(notFoundMetadata)
       expect(state.request).toBeUndefined()
     },
   )
@@ -125,9 +125,7 @@ describe('draft.get through the real router', () => {
         media: [],
       },
     })
-    await expect(draftRouteMetadata(draft.id)).resolves.toMatchObject({
-      title: 'Create — Huxtrix',
-    })
+    await expect(draftRouteMetadata(draft.id, createMetadata)).resolves.toBe(createMetadata)
   })
 
   test('an id no one holds opens an empty editor at that id', async ({ db }) => {
@@ -149,7 +147,7 @@ describe('draft.get through the real router', () => {
           : (await insertPost(db, owner.id)).draftId
 
       await expect(enterDraftRoute(id)).rejects.toThrow('404')
-      await expect(draftRouteMetadata(id)).resolves.toBe(notFoundMetadata)
+      await expect(draftRouteMetadata(id, createMetadata)).resolves.toBe(notFoundMetadata)
     },
   )
 
@@ -189,7 +187,7 @@ describe('draft.get through the real router', () => {
     const id = ulid()
 
     await expect(enterDraftRoute(id)).rejects.toThrow('401')
-    await expect(draftRouteMetadata(id)).resolves.toBe(unauthorizedMetadata)
+    await expect(draftRouteMetadata(id, createMetadata)).resolves.toBe(unauthorizedMetadata)
   })
 })
 

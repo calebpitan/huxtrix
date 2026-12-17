@@ -54,22 +54,32 @@ test.for([
 })
 
 test.for([
-  ['/create', null],
-  [`/create/${id}`, id],
-] as const)('on %s, an article goes on with Next', ([pathname, draftId]) => {
-  renderAppBar(pathname, { type: 'article' }, draftId)
+  ['/create', null, '/create/publish'],
+  [`/create/${id}`, id, `/create/${id}/publish`],
+] as const)(
+  'on %s, an article goes on with Next to its own publish step',
+  ([pathname, draftId, next]) => {
+    renderAppBar(pathname, { type: 'article' }, draftId)
 
-  expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
 
-  expect(router.push).toHaveBeenCalledOnce()
-})
+    expect(router.push).toHaveBeenCalledExactlyOnceWith(next)
+  },
+)
 
-test('on the publish step, the primary action asks to publish', () => {
-  renderAppBar('/create/publish', { type: 'article' })
+test.for([
+  ['/create/publish', null, '/create'],
+  [`/create/${id}/publish`, id, `/create/${id}`],
+] as const)(
+  'on %s, Publish asks to publish and Back returns to its editor',
+  ([pathname, draftId, back]) => {
+    renderAppBar(pathname, { type: 'article' }, draftId)
 
-  expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'Publish' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Publish' }))
+    expect(requestPublish).toHaveBeenCalledOnce()
 
-  expect(requestPublish).toHaveBeenCalledOnce()
-})
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(router.push).toHaveBeenCalledExactlyOnceWith(back)
+  },
+)

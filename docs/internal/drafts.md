@@ -485,6 +485,11 @@ nodes, so the string would be parsed twice and the saving is gone.
 with `@appbar/[draftId]` and `@sidebar/[draftId]` beside it. All three, and the page's
 `generateMetadata`, read [`draft-route.ts`](../../apps/www/src/app/create/draft-route.ts):
 `readDraftRoute(id)`, held by React's `cache`, so one render calls `draft.get` once.
+`/create/<id>/publish`
+([`create/[draftId]/publish`](../../apps/www/src/app/create/[draftId]/publish/page.tsx), with a page
+in both slots) is the draft's publish step and gives the same answers; its title is "Publish —
+Huxtrix". The app bar slot needs its own `[draftId]/publish` page: without it, a hard load would
+fall back to the slot's default, the new draft's app bar.
 
 | The id                                                                                   | `draft.get`                           | Page, app bar and sidebar                                                                                  | Title                    |
 | ---------------------------------------------------------------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------ |

@@ -20,3 +20,19 @@ export function createRouteOf(pathname: string): CreateRoute | null {
   if (third === 'publish') return { step: 'publish', draftId: second }
   return null
 }
+
+/** A draft's two create routes. */
+export interface CreatePaths {
+  edit: string
+  publish: string
+}
+
+/**
+ * The editor and the publish step of a draft: `/create` and `/create/publish` for the new draft
+ * (`null`), `/create/<id>` and `/create/<id>/publish` for a stored one. Client code passes its
+ * scope's key (`useTextEditor().scopeKey`), the id the route was opened with.
+ */
+export function createPaths(draftId: string | null): CreatePaths {
+  const edit = draftId === null ? '/create' : `/create/${encodeURIComponent(draftId)}`
+  return { edit, publish: `${edit}/publish` }
+}

@@ -107,13 +107,25 @@ export function loadedOf(route: OpenDraftRoute): LoadedDraft | undefined {
   return route.kind === 'draft' ? route.loaded : undefined
 }
 
+/** The editor's metadata, on `/create` and `/create/<id>`. */
+export const createMetadata: Metadata = {
+  title: 'Create — Huxtrix',
+  description: 'Get creative: share a useful hack or trick',
+}
+
+/** The publish step's metadata, on `/create/publish` and `/create/<id>/publish`. */
+export const publishMetadata: Metadata = {
+  title: 'Publish — Huxtrix',
+  description: 'Choose where your article appears',
+}
+
 /**
- * The page's metadata: the error page's title when the page is refused (its own would otherwise
- * win in the browser), and never the draft's title.
+ * A draft page's metadata: `metadata`, or the error page's when the page is refused (its own
+ * would otherwise win in the browser). Never the draft's title.
  */
-export async function draftRouteMetadata(draftId: string): Promise<Metadata> {
+export async function draftRouteMetadata(draftId: string, metadata: Metadata): Promise<Metadata> {
   const route = await readDraftRoute(draftId)
   if (route.kind === 'signed-out') return unauthorizedMetadata
   if (route.kind === 'not-found') return notFoundMetadata
-  return { title: 'Create — Huxtrix', description: 'Get creative: share a useful hack or trick' }
+  return metadata
 }

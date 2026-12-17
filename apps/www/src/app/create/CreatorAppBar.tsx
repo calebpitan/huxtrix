@@ -9,7 +9,7 @@ import { AppBarPortal, TopBarContent } from '@/compositions/appbar'
 import { useTextEditor } from '@/compositions/editor/TextEditorProvider'
 
 import { ConfirmPostDialog } from './confirm-post-dialog'
-import { createRouteOf } from './paths'
+import { createPaths, createRouteOf } from './paths'
 import { usePublishRequest } from './publish/request'
 
 /** The create routes' app bar: Cancel or Back, and Next, Post or Publish. */
@@ -24,10 +24,11 @@ export function CreatorAppBar() {
   const onCreate = route?.step === 'edit'
   const onPublish = route?.step === 'publish'
   const primaryIsPost = onCreate && editor.draft.type === 'post'
+  const paths = createPaths(editor.scopeKey)
 
   const handleLeading = useCallback(() => {
     if (onPublish) {
-      router.push('/create')
+      router.push(paths.edit)
       return
     }
 
@@ -42,7 +43,7 @@ export function CreatorAppBar() {
       // at the top of the stack, so we can replace the current page
       router.replace('/')
     }
-  }, [onPublish, router])
+  }, [onPublish, paths.edit, router])
 
   const handlePrimary = useCallback(() => {
     if (onPublish) {
@@ -55,8 +56,8 @@ export function CreatorAppBar() {
       return
     }
 
-    router.push('/create/publish')
-  }, [editor.draft.type, onPublish, requestPublish, router])
+    router.push(paths.publish)
+  }, [editor.draft.type, onPublish, paths.publish, requestPublish, router])
 
   return (
     <Fragment>
