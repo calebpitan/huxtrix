@@ -57,8 +57,9 @@ export interface DraftSummary {
 
 /**
  * The drafts of one author. Every method takes the author, and every query filters by it: there is
- * no read, update, or delete by id alone (#64 was that bug). Run the methods on the transaction of
- * the call.
+ * no read, update, or delete by id alone (#64 was that bug). The one exception is
+ * {@link DraftRepository.isIdInUse}, which answers only whether an id is in use and reads nothing
+ * of the draft. Run the methods on the transaction of the call.
  */
 export class DraftRepository<S extends DatabaseSession> {
   readonly #session: S
@@ -158,8 +159,10 @@ export class DraftRepository<S extends DatabaseSession> {
 
   /**
    * The author's drafts, most recently edited first, without their bodies. Sorted by `updated_at`
-   * and then `created_at`, both written by the server, never by id: the id carries the browser's
-   * clock. The limit is clamped to 1 to {@link DRAFT_LIST_LIMIT}.
+   * and then `created_at`, both written by the server. The id carries the browser's clock, so it
+   * never decides the order; it is the last key only so that rows with equal times (written in one
+   * statement, or in two transactions in the same microsecond) come back in a fixed order. The
+   * limit is clamped to 1 to {@link DRAFT_LIST_LIMIT}.
    */
   async listByAuthor(authorId: string, options: { limit?: number } = {}): Promise<DraftSummary[]> {
     const asked = Math.trunc(options.limit ?? DRAFT_LIST_LIMIT)
@@ -174,7 +177,7 @@ export class DraftRepository<S extends DatabaseSession> {
       })
       .from(drafts)
       .where(eq(drafts.authorId, authorId))
-      .orderBy(desc(drafts.updatedAt), desc(drafts.createdAt))
+      .orderBy(desc(drafts.updatedAt), desc(drafts.createdAt), desc(drafts.id))
       .limit(limit)
   }
 
@@ -186,6 +189,31 @@ export class DraftRepository<S extends DatabaseSession> {
       .returning({ id: drafts.id })
 
     return deleted.length > 0
+  }
+
+  /** How many drafts the author has. One count on `ix_drafts_author_id`. */
+  async countByAuthor(authorId: string): Promise<number> {
+    const [row] = await this.#session
+      .select({ n: sql<number>`count(*)::int` })
+      .from(drafts)
+      .where(eq(drafts.authorId, authorId))
+
+    return row?.n ?? 0
+  }
+
+  /**
+   * True when any author holds this id: a draft has it, or a post was published from it (deleted
+   * posts included). The only read by id alone, and it answers nothing else: not whose it is, not
+   * what it holds. A first save on an id in use would not create a draft. One statement, on the
+   * primary key and `uq_posts_draft_id`.
+   */
+  async isIdInUse(id: string): Promise<boolean> {
+    const [row] = await this.#session.execute<{ used: boolean }>(sql`
+      SELECT EXISTS (SELECT 1 FROM ${drafts} WHERE ${drafts.id} = ${id})
+          OR EXISTS (SELECT 1 FROM ${PostModel.table} WHERE ${PostModel.table.draftId} = ${id})
+          AS used`)
+
+    return row?.used === true
   }
 
   /** True when a draft with this id exists and is the author's. */

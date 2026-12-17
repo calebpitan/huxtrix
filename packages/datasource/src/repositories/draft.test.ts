@@ -293,3 +293,49 @@ describe('DraftRepository.save in separate transactions', () => {
     expect(row?.later).toBe(true)
   })
 })
+
+describe('DraftRepository: counting, and ids in use', () => {
+  test("countByAuthor counts only the author's drafts", async ({ tx }) => {
+    const user = await insertUser(tx)
+    const other = await insertUser(tx)
+    await tx.execute(sql`
+      INSERT INTO drafts (id, author_id)
+      SELECT left(${user.id}, 20) || lpad(i::text, 6, '0'), ${user.id}
+      FROM generate_series(1, 3) AS i`)
+    await insertDraft(tx, other.id)
+    const repo = new DraftRepository(tx)
+
+    expect(await repo.countByAuthor(user.id)).toBe(3)
+    expect(await repo.countByAuthor((await insertUser(tx)).id)).toBe(0)
+  })
+
+  test('isIdInUse: a free id is not; a draft or post id is, whoever holds it', async ({ tx }) => {
+    const user = await insertUser(tx)
+    const other = await insertUser(tx)
+    const draft = await insertDraft(tx, other.id)
+    const published = await insertPost(tx, other.id)
+    const deleted = await insertPost(tx, user.id, { deletedAt: new Date() })
+    const repo = new DraftRepository(tx)
+
+    expect(await repo.isIdInUse(ulid())).toBe(false)
+    expect(await repo.isIdInUse(draft.id)).toBe(true)
+    expect(await repo.isIdInUse(published.draftId)).toBe(true)
+    expect(await repo.isIdInUse(deleted.draftId)).toBe(true)
+    // A post's own id is not a draft id.
+    expect(await repo.isIdInUse(published.id)).toBe(false)
+  })
+
+  test('listByAuthor breaks a tie on both times by id, highest first', async ({ tx }) => {
+    const user = await insertUser(tx)
+    const at = '2026-12-01T00:00:00Z'
+    // One statement, so every row has the same two times.
+    await tx.execute(sql`
+      INSERT INTO drafts (id, author_id, created_at, updated_at)
+      SELECT left(${user.id}, 20) || lpad(i::text, 6, '0'), ${user.id}, ${at}::timestamptz, ${at}::timestamptz
+      FROM unnest(ARRAY[2, 3, 1]) AS i`)
+
+    const list = await new DraftRepository(tx).listByAuthor(user.id)
+
+    expect(list.map((d) => d.id.slice(-1))).toEqual(['3', '2', '1'])
+  })
+})

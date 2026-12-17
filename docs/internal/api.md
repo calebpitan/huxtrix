@@ -137,11 +137,12 @@ reason.
 
 - **Byte cap**, [`requestLimit.ts`](../../packages/trpc/src/server/requestLimit.ts):
   `createTRPCFetchHandler` passes tRPC the request through
-  `limitRequestBody(req, REQUEST_MAX_BYTES)`, 2,000,000 bytes. tRPC's fetch adapter reads the whole
-  body with no limit of its own. A body whose `content-length` is over the cap is refused without
-  reading it; any other body is counted as it is read, and the read stops at the first chunk past
-  the cap. The answer is 413 `PAYLOAD_TOO_LARGE`, reason `request-too-large`, "This request is too
-  large."
+  `limitRequestBody(req, REQUEST_MAX_BYTES)`: twice `DRAFT_BODY_MAX_BYTES` from `@hux/content`,
+  2,000,000 bytes, so a draft body over its own cap still reaches the save and gets
+  `draft-too-large`. tRPC's fetch adapter reads the whole body with no limit of its own. A body
+  whose `content-length` is over the cap is refused without reading it; any other body is counted as
+  it is read, and the read stops at the first chunk past the cap. The answer is 413
+  `PAYLOAD_TOO_LARGE`, reason `request-too-large`, "This request is too large."
 - **Input decoding**, [`transformer.ts`](../../packages/trpc/src/server/transformer.ts): the
   server's transformer decodes each call's input with `deserializeInput` and encodes output with
   plain superjson; the client keeps plain superjson both ways.
@@ -154,6 +155,9 @@ reason.
     default), so the values arrive the same without it; only object identity is lost, and no
     procedure relies on it. Dropping rather than refusing keeps an input that repeats an object
     working.
+  - Every own `__proto__` key is deleted from the parsed input, at any depth, in the same walk.
+    `JSON.parse` keeps `"__proto__"` as an ordinary key, but superjson's copy assigns it, which
+    makes it the copied object's prototype. `constructor` and `prototype` stay ordinary keys.
   - Anything superjson throws while decoding (an unknown class, a path through `__proto__`) is a 400
     "This request could not be read.", never a 500.
 
@@ -186,10 +190,11 @@ hand over HTTP and checks that the next request through the same handler still s
 Use cases fail with tagged errors (`Data.TaggedError`), one folder per domain under
 [`server/errors/`](../../packages/trpc/src/server/errors/), each with a `mapError.ts` that gives
 every class its code: `user/` and `draft/` (`DraftNotFoundError`, `NOT_FOUND`, `draft-not-found`,
-"Draft not found.", shared by the draft API and uploads). `mapEffectError` turns a lone typed
-failure into its `TRPCError` code through those mappers. A typed failure no mapper knows answers
-with a fixed message: `NoResultFoundError` is `NOT_FOUND` "Not found", `MultipleResultsFoundError`
-is `CONFLICT` "Conflict", and anything else, a driver error included, is `INTERNAL_SERVER_ERROR`
+"Draft not found.", shared by the draft API and uploads; the draft API's other refusals are listed
+in [Drafts, posts, and assets](drafts.md), Refusals). `mapEffectError` turns a lone typed failure
+into its `TRPCError` code through those mappers. A typed failure no mapper knows answers with a
+fixed message: `NoResultFoundError` is `NOT_FOUND` "Not found", `MultipleResultsFoundError` is
+`CONFLICT` "Conflict", and anything else, a driver error included, is `INTERNAL_SERVER_ERROR`
 "Unknown error". A defect or several failures together are `INTERNAL_SERVER_ERROR` "Unknown error"
 too, with the Effect cause kept on the error, never sent.
 
@@ -309,6 +314,12 @@ failure that stays. See [Testing](testing.md) for the harness.
 - On Vercel the platform refuses a request body over 4.5 MB before the handler runs, with its own
   413 that is not shaped as a tRPC answer. The byte cap sits below it, so the app's own refusal is
   the one a client normally meets.
+- A record key that looks like a short identifier (a letter, `_` or `$`, then up to 39 letters,
+  digits, `_` or `$`) is kept in a refused input's issue path, both in the failure line and in the
+  answer; any other key becomes `*`. So an author's text that happens to have that shape, typed as a
+  record key, would reach the log. No input schema today has a record whose keys an author types:
+  the only record is a draft body node, checked at its top level only, where the keys are the
+  editor's, and its values are `unknown`, so it never produces an issue under a key.
 - The browser client must be mounted on the same origin as the route: it sends to a path, never to
   another host. The path is written in three places that must change together: the route folder
   `apps/www/src/app/api/trpc/[trpc]`, the route's `endpoint`, and `TRPC_PATH` in the provider. The

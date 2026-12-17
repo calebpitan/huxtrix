@@ -1,5 +1,8 @@
+import { ulid } from '@hux/datasource'
+
 import type z from 'zod'
 
+import type { saveDraftInput } from '../usecases/draft/input'
 import type { updateUserProfileInput } from '../usecases/user/update'
 
 type UpdateProfileInput = z.input<typeof updateUserProfileInput>
@@ -11,4 +14,14 @@ type UpdateProfileInput = z.input<typeof updateUserProfileInput>
  */
 export function updateProfileInput(firstName: string, lastName = 'Tester'): UpdateProfileInput {
   return { data: { firstName, lastName, socials: [] } }
+}
+
+export type DraftSaveInput = z.input<typeof saveDraftInput>
+
+/**
+ * A `draft.save` input for draft `id`: a first save (base revision 0) with a fresh save id and no
+ * changes, unless `overrides` says otherwise. The one place tests build it.
+ */
+export function draftSave(id: string, overrides: Partial<DraftSaveInput> = {}): DraftSaveInput {
+  return { id, baseRevision: 0, saveId: ulid(), changes: {}, ...overrides }
 }

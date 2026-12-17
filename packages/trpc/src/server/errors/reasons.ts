@@ -12,7 +12,14 @@
  */
 export const ERROR_REASONS = [
   // draft
+  'draft-body-invalid',
+  'draft-body-too-deep',
+  'draft-image-not-usable',
+  'draft-limit-reached',
   'draft-not-found',
+  'draft-published',
+  'draft-space-not-found',
+  'draft-too-large',
   // request
   'input-too-deep',
   'request-too-large',

@@ -12,8 +12,12 @@ import { InputTooDeepError } from './errors/request/too-deep'
  */
 export const INPUT_MAX_DEPTH = 256
 
-/** True when `value` is nested deeper than `max`. Iterative, so depth itself cannot overflow it. */
-export function isDeeperThan(value: unknown, max: number): boolean {
+/**
+ * One walk over a parsed JSON value: true when it is nested deeper than `max`. With `dropProtoKeys`
+ * it also deletes every own `__proto__` key, in place, at any depth. Iterative, so depth itself
+ * cannot overflow it.
+ */
+function walk(value: unknown, max: number, dropProtoKeys: boolean): boolean {
   const stack: [unknown, number][] = [[value, 1]]
   while (stack.length > 0) {
     const next = stack.pop()
@@ -21,11 +25,19 @@ export function isDeeperThan(value: unknown, max: number): boolean {
     const [current, depth] = next
     if (typeof current !== 'object' || current === null) continue
     if (depth > max) return true
+    if (dropProtoKeys && Object.hasOwn(current, '__proto__')) {
+      Reflect.deleteProperty(current, '__proto__')
+    }
     for (const child of Object.values(current)) {
       if (typeof child === 'object' && child !== null) stack.push([child, depth + 1])
     }
   }
   return false
+}
+
+/** True when `value` is nested deeper than `max`. Iterative, so depth itself cannot overflow it. */
+export function isDeeperThan(value: unknown, max: number): boolean {
+  return walk(value, max, false)
 }
 
 function malformed(cause?: Error) {
@@ -44,11 +56,16 @@ function malformed(cause?: Error) {
  *   a cycle or a graph that doubles at every level, which the depth guard has already let through.
  *   Dropping rather than refusing keeps an input that happens to repeat an object working.
  *
+ * - `__proto__` keys: `JSON.parse` keeps `"__proto__"` as an ordinary own key, but superjson's
+ *   copy assigns it, which turns it into the copied object's prototype. Every own `__proto__` key
+ *   is deleted from the parsed input, at any depth, before superjson sees it. No procedure takes a
+ *   key by that name. `constructor` and `prototype` are ordinary keys and stay.
+ *
  * Any other error superjson throws while decoding (an unknown class, a path into `__proto__`) is a
  * 400, never a 500.
  */
 export function deserializeInput(input: unknown): unknown {
-  if (isDeeperThan(input, INPUT_MAX_DEPTH)) {
+  if (walk(input, INPUT_MAX_DEPTH, true)) {
     throw new TRPCError({
       code: 'BAD_REQUEST',
       message: 'This request is nested too deeply.',
