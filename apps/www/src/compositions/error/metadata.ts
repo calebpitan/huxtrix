@@ -16,3 +16,8 @@ export const unauthorizedMetadata: Metadata = {
 export const notFoundMetadata: Metadata = {
   title: 'Page not found — Huxtrix',
 }
+
+/** The 403 page's metadata, for the same reason as `unauthorizedMetadata`. */
+export const forbiddenMetadata: Metadata = {
+  title: 'Private — Huxtrix',
+}
