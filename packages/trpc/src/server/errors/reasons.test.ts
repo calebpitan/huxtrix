@@ -126,7 +126,7 @@ describe('a failed call over HTTP', () => {
   }) => {
     await insertUser(db, { username: 'ada' })
     const grace = await insertUser(db, { username: 'grace' })
-    const input = { id: grace.id, data: { username: 'ada' } }
+    const input = { data: { username: 'ada' } }
 
     const signedIn = await readTRPCResponse(
       await fetchTRPC(trpcBatchRequest([{ path: 'user.updateUsername', input }]), {

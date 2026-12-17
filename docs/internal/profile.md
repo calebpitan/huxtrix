@@ -47,10 +47,10 @@ beside that account's posts.
   injected.
 - **A public user response holds no email address and no linked accounts.** The update procedures
   (`user.update`, `user.updateProfile`, `user.updateUsername`) are the only ones that return the
-  email address. Until #64 is fixed they accept any user id, so a signed-in user can still reach
-  another user's address that way; that path closes with #64. The public shape is a named schema
-  that the public queries use as their output schema, so a field added to the full entity does not
-  reach a public response. A field added to `PublicUserReadEntity` is public by definition (#81).
+  email address, and they act on the signed-in caller alone: the user id comes from the session,
+  never from the input (#64). The public shape is a named schema that the public queries use as
+  their output schema, so a field added to the full entity does not reach a public response. A field
+  added to `PublicUserReadEntity` is public by definition (#81).
 - **A user id is public.** `user.getByUsername` returns it, and `user.getByID` stays open because
   server components call tRPC without a session. Nothing may authorize a request by an id the client
   sends.

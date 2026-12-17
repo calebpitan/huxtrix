@@ -11,7 +11,7 @@ import { useMounted } from '@/hooks/use-mounted'
 
 import { ProfileSetupForm } from './ProfileSetupForm'
 
-type User = Parameters<ComponentProps<typeof ProfileSetupForm>['onSave']>[0] & { id: string }
+type User = Parameters<ComponentProps<typeof ProfileSetupForm>['onSave']>[0]
 
 interface ProfileSetupProps {
   readonly user: User
@@ -30,10 +30,9 @@ export function ProfileSetup(props: ProfileSetupProps) {
     // setOpen(open)
   }
 
-  const handleSave = (data: Omit<User, 'id'>) => {
+  const handleSave = (data: User) => {
     return void updateUserMutation
       .mutateAsync({
-        id: props.user.id,
         data: {
           firstName: data.firstName,
           lastName: data.lastName,

@@ -17,12 +17,10 @@ const createGuardCaller = createCallerFactory(guardRouter)
 
 describe('protectedProcedure', () => {
   test('rejects a caller with no session with UNAUTHORIZED', async ({ tx }) => {
-    const user = await insertUser(tx)
     const { caller, dispose } = await createTestCaller({ db: tx, session: null })
     onTestFinished(dispose)
 
     const call = caller.user.updateProfile({
-      id: user.id,
       data: { firstName: 'Ada', lastName: 'Lovelace', socials: [] },
     })
 
@@ -36,11 +34,10 @@ describe('protectedProcedure', () => {
     onTestFinished(dispose)
 
     const updated = await caller.user.updateProfile({
-      id: user.id,
       data: { firstName: 'Ada', lastName: 'Lovelace', socials: [] },
     })
 
-    expect(updated).toMatchObject({ id: user.id, name: { first: 'Ada', last: 'Lovelace' } })
+    expect(updated).toMatchObject({ id: user.id, names: { first: 'Ada', last: 'Lovelace' } })
   })
 
   test.for([
