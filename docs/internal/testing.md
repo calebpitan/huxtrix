@@ -411,6 +411,9 @@ still queued on a connection cannot hold it.
 - Rerun a file that timed out on its own before reading anything into the timeout.
 - Do not raise a timeout to get a loaded run to pass.
 
+A test does not assert on elapsed time: the same work takes many times longer on a busy machine. A
+limit on work is proved by counting the work.
+
 ### Keeping test helpers out of the app
 
 - `@hux/testing` is never built. `@hux/datasource/testing` and `@hux/trpc/testing` are built, but no

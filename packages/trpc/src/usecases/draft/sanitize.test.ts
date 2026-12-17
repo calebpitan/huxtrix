@@ -133,10 +133,27 @@ describe('cleanBody', () => {
     cycle.self = cycle
     expect(cleanBody([cycle])).toEqual({ ok: false, refusal: 'too-deep' })
 
+    // Every value is read through a getter that counts, so the test sees how much of the graph the
+    // walk visited. Past twice the budget the getter throws, so a walk with no budget fails at
+    // once instead of running for ever.
+    let reads = 0
+    const counted = (value: unknown) => () => {
+      reads++
+      if (reads > 2 * DRAFT_BODY_MAX_VALUES) throw new Error('read past the value budget')
+      return value
+    }
     let graph: Record<string, unknown> = {}
-    for (let level = 0; level < 40; level++) graph = { l: graph, r: graph }
-    const started = performance.now()
+    for (let level = 0; level < 40; level++) {
+      const child = graph
+      graph = {}
+      Object.defineProperty(graph, 'l', { get: counted(child), enumerable: true })
+      Object.defineProperty(graph, 'r', { get: counted(child), enumerable: true })
+    }
+
     expect(cleanBody([graph])).toEqual({ ok: false, refusal: 'too-large' })
-    expect(performance.now() - started).toBeLessThan(1000)
+    // Refused because the count reached the budget: every value up to it was read, and no more
+    // than the last object's other entry past it.
+    expect(reads).toBeGreaterThanOrEqual(DRAFT_BODY_MAX_VALUES - 1)
+    expect(reads).toBeLessThanOrEqual(DRAFT_BODY_MAX_VALUES + 1)
   })
 })

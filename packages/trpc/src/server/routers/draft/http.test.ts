@@ -119,7 +119,9 @@ describe('draft.save over HTTP', () => {
     ])
   })
 
-  test('a body that would double at every level, 40 levels deep, answers at once', async ({
+  // The test's own timeout is what bounds it in time; the stored body is what shows the graph was
+  // never built.
+  test('a body that would double at every level, 40 levels deep, is stored as sent', async ({
     db,
   }) => {
     const { send } = await handlerFor(db)
@@ -130,13 +132,15 @@ describe('draft.save over HTTP', () => {
       const at = ['changes', 'body', '0', ...Array.from({ length: level }, () => 'l')]
       equalities[[...at, 'l'].join('.')] = [[...at, 'r'].join('.')]
     }
-    const input = draftSave(ulid(), { changes: { body: [node as Record<string, unknown>] } })
+    const id = ulid()
+    const input = draftSave(id, { changes: { body: [node as Record<string, unknown>] } })
 
-    const started = performance.now()
     const read = await send(rawSave({ json: input, meta: { referentialEqualities: equalities } }))
-
     expect(read.results).toMatchObject([{ ok: true, data: { status: 'saved' } }])
-    expect(performance.now() - started).toBeLessThan(500)
+
+    // Every `r` is still null: applied, the equalities would have made each one a copy of `l`.
+    const got = await send(trpcQueryRequest('draft.get', { id }))
+    expect(got.results).toMatchObject([{ ok: true, data: { draft: { body: [node] } } }])
   })
 
   test('a __proto__ key at depth 1 and deeper is dropped; Object.prototype stays clean', async ({
