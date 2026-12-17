@@ -174,11 +174,14 @@ hand over HTTP and checks that the next request through the same handler still s
   `serverLoopbackUrl()` in that file: `https://$VERCEL_URL/api/trpc` on Vercel, otherwise
   `http://localhost:3000/api/trpc`. That request forwards no cookies, so it carries no session: a
   protected procedure answers `UNAUTHORIZED`.
-- **In process**: `createCallerFactory` (in `trpc.ts`) and `createServerTRPC` (in `server.tsx`) call
-  procedures through the same middleware chain, so they get the same transaction boundary. Nothing
-  calls them yet. The caller builds the context with `createTRPCRuntime({ database, auth })` and
-  `createTRPCContextInner`. No procedure reads the request: a context without `req` and `res` is
-  served like any other.
+- **In process**: `createServerTRPC({ database, auth })` in
+  [`server/server.tsx`](../../packages/trpc/src/server/server.tsx) builds a runtime once and returns
+  `forRequest()`, which makes one request object: `caller` (`createCallerFactory(appRouter)`),
+  `trpc` (`createTRPCOptionsProxy` with the router, for query options and keys), a `queryClient`,
+  and `getContext`. The object reads the session once, on its first call, and builds the context
+  with `createTRPCContextInner`. Each call goes through the same procedure chain as over HTTP, so it
+  gets the same session check and transaction boundary. No procedure reads the request: a context
+  without `req` and `res` is served like any other. The app does not call it yet.
 
 ### Errors and logging
 

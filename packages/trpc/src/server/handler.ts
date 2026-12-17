@@ -1,4 +1,3 @@
-import { DatabaseSession } from '@hux/datasource'
 import { AnyTRPCRouter } from '@trpc/server'
 import { fetchRequestHandler } from '@trpc/server/adapters/fetch'
 
@@ -6,16 +5,15 @@ import { Effect } from 'effect'
 
 import { TRPC_MAX_BATCH_SIZE } from '../limits'
 import type { TRPCSessionFn } from './createContext'
-import { createTRPCRuntime } from './createRuntime'
+import { type TRPCRuntimeDependencies, createTRPCRuntime } from './createRuntime'
 import { REQUEST_MAX_BYTES, limitRequestBody } from './requestLimit'
 import { createTRPCContext, logTRPCHandlerError } from './trpc'
 
-export interface CreateTRPCFetchHandlerOptions<TRouter extends AnyTRPCRouter> {
+export interface CreateTRPCFetchHandlerOptions<TRouter extends AnyTRPCRouter>
+  extends TRPCRuntimeDependencies {
   /** The path the handler is mounted on, such as `/api/trpc`. */
   endpoint: string
   router: TRouter
-  /** What each mutation opens its transaction on: the root database in the app. */
-  database: DatabaseSession
   /** Reads the session of the request being handled. */
   auth: TRPCSessionFn
 }
@@ -37,8 +35,8 @@ type CreateContext = Effect.Success<typeof createTRPCContext>
 export function createTRPCFetchHandler<TRouter extends AnyTRPCRouter>(
   options: CreateTRPCFetchHandlerOptions<TRouter>,
 ) {
-  const { endpoint, router, database, auth } = options
-  const runtime = createTRPCRuntime({ database, auth })
+  const { endpoint, router, auth, ...dependencies } = options
+  const runtime = createTRPCRuntime({ ...dependencies, auth })
   let contextFactory: Promise<CreateContext> | undefined
 
   const getCreateContext = () => {
