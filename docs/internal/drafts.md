@@ -496,6 +496,7 @@ fall back to the slot's default, the new draft's app bar.
 | The id                                                                                   | `draft.get`                           | Page, app bar and sidebar                                                                                  | Title                    |
 | ---------------------------------------------------------------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------ |
 | Malformed (not a ULID by `ID` from `@hux/datasource`, the rule `draft.get`'s input uses) | not called                            | `notFound()`                                                                                               | Page not found — Huxtrix |
+| A ULID in lower or mixed case                                                            | not called                            | `permanentRedirect` (308) to the same step of the upper-case id                                            | —                        |
 | The author's draft                                                                       | `draft`                               | the scope opens it with `loaded`                                                                           | Create — Huxtrix         |
 | Held by no one                                                                           | `none`                                | the scope opens an empty draft at this id, revision 0                                                      | Create — Huxtrix         |
 | The author published from it                                                             | `published`                           | `redirect(Links.post(...))`: `/<username>/<slug>` for an article, `/<username>/<post id>` for a short post | Create — Huxtrix         |
@@ -507,9 +508,17 @@ fall back to the slot's default, the new draft's app bar.
 The id is checked before the call, so a malformed one never reaches the API and no zod message (an
 in-process `BAD_REQUEST` carries zod's issue list as its message) reaches Next's log. A `NOT_FOUND`
 with any other reason, and every other failure, is a `ServerCallError`: a fixed message and no
-cause. The title is never the draft's. `enterDraftRoute(id)` makes the interrupts; every file calls
-it, so no slot renders a draft the page refused. The username of a published draft is the session
-user's, read with `getSessionUser()` from the query client the root layout has already filled.
+cause. The title is never the draft's. `enterDraftRoute(id, step)` makes the interrupts; every file
+calls it with its route's step, so no slot renders a draft the page refused, and all of them send
+another spelling to the same place.
+
+An id has one spelling: a ULID in upper case, as `ulid()` makes it. `ID` in
+`packages/datasource/src/entities/base.ts` accepts only that, so `draft.get`, `draft.save`,
+`draft.delete` and every other input that names a row refuse `01jf…` as malformed (`BAD_REQUEST`),
+and no row can be created or addressed at a lower-case id. The route sends a lower- or mixed-case id
+to the upper-case one before any call, so an old or retyped link still opens the draft. The username
+of a published draft is the session user's, read with `getSessionUser()` from the query client the
+root layout has already filled.
 
 `create/layout.tsx` reads `space.list` in process
 ([`spaces-prefetch.ts`](../../apps/www/src/app/create/spaces-prefetch.ts)) into a query client of
@@ -599,7 +608,6 @@ constraint's name.
   is bounded by the author's own concurrency.
 - No rate limiter: one author can hold several pooled connections with parallel saves. A follow-up.
 - The stored revision is an int4. It reaches its limit after 68 years of a save every second.
-- `z.ulid()` accepts lower case, so two ids differing only in case are two drafts.
 - On Vercel the platform refuses a request over 4.5 MB itself, with a 413 that is not shaped as a
   tRPC answer.
 

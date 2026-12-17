@@ -387,6 +387,17 @@ describe('draft.save: refusals', () => {
     await expect(save(draftSave('not-a-ulid'))).rejects.toMatchObject({ code: 'BAD_REQUEST' })
   })
 
+  test("refuses the author's own id spelled in lower case as BAD_REQUEST, and writes nothing", async ({
+    tx,
+  }) => {
+    const { user, save, stored } = await setup(tx)
+    const draft = await insertDraft(tx, user.id, { title: 'Real' })
+    const lower = draft.id.toLowerCase()
+
+    await expect(save(draftSave(lower))).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    expect(await stored(lower)).toBeUndefined()
+  })
+
   test(`a body of exactly ${DRAFT_BODY_MAX_BYTES} bytes saves; one byte more is draft-too-large`, async ({
     tx,
   }) => {

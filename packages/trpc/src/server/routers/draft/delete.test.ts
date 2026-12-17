@@ -77,6 +77,16 @@ describe('draft.delete', () => {
     })
   })
 
+  test("refuses the author's own id spelled in lower case as BAD_REQUEST", async ({ tx }) => {
+    const user = await insertUser(tx)
+    const draft = await insertDraft(tx, user.id)
+    const caller = await callerOf(tx, user)
+
+    await expect(caller.draft.delete({ id: draft.id.toLowerCase() })).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+    })
+  })
+
   test('signed out, answers UNAUTHORIZED', async ({ tx }) => {
     const caller = await callerOf(tx, null)
     await expect(caller.draft.delete({ id: ulid() })).rejects.toMatchObject({
