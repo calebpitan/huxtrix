@@ -21,4 +21,9 @@ export const BaseEntity = z.object({
   ...TimestampEntity.shape,
 })
 
-export const ID = z.ulid()
+/**
+ * An id as the app writes it: a ULID in upper case, as `ulid()` makes it. `z.ulid()` alone also
+ * takes lower case, which would let one id be two rows (a draft saved at `01jf…` beside `01JF…`),
+ * so every input that names a row is checked with this.
+ */
+export const ID = z.ulid().regex(/^[0-9A-Z]{26}$/, { message: 'An id is written in upper case' })

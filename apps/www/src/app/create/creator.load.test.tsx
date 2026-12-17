@@ -74,10 +74,34 @@ test('a loaded short post opens in the post composer with its text', () => {
   expect(screen.getByText('Saved words.')).toBeTruthy()
 })
 
-test('a body the editor cannot open shows the notice, and no editor', () => {
-  renderCreator({ ...loaded, bodyFormat: 99 })
+test.for(['an article', 'a short post'] as const)(
+  'a body the editor cannot open, in %s: the notice names the draft, and nothing else is offered',
+  (kind) => {
+    renderCreator({ ...loaded, type: kind === 'an article' ? 'article' : 'post', bodyFormat: 99 })
 
-  expect(screen.getByRole('heading', { name: "This draft can't be opened here" })).toBeTruthy()
-  expect(screen.queryByText('Saved words.')).toBeNull()
-  expect(document.querySelector('[data-slate-editor]')).toBeNull()
+    expect(
+      screen.getByRole('heading', { name: '“A saved title” can’t be opened here' }),
+    ).toBeTruthy()
+    expect(screen.queryByText('Saved words.')).toBeNull()
+    expect(document.querySelector('[data-slate-editor]')).toBeNull()
+    // No type switch, Preview, Save draft, Next or Post; no word count.
+    expect(screen.queryAllByRole('button')).toEqual([])
+    expect(screen.queryByText(/\bwords?\b/)).toBeNull()
+  },
+)
+
+// jsdom lays nothing out, so this pins the rule that keeps the page from scrolling sideways rather
+// than measuring a width; the widths are checked in a browser.
+test('the notice heading carries [overflow-wrap:anywhere] and its section min-w-0, for a title with a long unbroken run (class pinned: jsdom cannot measure layout)', () => {
+  renderCreator({ ...loaded, title: `${'a_'.repeat(48)} and more`, bodyFormat: 99 })
+
+  const heading = screen.getByRole('heading', { name: /can’t be opened here$/ })
+  expect(heading.className).toContain('[overflow-wrap:anywhere]')
+  expect(heading.closest('section')?.className).toContain('min-w-0')
+})
+
+test('an untitled draft the editor cannot open is "This draft"', () => {
+  renderCreator({ ...loaded, title: '', bodyFormat: 99 })
+
+  expect(screen.getByRole('heading', { name: 'This draft can’t be opened here' })).toBeTruthy()
 })

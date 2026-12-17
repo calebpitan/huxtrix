@@ -351,7 +351,10 @@ React's `cache` memoises only inside a Server Component render, under the `react
 In a test it is a pass-through, so a test cannot see that `getSession` or `getServerTRPC` is read
 once per render. `apps/www/src/lib/request-cache.test.ts` mocks `cache` with a stand-in that
 memoises until the test starts a new render, and checks both: one read per render, a new one for the
-next. Removing `cache` from either module fails it.
+next. Removing `cache` from either module fails it. The stand-in is `renderCache()` in
+`apps/www/test/render-cache.ts`; `apps/www/src/app/create/draft-route.cache.test.ts` uses it too, to
+check that one render of `/create/<id>` (the page, its metadata and both slots) calls `draft.get`
+once.
 
 ### Server routes and Next's interrupts
 

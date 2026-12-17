@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import type { Draft } from '@/compositions/editor/TextEditorProvider'
+import type { DraftBodyIssue } from '@/compositions/editor/draft-store'
 
 import { EditorTestProvider } from '../../../test/editor'
 import { mockNextNavigation, router, setNavigation } from '../../../test/next-navigation'
@@ -32,10 +33,15 @@ afterEach(() => {
   requestPublish.mockReset()
 })
 
-function renderAppBar(pathname: string, draft: Partial<Draft>, draftId: string | null = null) {
+function renderAppBar(
+  pathname: string,
+  draft: Partial<Draft>,
+  draftId: string | null = null,
+  bodyIssue?: DraftBodyIssue,
+) {
   setNavigation({ pathname })
   render(
-    <EditorTestProvider draft={draft} draftId={draftId}>
+    <EditorTestProvider draft={draft} draftId={draftId} bodyIssue={bodyIssue}>
       <CreatorAppBar />
     </EditorTestProvider>,
   )
@@ -81,5 +87,18 @@ test.for([
 
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
     expect(router.push).toHaveBeenCalledExactlyOnceWith(back)
+  },
+)
+
+test.for([
+  ['an article', `/create/${id}`, 'Cancel', 'article'],
+  ['a short post', `/create/${id}`, 'Cancel', 'post'],
+  ['an article', `/create/${id}/publish`, 'Back', 'article'],
+] as const)(
+  'a draft the editor cannot open, %s on %s, offers only %s',
+  ([, pathname, way, type]) => {
+    renderAppBar(pathname, { type, title: 'T', body: '' }, id, 'unreadable')
+
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([way])
   },
 )

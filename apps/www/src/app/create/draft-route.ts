@@ -7,7 +7,7 @@ import { type DraftReadEntity, errorReasonOf } from '@hux/trpc'
 import { TRPCError } from '@trpc/server'
 
 import type { Metadata } from 'next'
-import { notFound, redirect, unauthorized } from 'next/navigation'
+import { notFound, permanentRedirect, redirect, unauthorized } from 'next/navigation'
 
 import type { LoadedDraft } from '@/compositions/editor/loaded-draft'
 import { notFoundMetadata, unauthorizedMetadata } from '@/compositions/error/metadata'
@@ -15,6 +15,8 @@ import { getSessionUser } from '@/lib/datasource/user'
 import { Links } from '@/lib/links'
 import { ServerCallError, classifyRefusal } from '@/lib/trpc/refusal'
 import { getServerTRPC } from '@/lib/trpc/server'
+
+import { type CreateRoute, createPaths } from './paths'
 
 /** What `/create/<id>` shows for an id. */
 export type DraftRoute =
@@ -24,6 +26,8 @@ export type DraftRoute =
   | { kind: 'new' }
   /** The author published a post from this id: their post's page. */
   | { kind: 'published'; path: string }
+  /** A ULID in another case than upper: the same step of `draftId`, its one spelling. */
+  | { kind: 'respelled'; draftId: string }
   /** A malformed id, an id someone else holds, or a published post whose author has no username. */
   | { kind: 'not-found' }
   | { kind: 'signed-out' }
@@ -51,8 +55,10 @@ function loadedFrom(draft: DraftReadEntity): LoadedDraft {
 
 async function readDraft(draftId: string): Promise<DraftRoute> {
   // The rule draft.get's input uses: a malformed id never reaches the API, so no zod message is
-  // thrown in the render.
-  if (!ID.safeParse(draftId).success) return { kind: 'not-found' }
+  // thrown in the render. An id has one spelling, upper case; another goes to it before any call.
+  const spelling = draftId.toUpperCase()
+  if (!ID.safeParse(spelling).success) return { kind: 'not-found' }
+  if (spelling !== draftId) return { kind: 'respelled', draftId: spelling }
 
   const { caller } = getServerTRPC()
   let result
@@ -84,11 +90,15 @@ async function readDraft(draftId: string): Promise<DraftRoute> {
 export const readDraftRoute = cache(readDraft)
 
 /**
- * The draft for a `/create/<draftId>` page or slot, or the route's interrupt: the 401 page, the
- * 404 page, or a redirect to the published post. Every one of them calls it, so no slot renders a
- * draft the page refused.
+ * The draft for a page or slot of `step` (`/create/<draftId>` or `/create/<draftId>/publish`), or
+ * the route's interrupt: the 401 page, the 404 page, a redirect to the published post, or a
+ * permanent redirect to the same step of the id's upper-case spelling. Every one of them calls it,
+ * so no slot renders a draft the page refused.
  */
-export async function enterDraftRoute(draftId: string): Promise<OpenDraftRoute> {
+export async function enterDraftRoute(
+  draftId: string,
+  step: CreateRoute['step'],
+): Promise<OpenDraftRoute> {
   const route = await readDraftRoute(draftId)
   switch (route.kind) {
     case 'signed-out':
@@ -97,6 +107,10 @@ export async function enterDraftRoute(draftId: string): Promise<OpenDraftRoute> 
       return notFound()
     case 'published':
       return redirect(route.path)
+    case 'respelled': {
+      const paths = createPaths(route.draftId)
+      return permanentRedirect(step === 'publish' ? paths.publish : paths.edit)
+    }
     default:
       return route
   }

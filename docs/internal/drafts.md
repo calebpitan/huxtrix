@@ -472,9 +472,18 @@ returned into a session copy (`copyFromLoaded`):
 When the body is unreadable, the session's `bodyIssue` is `unreadable`, `useTextEditor()` returns
 it, and [`creator.tsx`](../../apps/www/src/app/create/creator.tsx) shows
 [`DraftBodyUnreadable`](../../apps/www/src/app/create/DraftBodyUnreadable.tsx) in place of the
-editor: "This draft can't be opened here. Its text was saved in a form this page can't read. Nothing
-has been changed." The title and the other fields load as usual. Autosave (#71) must not save a
-session whose `bodyIssue` is set: its body is `''`, not what the server holds.
+editor: "“Title” can’t be opened here" (or "This draft" when it has no title), "Its text was saved
+in a form this page can’t read. Nothing has been changed." The title and the other fields load as
+usual. Autosave (#71) must not save a session whose `bodyIssue` is set: its body is `''`, not what
+the server holds.
+
+Such a draft is inert. `useDraftOpenable()`, in the notice's file, is the one place that decides it,
+and every create control reads it: the page shows the notice and nothing else (no type switch, word
+count, Preview, Save draft, Next or Post), the sidebar shows no panel, the app bar offers only
+Cancel or Back, the controller's `save` and `post` handlers do nothing, and `/create/<id>/publish`
+goes to `/create/<id>` (as a short post's does), with nothing beside it meanwhile. Each of those
+could otherwise write over a body the page never read. The copy lives in
+[`DraftBodyUnreadable.tsx`](../../apps/www/src/app/create/DraftBodyUnreadable.tsx).
 
 The body crosses to the browser as the stored node array, not as a JSON string. Measured with a 500
 KB body: the array is 500,011 bytes in the payload, the string 566,681 (12% more, from the escaped
@@ -496,6 +505,7 @@ fall back to the slot's default, the new draft's app bar.
 | The id                                                                                   | `draft.get`                           | Page, app bar and sidebar                                                                                  | Title                    |
 | ---------------------------------------------------------------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------ |
 | Malformed (not a ULID by `ID` from `@hux/datasource`, the rule `draft.get`'s input uses) | not called                            | `notFound()`                                                                                               | Page not found — Huxtrix |
+| A ULID in lower or mixed case                                                            | not called                            | `permanentRedirect` (308) to the same step of the upper-case id                                            | —                        |
 | The author's draft                                                                       | `draft`                               | the scope opens it with `loaded`                                                                           | Create — Huxtrix         |
 | Held by no one                                                                           | `none`                                | the scope opens an empty draft at this id, revision 0                                                      | Create — Huxtrix         |
 | The author published from it                                                             | `published`                           | `redirect(Links.post(...))`: `/<username>/<slug>` for an article, `/<username>/<post id>` for a short post | Create — Huxtrix         |
@@ -507,9 +517,17 @@ fall back to the slot's default, the new draft's app bar.
 The id is checked before the call, so a malformed one never reaches the API and no zod message (an
 in-process `BAD_REQUEST` carries zod's issue list as its message) reaches Next's log. A `NOT_FOUND`
 with any other reason, and every other failure, is a `ServerCallError`: a fixed message and no
-cause. The title is never the draft's. `enterDraftRoute(id)` makes the interrupts; every file calls
-it, so no slot renders a draft the page refused. The username of a published draft is the session
-user's, read with `getSessionUser()` from the query client the root layout has already filled.
+cause. The title is never the draft's. `enterDraftRoute(id, step)` makes the interrupts; every file
+calls it with its route's step, so no slot renders a draft the page refused, and all of them send
+another spelling to the same place.
+
+An id has one spelling: a ULID in upper case, as `ulid()` makes it. `ID` in
+`packages/datasource/src/entities/base.ts` accepts only that, so `draft.get`, `draft.save`,
+`draft.delete` and every other input that names a row refuse `01jf…` as malformed (`BAD_REQUEST`),
+and no row can be created or addressed at a lower-case id. The route sends a lower- or mixed-case id
+to the upper-case one before any call, so an old or retyped link still opens the draft. The username
+of a published draft is the session user's, read with `getSessionUser()` from the query client the
+root layout has already filled.
 
 `create/layout.tsx` reads `space.list` in process
 ([`spaces-prefetch.ts`](../../apps/www/src/app/create/spaces-prefetch.ts)) into a query client of
@@ -599,7 +617,6 @@ constraint's name.
   is bounded by the author's own concurrency.
 - No rate limiter: one author can hold several pooled connections with parallel saves. A follow-up.
 - The stored revision is an int4. It reaches its limit after 68 years of a save every second.
-- `z.ulid()` accepts lower case, so two ids differing only in case are two drafts.
 - On Vercel the platform refuses a request over 4.5 MB itself, with a 413 that is not shaped as a
   tRPC answer.
 
