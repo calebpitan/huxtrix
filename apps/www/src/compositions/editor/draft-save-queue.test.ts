@@ -1,0 +1,808 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+
+import {
+  DraftSaveQueue,
+  type DraftSaveQueueOptions,
+  type DraftSaveSource,
+  type DraftSaveStatus,
+  REQUEST_TIMEOUT_MS,
+  RETRY_BASE_MS,
+  RETRY_MAX_MS,
+  SAVE_DELAY_MS,
+  SAVE_MAX_WAIT_MS,
+  type SaveOutcome,
+  type SaveRequest,
+  type StopReason,
+} from './draft-save-queue'
+import { utf8Length } from './saved-body'
+import { NEW_DRAFT_FIELDS, SAVED_FIELDS, type SavedFields } from './saved-fields'
+import { createSavedRevisions } from './saved-revisions'
+
+const ID = '01JF0000000000000000000000'
+
+const paragraph = (text: string) => ({ type: 'p', children: [{ text }] })
+
+interface Call {
+  request: SaveRequest
+  /** A deep copy taken when the request left */
+  sent: SaveRequest
+  signal: AbortSignal
+  answer: (outcome: SaveOutcome) => Promise<void>
+  fail: (error: Error) => Promise<void>
+  answered: boolean
+}
+
+/** Lets the promise callbacks run, and the timers due now. */
+const settle = () => vi.advanceTimersByTimeAsync(0)
+
+let harness: ReturnType<typeof createHarness>
+
+function createHarness(
+  options: {
+    draftId?: string | null
+    revision?: number
+    confirmed?: SavedFields
+    bodyLimits?: DraftSaveQueueOptions['bodyLimits']
+    keepaliveMaxBytes?: number
+    random?: number
+  } = {},
+) {
+  const revision = options.revision ?? 0
+  const confirmed = options.confirmed ?? { ...NEW_DRAFT_FIELDS }
+  const { body: confirmedBody, ...confirmedFields } = confirmed
+  const source: DraftSaveSource = { fields: { ...confirmedFields }, body: confirmedBody }
+
+  const calls: Call[] = []
+  let concurrent = 0
+  let maxConcurrent = 0
+  let online = true
+  const onlineListeners = new Set<() => void>()
+  let saveIds = 0
+  let reads = 0
+  const record = createSavedRevisions(null)
+  const onSaved = vi.fn()
+
+  const queue = new DraftSaveQueue({
+    draftId: options.draftId === undefined ? ID : options.draftId,
+    revision,
+    confirmed,
+    read: () => {
+      reads++
+      return { fields: { ...source.fields }, body: source.body }
+    },
+    bodyLimits: options.bodyLimits ?? { maxBytes: 1_000_000, maxDepth: 64 },
+    keepaliveMaxBytes: options.keepaliveMaxBytes ?? 65_536,
+    record,
+    onSaved,
+    env: {
+      isOnline: () => online,
+      onOnline: (listener) => {
+        onlineListeners.add(listener)
+        return () => onlineListeners.delete(listener)
+      },
+      random: () => options.random ?? 0.5,
+      newSaveId: () => `save-${++saveIds}`,
+    },
+    transport: {
+      send: (request, { signal }) => {
+        concurrent++
+        maxConcurrent = Math.max(maxConcurrent, concurrent)
+        return new Promise<SaveOutcome>((resolve, reject) => {
+          const call: Call = {
+            request,
+            sent: structuredClone(request),
+            signal,
+            answered: false,
+            answer: async (outcome) => {
+              if (!call.answered) concurrent--
+              call.answered = true
+              resolve(outcome)
+              await settle()
+            },
+            fail: async (error: Error) => {
+              if (!call.answered) concurrent--
+              call.answered = true
+              reject(error)
+              await settle()
+            },
+          }
+          // An aborted request no longer counts as in flight.
+          signal.addEventListener('abort', () => {
+            if (!call.answered) {
+              call.answered = true
+              concurrent--
+            }
+          })
+          calls.push(call)
+        })
+      },
+    },
+  })
+
+  const statuses: DraftSaveStatus[] = []
+  queue.subscribe(() => statuses.push(queue.getStatus()))
+
+  return {
+    queue,
+    source,
+    calls,
+    record,
+    onSaved,
+    statuses,
+    get reads() {
+      return reads
+    },
+    get maxConcurrent() {
+      return maxConcurrent
+    },
+    setOnline(value: boolean) {
+      online = value
+      if (value) for (const listener of [...onlineListeners]) listener()
+    },
+    get onlineListeners() {
+      return onlineListeners.size
+    },
+    /** Changes one field and tells the queue */
+    change<K extends keyof DraftSaveSource['fields']>(
+      name: K,
+      value: DraftSaveSource['fields'][K],
+    ) {
+      source.fields[name] = value
+      queue.markChanged(name)
+    },
+    changeBody(value: unknown) {
+      source.body = value
+      queue.markChanged('body')
+    },
+    last(): Call {
+      const call = calls.at(-1)
+      if (!call) throw new Error('no request was sent')
+      return call
+    },
+    saved(revision: number, created = false): SaveOutcome {
+      return { kind: 'saved', id: ID, revision, created }
+    },
+  }
+}
+
+/** A queue for a draft the server holds at revision 1, with a title and a body */
+function savedDraft(options: Parameters<typeof createHarness>[0] = {}) {
+  return createHarness({
+    revision: 1,
+    confirmed: { ...NEW_DRAFT_FIELDS, title: 'Title', body: [paragraph('one')] },
+    ...options,
+  })
+}
+
+beforeEach(() => {
+  vi.useFakeTimers()
+})
+
+afterEach(() => {
+  // Every test: never two requests in flight, and no request carries anything but saved fields.
+  expect(harness.maxConcurrent).toBeLessThanOrEqual(1)
+  for (const call of harness.calls) {
+    for (const [key, value] of Object.entries(call.request.changes)) {
+      expect(SAVED_FIELDS).toContain(key)
+      expect(value).not.toBeUndefined()
+    }
+    expect(Object.keys(call.request).sort()).toEqual(['baseRevision', 'changes', 'id', 'saveId'])
+  }
+  vi.useRealTimers()
+})
+
+describe('timing', () => {
+  test('a change is sent 3 s after the last change; a second change at 2 s moves it to 5 s', async () => {
+    harness = savedDraft()
+    harness.change('title', 'A')
+    await vi.advanceTimersByTimeAsync(2_000)
+    harness.change('title', 'AB')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS - 1)
+    expect(harness.calls).toHaveLength(0)
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(harness.calls).toHaveLength(1)
+    expect(harness.last().request.changes).toEqual({ title: 'AB' })
+  })
+
+  test('typing without a pause sends at least every 60 s', async () => {
+    harness = savedDraft()
+    for (let elapsed = 0; elapsed < SAVE_MAX_WAIT_MS; elapsed += 1_000) {
+      harness.changeBody([paragraph(`one ${elapsed}`)])
+      await vi.advanceTimersByTimeAsync(1_000)
+    }
+    expect(harness.calls).toHaveLength(1)
+  })
+
+  test('nothing is read or serialised per change: only when a request is built', async () => {
+    harness = savedDraft()
+    for (let index = 0; index < 100; index++) harness.changeBody([paragraph(`x${index}`)])
+    expect(harness.reads).toBe(0)
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.reads).toBe(1)
+  })
+
+  test('the status notifies on a change of phase only: 100 changes, one notification', () => {
+    harness = savedDraft()
+    for (let index = 0; index < 100; index++) harness.change('title', `t${index}`)
+    expect(harness.statuses.map((status) => status.phase)).toEqual(['waiting'])
+  })
+})
+
+describe('one request at a time', () => {
+  test('changes during a request are merged into one next request, sent when it answers', async () => {
+    harness = savedDraft()
+    harness.change('title', 'A')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.queue.getStatus().phase).toBe('saving')
+
+    harness.change('subtitle', 'S')
+    harness.change('title', 'AB')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS * 5)
+    expect(harness.calls).toHaveLength(1)
+    expect(harness.queue.getStatus()).toMatchObject({ phase: 'saving', unsaved: true })
+
+    await harness.calls[0]?.answer(harness.saved(2))
+    // The changes were made long ago: they go at once, on the answered revision.
+    expect(harness.calls).toHaveLength(2)
+    expect(harness.last().request).toMatchObject({
+      baseRevision: 2,
+      changes: { title: 'AB', subtitle: 'S' },
+    })
+  })
+
+  test('on saved the base moves to the answered revision, and changes wait their delay', async () => {
+    harness = savedDraft()
+    harness.change('title', 'A')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    harness.change('title', 'AB')
+    await harness.last().answer(harness.saved(7))
+    expect(harness.calls).toHaveLength(1)
+
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.last().request).toMatchObject({ baseRevision: 7, changes: { title: 'AB' } })
+    expect(harness.queue.revision).toBe(7)
+  })
+
+  test('two changes that cancel out send nothing, and the status returns to saved', async () => {
+    harness = savedDraft()
+    harness.change('title', 'Other')
+    harness.change('title', 'Title')
+    harness.changeBody([{ children: [{ text: 'one' }], type: 'p' }])
+    expect(harness.queue.getStatus().phase).toBe('waiting')
+
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.calls).toHaveLength(0)
+    expect(harness.queue.getStatus()).toMatchObject({ phase: 'saved', unsaved: false })
+  })
+})
+
+describe('the identical retry', () => {
+  test('a retry sends the same request object; new changes go in the next one, on the answered revision', async () => {
+    harness = savedDraft()
+    harness.change('title', 'A')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    const first = harness.last()
+    await first.answer({ kind: 'retry' })
+    expect(harness.queue.getStatus().phase).toBe('failed')
+
+    harness.change('title', 'AB')
+    await vi.advanceTimersByTimeAsync(RETRY_BASE_MS)
+    const second = harness.last()
+    expect(second.request).toBe(first.request)
+    expect(second.request).toEqual(first.sent)
+    expect(Object.isFrozen(second.request)).toBe(true)
+    expect(Object.isFrozen(second.request.changes)).toBe(true)
+
+    // The first attempt had landed: the server answers the repeat with that write's revision.
+    await second.answer(harness.saved(2))
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.calls).toHaveLength(3)
+    expect(harness.last().request).toMatchObject({
+      baseRevision: 2,
+      changes: { title: 'AB' },
+      saveId: 'save-2',
+    })
+  })
+
+  test('a thrown error counts as no answer', async () => {
+    harness = savedDraft()
+    harness.change('title', 'A')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    await harness.last().fail(new TypeError('Failed to fetch'))
+    expect(harness.queue.getStatus().phase).toBe('failed')
+  })
+
+  test('no answer within 30 s: aborted and retried, identical; the late answer is ignored', async () => {
+    harness = savedDraft()
+    harness.change('title', 'A')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    const first = harness.last()
+
+    await vi.advanceTimersByTimeAsync(29_999)
+    expect(first.signal.aborted).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(REQUEST_TIMEOUT_MS).toBe(30_000)
+    expect(first.signal.aborted).toBe(true)
+    expect(harness.queue.getStatus().phase).toBe('failed')
+
+    await vi.advanceTimersByTimeAsync(RETRY_BASE_MS)
+    expect(harness.calls).toHaveLength(2)
+    expect(harness.last().request).toBe(first.request)
+
+    await first.answer(harness.saved(9))
+    expect(harness.queue.getStatus().phase).toBe('saving')
+    expect(harness.queue.revision).toBe(1)
+  })
+
+  test('backoff doubles from 1 s and stops at 30 s', async () => {
+    harness = savedDraft()
+    harness.change('title', 'A')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    await harness.last().answer({ kind: 'retry' })
+
+    const waits: number[] = []
+    for (let attempt = 0; attempt < 7; attempt++) {
+      const before = harness.calls.length
+      let waited = 0
+      while (harness.calls.length === before) {
+        await vi.advanceTimersByTimeAsync(100)
+        waited += 100
+      }
+      waits.push(waited)
+      await harness.last().answer({ kind: 'retry' })
+    }
+
+    expect(waits).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, RETRY_MAX_MS, RETRY_MAX_MS])
+  })
+
+  test.each([
+    [0, RETRY_BASE_MS * 0.8],
+    [0.75, RETRY_BASE_MS * 1.1],
+  ])(
+    'the jitter moves each wait by at most a fifth: random %d waits %d ms',
+    async (random, wait) => {
+      harness = savedDraft({ random })
+      harness.change('title', 'A')
+      await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+      await harness.last().answer({ kind: 'retry' })
+
+      await vi.advanceTimersByTimeAsync(wait - 1)
+      expect(harness.calls).toHaveLength(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(harness.calls).toHaveLength(2)
+    },
+  )
+})
+
+describe('failures', () => {
+  test('a retryable answer keeps retrying until saved', async () => {
+    harness = savedDraft()
+    harness.change('title', 'A')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    await harness.last().answer({ kind: 'retry' })
+    await vi.advanceTimersByTimeAsync(RETRY_BASE_MS)
+    await harness.last().answer(harness.saved(2))
+    expect(harness.queue.getStatus()).toMatchObject({ phase: 'saved', revision: 2, unsaved: false })
+  })
+
+  const reasons: StopReason[] = [
+    'conflict',
+    'signed-out',
+    'draft-not-found',
+    'draft-published',
+    'draft-too-large',
+    'request-too-large',
+    'draft-body-too-deep',
+    'input-too-deep',
+    'draft-space-not-found',
+    'draft-image-not-usable',
+    'draft-limit-reached',
+    'bad-input',
+  ]
+
+  test.each(reasons)('%s stops the queue and nothing retries it', async (reason) => {
+    harness = savedDraft()
+    harness.change('title', 'A')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    await harness.last().answer({ kind: 'refused', reason })
+
+    expect(harness.queue.getStatus()).toMatchObject({ phase: 'stopped', reason, unsaved: true })
+    // A change of a field that does not resume it, time, and coming online send nothing.
+    harness.change('rewardsEnabled', false)
+    harness.setOnline(true)
+    await vi.advanceTimersByTimeAsync(RETRY_MAX_MS * 4)
+    expect(harness.calls).toHaveLength(1)
+  })
+
+  test('a conflict keeps the server copy; nothing more is sent', async () => {
+    harness = savedDraft()
+    harness.change('title', 'A')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    const serverCopy = { revision: 3, title: 'Elsewhere' }
+    await harness.last().answer({ kind: 'refused', reason: 'conflict', conflict: serverCopy })
+
+    expect(harness.queue.getStatus()).toMatchObject({ reason: 'conflict', conflict: serverCopy })
+    harness.changeBody([paragraph('more')])
+    harness.queue.retry()
+    await harness.queue.flush()
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.calls).toHaveLength(1)
+  })
+
+  test('a retry answered with a conflict stops like any conflict', async () => {
+    harness = savedDraft()
+    harness.change('title', 'A')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    await harness.last().answer({ kind: 'retry' })
+    await vi.advanceTimersByTimeAsync(RETRY_BASE_MS)
+    await harness.last().answer({ kind: 'refused', reason: 'conflict', conflict: null })
+
+    expect(harness.queue.getStatus()).toMatchObject({ phase: 'stopped', reason: 'conflict' })
+    await vi.advanceTimersByTimeAsync(RETRY_MAX_MS * 4)
+    expect(harness.calls).toHaveLength(2)
+  })
+
+  test('rebase lifts a conflict; the next change is sent on the new base', async () => {
+    harness = savedDraft()
+    harness.change('title', 'A')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    await harness.last().answer({ kind: 'refused', reason: 'conflict' })
+
+    harness.queue.rebase({
+      revision: 3,
+      confirmed: { ...NEW_DRAFT_FIELDS, title: 'Elsewhere', body: [paragraph('one')] },
+    })
+    harness.queue.markChanged()
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.last().request).toMatchObject({ baseRevision: 3, changes: { title: 'A' } })
+  })
+
+  test('a space that no longer exists resumes when the space changes, not before', async () => {
+    harness = savedDraft()
+    harness.change('spaceId', 'gone')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    await harness.last().answer({ kind: 'refused', reason: 'draft-space-not-found' })
+
+    harness.change('title', 'Still stopped')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.calls).toHaveLength(1)
+
+    harness.change('spaceId', 'space-2')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.calls).toHaveLength(2)
+    expect(harness.last().request.changes).toEqual({ spaceId: 'space-2', title: 'Still stopped' })
+    expect(harness.last().request.saveId).not.toBe(harness.calls[0]?.request.saveId)
+  })
+
+  test('signed out stops; Try again sends a new request with what was refused', async () => {
+    harness = savedDraft()
+    harness.change('title', 'A')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    await harness.last().answer({ kind: 'refused', reason: 'signed-out' })
+    expect(harness.queue.getStatus().reason).toBe('signed-out')
+
+    harness.queue.retry()
+    await settle()
+    expect(harness.calls).toHaveLength(2)
+    expect(harness.last().request).toMatchObject({ baseRevision: 1, changes: { title: 'A' } })
+    expect(harness.last().request.saveId).not.toBe(harness.calls[0]?.request.saveId)
+  })
+
+  test('Try again on a failed request sends it at once, identical', async () => {
+    harness = savedDraft()
+    harness.change('title', 'A')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    await harness.last().answer({ kind: 'retry' })
+    harness.queue.retry()
+    await settle()
+    expect(harness.calls).toHaveLength(2)
+    expect(harness.last().request).toBe(harness.calls[0]?.request)
+  })
+})
+
+describe('offline', () => {
+  test('nothing is sent while offline; online sends at once', async () => {
+    harness = savedDraft()
+    harness.setOnline(false)
+    harness.change('title', 'A')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.calls).toHaveLength(0)
+    expect(harness.queue.getStatus()).toMatchObject({ phase: 'offline', unsaved: true })
+
+    harness.change('title', 'AB')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS * 10)
+    expect(harness.calls).toHaveLength(0)
+
+    harness.setOnline(true)
+    await settle()
+    expect(harness.calls).toHaveLength(1)
+    expect(harness.last().request.changes).toEqual({ title: 'AB' })
+    expect(harness.onlineListeners).toBe(0)
+  })
+
+  test('a failed request waits offline and goes first, identical, when back online', async () => {
+    harness = savedDraft()
+    harness.change('title', 'A')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    await harness.last().answer({ kind: 'retry' })
+    harness.setOnline(false)
+    await vi.advanceTimersByTimeAsync(RETRY_BASE_MS)
+    expect(harness.queue.getStatus().phase).toBe('offline')
+
+    harness.change('title', 'AB')
+    harness.setOnline(true)
+    await settle()
+    expect(harness.calls).toHaveLength(2)
+    expect(harness.last().request).toBe(harness.calls[0]?.request)
+  })
+})
+
+describe('what is sent', () => {
+  test('a first save sends every saved field on base 0; later saves send only what changed', async () => {
+    harness = createHarness()
+    harness.change('title', 'New')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.last().request).toEqual({
+      id: ID,
+      baseRevision: 0,
+      saveId: 'save-1',
+      changes: {
+        type: 'article',
+        title: 'New',
+        subtitle: '',
+        body: [],
+        spaceId: null,
+        tags: [],
+        visibility: 'everyone',
+        rewardsEnabled: true,
+      },
+    })
+    await harness.last().answer(harness.saved(1, true))
+    expect(harness.onSaved).toHaveBeenCalledWith({ id: ID, revision: 1, created: true })
+
+    harness.change('subtitle', 'Sub')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.last().request).toMatchObject({ baseRevision: 1, changes: { subtitle: 'Sub' } })
+  })
+
+  test('a new draft with no text is never sent: type, visibility, rewards and space alone', async () => {
+    harness = createHarness()
+    harness.change('type', 'post')
+    harness.change('visibility', 'space')
+    harness.change('rewardsEnabled', false)
+    harness.change('spaceId', 'space-1')
+    harness.changeBody([paragraph(''), paragraph('')])
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.calls).toHaveLength(0)
+    expect(harness.queue.getStatus()).toMatchObject({ phase: 'new', unsaved: false })
+  })
+
+  test('a new draft held for its id: nothing before, then one request on base 0', async () => {
+    harness = createHarness({ draftId: null })
+    harness.change('title', 'A')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS * 5)
+    expect(harness.calls).toHaveLength(0)
+    expect(harness.queue.getStatus().phase).toBe('waiting')
+
+    harness.queue.setId(ID)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(harness.calls).toHaveLength(1)
+    expect(harness.last().request).toMatchObject({ id: ID, baseRevision: 0 })
+    expect(() => harness.queue.setId('another')).toThrow()
+  })
+
+  test('no body is read while the session holds a body issue', async () => {
+    harness = savedDraft()
+    harness.source.body = undefined
+    harness.change('title', 'A')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.last().request.changes).toEqual({ title: 'A' })
+  })
+
+  test('a body equal but for key order is not sent', async () => {
+    harness = savedDraft({
+      confirmed: {
+        ...NEW_DRAFT_FIELDS,
+        title: 'Title',
+        body: [{ children: [{ text: 'one' }], type: 'p' }],
+      },
+    })
+    harness.changeBody([paragraph('one')])
+    harness.change('title', 'T2')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.last().request.changes).toEqual({ title: 'T2' })
+  })
+
+  test('a blob image alone changes nothing that is sent', async () => {
+    harness = savedDraft()
+    harness.changeBody([
+      paragraph('one'),
+      { type: 'img', url: 'blob:x/1', children: [{ text: '' }] },
+    ])
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.calls).toHaveLength(0)
+    expect(harness.queue.getStatus().phase).toBe('saved')
+  })
+})
+
+describe('body limits', () => {
+  test('a body over the byte limit is not sent; the stop names it; shortening resumes', async () => {
+    harness = savedDraft({ bodyLimits: { maxBytes: 100, maxDepth: 64 } })
+    harness.changeBody([paragraph('x'.repeat(200))])
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.calls).toHaveLength(0)
+    expect(harness.queue.getStatus()).toMatchObject({ phase: 'stopped', reason: 'draft-too-large' })
+
+    harness.change('title', 'not a fix')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.calls).toHaveLength(0)
+
+    harness.changeBody([paragraph('short')])
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.calls).toHaveLength(1)
+    expect(harness.last().request.changes).toEqual({
+      title: 'not a fix',
+      body: [paragraph('short')],
+    })
+  })
+
+  test('a body deeper than the limit is not sent; flattening resumes', async () => {
+    harness = savedDraft({ bodyLimits: { maxBytes: 10_000, maxDepth: 4 } })
+    harness.changeBody([{ type: 'blockquote', children: [paragraph('deep')] }])
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.queue.getStatus()).toMatchObject({ reason: 'draft-body-too-deep' })
+    expect(harness.calls).toHaveLength(0)
+
+    harness.changeBody([paragraph('flat')])
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.calls).toHaveLength(1)
+  })
+})
+
+describe('flush', () => {
+  test('nothing pending resolves at once', async () => {
+    harness = savedDraft()
+    await expect(harness.queue.flush()).resolves.toEqual({ ok: true })
+  })
+
+  test('a waiting change goes at once and the flush resolves when it is saved', async () => {
+    harness = savedDraft()
+    harness.change('title', 'A')
+    const flushed = harness.queue.flush()
+    await settle()
+    expect(harness.calls).toHaveLength(1)
+    await harness.last().answer(harness.saved(2))
+    await expect(flushed).resolves.toEqual({ ok: true })
+  })
+
+  test('with a request in flight, the waiting changes go right after it, then it resolves', async () => {
+    harness = savedDraft()
+    harness.change('title', 'A')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    harness.change('title', 'AB')
+    const flushed = harness.queue.flush()
+    let result: unknown
+    void flushed.then((value) => (result = value))
+
+    expect(harness.calls).toHaveLength(1)
+    await harness.last().answer(harness.saved(2))
+    expect(harness.calls).toHaveLength(2)
+    expect(result).toBeUndefined()
+
+    await harness.last().answer(harness.saved(3))
+    expect(result).toEqual({ ok: true })
+  })
+
+  test('a backoff retry goes at once, identical', async () => {
+    harness = savedDraft()
+    harness.change('title', 'A')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    await harness.last().answer({ kind: 'retry' })
+    void harness.queue.flush()
+    await settle()
+    expect(harness.calls).toHaveLength(2)
+    expect(harness.last().request).toBe(harness.calls[0]?.request)
+  })
+
+  test('reports a failed attempt, offline, a stop, and its timeout', async () => {
+    harness = savedDraft()
+    harness.change('title', 'A')
+    const failed = harness.queue.flush()
+    await settle()
+    await harness.last().answer({ kind: 'retry' })
+    await expect(failed).resolves.toEqual({ ok: false, reason: 'failed' })
+
+    harness.setOnline(false)
+    await expect(harness.queue.flush()).resolves.toEqual({ ok: false, reason: 'offline' })
+
+    harness.setOnline(true)
+    await settle()
+    await harness.last().answer({ kind: 'refused', reason: 'bad-input' })
+    await expect(harness.queue.flush()).resolves.toEqual({ ok: false, reason: 'stopped' })
+
+    const slow = savedDraft()
+    harness = slow
+    slow.change('title', 'A')
+    const timedOut = slow.queue.flush({ timeoutMs: 3_000 })
+    await vi.advanceTimersByTimeAsync(3_000)
+    await expect(timedOut).resolves.toEqual({ ok: false, reason: 'timeout' })
+    // The queue keeps going: the request still in flight is answered normally.
+    await slow.last().answer(slow.saved(2))
+    expect(slow.queue.isSettled()).toBe(true)
+  })
+})
+
+describe('status', () => {
+  test('never reads saved while something is unsaved, across a whole run', async () => {
+    harness = savedDraft()
+    harness.change('title', 'A')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    harness.change('title', 'AB')
+    await harness.last().answer({ kind: 'retry' })
+    await vi.advanceTimersByTimeAsync(RETRY_BASE_MS)
+    await harness.last().answer(harness.saved(2))
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    await harness.last().answer(harness.saved(3))
+
+    expect(harness.statuses.map((status) => status.phase)).toEqual([
+      'waiting',
+      'saving',
+      'failed',
+      'saving',
+      'waiting',
+      'saving',
+      'saved',
+    ])
+    for (const status of harness.statuses) {
+      if (status.phase === 'saved') expect(status.unsaved).toBe(false)
+      else expect(status.unsaved).toBe(true)
+    }
+  })
+})
+
+describe('the tab record', () => {
+  test('a request marks it unsettled; the answer settles it at its revision', async () => {
+    harness = savedDraft()
+    harness.change('title', 'A')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.record.get(ID)).toEqual({ revision: 0, unsettled: true })
+
+    await harness.last().answer({ kind: 'retry' })
+    expect(harness.record.get(ID)?.unsettled).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(RETRY_BASE_MS)
+    await harness.last().answer(harness.saved(2))
+    expect(harness.record.get(ID)).toEqual({ revision: 2, unsettled: false })
+  })
+
+  test('a refusal settles it without a revision', async () => {
+    harness = savedDraft()
+    harness.change('title', 'A')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    await harness.last().answer({ kind: 'refused', reason: 'draft-not-found' })
+    expect(harness.record.get(ID)).toEqual({ revision: 0, unsettled: false })
+  })
+})
+
+describe('leaveRisk', () => {
+  test('true only while something is unsaved and the last request did not fit the budget', async () => {
+    harness = savedDraft({ keepaliveMaxBytes: 200 })
+    expect(harness.queue.leaveRisk()).toBe(false)
+
+    harness.change('title', 'short')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(utf8Length(JSON.stringify({ json: harness.last().request }))).toBeLessThan(200)
+    expect(harness.queue.leaveRisk()).toBe(false)
+    await harness.last().answer(harness.saved(2))
+
+    harness.changeBody([paragraph('x'.repeat(300))])
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.queue.leaveRisk()).toBe(true)
+    await harness.last().answer(harness.saved(3))
+    expect(harness.queue.leaveRisk()).toBe(false)
+
+    harness.change('title', 'after')
+    expect(harness.queue.leaveRisk()).toBe(true)
+  })
+})

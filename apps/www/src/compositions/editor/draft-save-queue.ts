@@ -1,0 +1,601 @@
+/**
+ * The save queue of one draft session: it decides when to save, what to send, and what the author
+ * is told. Pure TypeScript, no React and no tRPC: the transport, the network state and the save ids
+ * are passed in, and the timers are the global ones, so a test drives it with fake timers.
+ *
+ * The rules, each pinned by `draft-save-queue.test.ts`:
+ *
+ * - A change is sent `SAVE_DELAY_MS` after the last change, and at least every `SAVE_MAX_WAIT_MS`
+ *   from the first unsaved one, however fast the author types.
+ * - One request is in flight at a time. Changes made meanwhile go in the next request, built when
+ *   the first is answered, against what that answer confirmed.
+ * - A request that got no answer is retried as the same frozen object: same save id, same base,
+ *   same changes. The server applies a save id once, so a retry of a write that landed cannot
+ *   apply anything twice, and cannot carry new changes the server would then ignore.
+ * - A first save sends every saved field; later saves send only the fields that differ from what
+ *   the server last confirmed to this tab, on the revision it confirmed.
+ * - No answer, a timeout, 5xx, 408, 429 and 499 are retried, with backoff. Every refusal stops the
+ *   queue: nothing retries it. A refusal the author can fix by editing resumes on that edit.
+ * - While the browser says it is offline nothing is sent; `online` resumes at once.
+ */
+import {
+  type SavedBodyLimits,
+  type SavedBodyResult,
+  isEmptyBody,
+  jsonEqual,
+  toSavedBody,
+  utf8Length,
+} from './saved-body'
+import {
+  type SaveChanges,
+  type SavedFieldName,
+  type SavedFields,
+  type SavedFieldsWithoutBody,
+  allFieldsWithoutBody,
+  applyChanges,
+  diffFieldsWithoutBody,
+  holdsContent,
+} from './saved-fields'
+import type { SavedRevisions } from './saved-revisions'
+
+/** How long after the last change a save is sent */
+export const SAVE_DELAY_MS = 3_000
+/** The longest a change waits, from the first unsaved change, however fast the author types */
+export const SAVE_MAX_WAIT_MS = 60_000
+/** The first wait before a retry; each retry doubles it */
+export const RETRY_BASE_MS = 1_000
+/** The longest wait before a retry */
+export const RETRY_MAX_MS = 30_000
+/** How long a request may go unanswered before it is aborted and retried */
+export const REQUEST_TIMEOUT_MS = 30_000
+/** The jitter on each retry wait, as a fraction of it either way */
+export const RETRY_JITTER = 0.2
+
+/** Exactly `draft.save`'s input. Frozen once built: a retry sends this same object. */
+export interface SaveRequest {
+  readonly id: string
+  readonly baseRevision: number
+  readonly saveId: string
+  readonly changes: Readonly<SaveChanges>
+}
+
+/** A refusal the server can answer, and the two the queue finds itself before sending. */
+export type StopReason =
+  | 'conflict'
+  | 'signed-out'
+  | 'draft-not-found'
+  | 'draft-published'
+  | 'draft-too-large'
+  | 'request-too-large'
+  | 'draft-body-too-deep'
+  | 'input-too-deep'
+  | 'draft-space-not-found'
+  | 'draft-image-not-usable'
+  | 'draft-limit-reached'
+  | 'bad-input'
+
+/** What the transport makes of one attempt. It never throws: a throw counts as no answer. */
+export type SaveOutcome =
+  | { kind: 'saved'; id: string; revision: number; created: boolean }
+  /** No answer, a timeout, 5xx, 408, 429 or 499: the same request may be sent again */
+  | { kind: 'retry' }
+  /** The server refused the request and applied nothing */
+  | { kind: 'refused'; reason: StopReason; conflict?: unknown }
+
+export interface SaveTransport {
+  send(request: SaveRequest, options: { signal: AbortSignal }): Promise<SaveOutcome>
+}
+
+/** What the queue reads when it builds a request; never per keystroke. */
+export interface DraftSaveSource {
+  fields: SavedFieldsWithoutBody
+  /**
+   * The editor's value, read as plain data. `undefined` while the session holds a body issue: the
+   * body is then neither compared nor sent.
+   */
+  body: unknown
+}
+
+export interface QueueEnv {
+  isOnline(): boolean
+  /** Calls `listener` on each `online` event; returns the unsubscribe */
+  onOnline(listener: () => void): () => void
+  /** A number in [0, 1), for the retry jitter */
+  random(): number
+  /** A new save id (a ULID) */
+  newSaveId(): string
+}
+
+export interface DraftSaveQueueOptions {
+  /** The draft's id; `null` for a new draft until `setId` */
+  draftId: string | null
+  /** The revision the server last confirmed to this tab; 0 for a draft it does not hold */
+  revision: number
+  /** The fields the server last confirmed to this tab, or a new draft's */
+  confirmed: SavedFields
+  read: () => DraftSaveSource
+  transport: SaveTransport
+  env: QueueEnv
+  bodyLimits: SavedBodyLimits
+  /** The most bytes a request sent with `keepalive` may have; for `leaveRisk` */
+  keepaliveMaxBytes: number
+  /** The tab's record of saved revisions; updated as requests go and are answered */
+  record?: SavedRevisions
+  onSaved?: (answer: { id: string; revision: number; created: boolean }) => void
+}
+
+export type DraftSavePhase =
+  | 'new'
+  | 'saved'
+  | 'waiting'
+  | 'saving'
+  | 'failed'
+  | 'offline'
+  | 'stopped'
+
+export interface DraftSaveStatus {
+  readonly phase: DraftSavePhase
+  /** Set when `phase` is `stopped` */
+  readonly reason?: StopReason
+  /** The server's copy, when the reason is `conflict` */
+  readonly conflict?: unknown
+  /** The revision the server last confirmed */
+  readonly revision: number
+  /** Something is not saved yet: changes waiting, a request in flight, or one to retry */
+  readonly unsaved: boolean
+}
+
+export type FlushResult =
+  | { ok: true }
+  | { ok: false; reason: 'failed' | 'offline' | 'stopped' | 'timeout' }
+
+/** Refusals the author fixes by editing: the queue resumes when one of these fields changes */
+const RESUMED_BY: Partial<Record<StopReason, readonly SavedFieldName[]>> = {
+  'draft-too-large': ['body'],
+  'request-too-large': ['body'],
+  'draft-body-too-deep': ['body'],
+  'input-too-deep': ['body'],
+  'draft-image-not-usable': ['body'],
+  'draft-space-not-found': ['spaceId'],
+}
+
+/** Refusals `retry()` sends again: the refused request was not applied, so a new one is built */
+const RETRIED_BY_HAND: readonly StopReason[] = ['signed-out', 'draft-limit-reached']
+
+interface FlushWaiter {
+  resolve: (result: FlushResult) => void
+  timer: ReturnType<typeof setTimeout> | undefined
+}
+
+interface Built {
+  request: SaveRequest
+  /** The body's JSON when the request carries the body */
+  bodyJson: string | undefined
+}
+
+export class DraftSaveQueue {
+  private draftId: string | null
+  private confirmed: SavedFields
+  /** `JSON.stringify(confirmed.body)`, for the fast comparison */
+  private confirmedBodyJson: string
+  private currentRevision: number
+
+  private readonly options: DraftSaveQueueOptions
+
+  /** Changes made since the last request was built */
+  private dirty = false
+  private firstDirtyAt: number | null = null
+  private lastChangeAt = 0
+  private sendTimer: ReturnType<typeof setTimeout> | undefined
+
+  private inFlight: { built: Built; controller: AbortController } | null = null
+  /** A request that got no answer, sent again as is */
+  private retryRequest: Built | null = null
+  private attempts = 0
+  private retryTimer: ReturnType<typeof setTimeout> | undefined
+  private offline = false
+  private unsubscribeOnline: (() => void) | undefined
+
+  private stop: { reason: StopReason; conflict?: unknown } | null = null
+  private lastRequestBytes = 0
+
+  private status: DraftSaveStatus
+  private readonly listeners = new Set<() => void>()
+  private waiters: FlushWaiter[] = []
+
+  constructor(options: DraftSaveQueueOptions) {
+    this.options = options
+    this.draftId = options.draftId
+    this.currentRevision = options.revision
+    this.confirmed = options.confirmed
+    this.confirmedBodyJson = JSON.stringify(options.confirmed.body)
+    this.status = this.computeStatus()
+  }
+
+  get revision(): number {
+    return this.currentRevision
+  }
+
+  getStatus(): DraftSaveStatus {
+    return this.status
+  }
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  /** Nothing unsaved and nothing in flight */
+  isSettled(): boolean {
+    return !this.hasUnsaved()
+  }
+
+  /**
+   * True while something is unsaved and the last request this queue built would not fit the
+   * keepalive budget: a close of the tab could cancel the request that saves it.
+   */
+  leaveRisk(): boolean {
+    return this.hasUnsaved() && this.lastRequestBytes > this.options.keepaliveMaxBytes
+  }
+
+  /**
+   * A saved field changed. Cheap: nothing is read or serialised here. `field` says which, so a
+   * stop the author fixes by editing that field can resume; without it, any.
+   */
+  markChanged(field?: SavedFieldName): void {
+    const now = Date.now()
+    this.lastChangeAt = now
+    this.firstDirtyAt ??= now
+    this.dirty = true
+
+    if (this.stop) {
+      const resumedBy = RESUMED_BY[this.stop.reason]
+      if (resumedBy && (field === undefined || resumedBy.includes(field))) {
+        this.stop = null
+      }
+    }
+
+    if (!this.stop && !this.inFlight && !this.retryRequest && !this.offline) this.armSendTimer()
+    this.update()
+  }
+
+  /** Sends now, or right after the request in flight is answered, and reports how that went. */
+  flush(options: { timeoutMs?: number } = {}): Promise<FlushResult> {
+    if (this.hasUnsaved() && !this.stop && !this.inFlight) {
+      if (this.retryRequest) {
+        this.clearRetryTimer()
+        this.sendRetry()
+      } else {
+        this.sendNow()
+      }
+    }
+
+    const now = this.flushResultNow()
+    if (now) return Promise.resolve(now)
+
+    return new Promise<FlushResult>((resolve) => {
+      const waiter: FlushWaiter = { resolve, timer: undefined }
+      if (options.timeoutMs !== undefined) {
+        waiter.timer = setTimeout(() => {
+          this.settleWaiter(waiter, { ok: false, reason: 'timeout' })
+        }, options.timeoutMs)
+      }
+      this.waiters.push(waiter)
+    })
+  }
+
+  /**
+   * Try again: a failed request is sent at once, unchanged. A queue stopped because the author was
+   * signed out or had too many drafts builds a new request and sends it.
+   */
+  retry(): void {
+    if (this.stop) {
+      if (!RETRIED_BY_HAND.includes(this.stop.reason)) return
+      this.stop = null
+      this.dirty = true
+      this.firstDirtyAt ??= Date.now()
+      this.sendNow()
+      this.update()
+      return
+    }
+
+    if (this.retryRequest && !this.inFlight) {
+      this.clearRetryTimer()
+      this.sendRetry()
+    }
+  }
+
+  /** Gives a new draft its id. Changes held for it are sent at their due time. */
+  setId(id: string): void {
+    if (this.draftId !== null) throw new Error('This draft already has an id')
+    this.draftId = id
+    if (this.dirty && !this.stop && !this.inFlight && !this.offline) this.armSendTimer()
+  }
+
+  /**
+   * Makes `confirmed` at `revision` what the server holds, as a newer copy loaded for an idle
+   * session does, or #72's resolution of a conflict. A conflict stop is lifted; nothing is sent
+   * until the next change.
+   */
+  rebase(options: { revision: number; confirmed: SavedFields }): void {
+    if (this.inFlight) throw new Error('A request is in flight')
+    this.clearRetryTimer()
+    this.retryRequest = null
+    this.attempts = 0
+    this.currentRevision = options.revision
+    this.confirmed = options.confirmed
+    this.confirmedBodyJson = JSON.stringify(options.confirmed.body)
+    if (this.stop?.reason === 'conflict') this.stop = null
+    this.update()
+  }
+
+  private hasUnsaved(): boolean {
+    return this.dirty || this.inFlight !== null || this.retryRequest !== null
+  }
+
+  private computeStatus(): DraftSaveStatus {
+    const unsaved = this.hasUnsaved()
+    const revision = this.currentRevision
+
+    if (this.stop) {
+      return {
+        phase: 'stopped',
+        reason: this.stop.reason,
+        ...(this.stop.reason === 'conflict' ? { conflict: this.stop.conflict } : {}),
+        revision,
+        unsaved,
+      }
+    }
+    if (this.offline) return { phase: 'offline', revision, unsaved }
+    if (this.inFlight) return { phase: 'saving', revision, unsaved }
+    if (this.retryRequest) return { phase: 'failed', revision, unsaved }
+    if (this.dirty) return { phase: 'waiting', revision, unsaved }
+    return { phase: revision > 0 ? 'saved' : 'new', revision, unsaved }
+  }
+
+  /** Recomputes the status, tells the listeners if it changed, and answers pending flushes. */
+  private update() {
+    const next = this.computeStatus()
+    const previous = this.status
+    const changed =
+      next.phase !== previous.phase ||
+      next.reason !== previous.reason ||
+      next.conflict !== previous.conflict ||
+      next.revision !== previous.revision ||
+      next.unsaved !== previous.unsaved
+
+    if (changed) {
+      this.status = next
+      for (const listener of this.listeners) listener()
+    }
+
+    const result = this.flushResultNow()
+    if (result) for (const waiter of [...this.waiters]) this.settleWaiter(waiter, result)
+  }
+
+  /** What a flush reports now, or `undefined` while it must wait */
+  private flushResultNow(): FlushResult | undefined {
+    if (!this.hasUnsaved()) return { ok: true }
+    if (this.stop) return { ok: false, reason: 'stopped' }
+    if (this.offline) return { ok: false, reason: 'offline' }
+    if (this.retryRequest && !this.inFlight) return { ok: false, reason: 'failed' }
+    return undefined
+  }
+
+  private settleWaiter(waiter: FlushWaiter, result: FlushResult) {
+    const index = this.waiters.indexOf(waiter)
+    if (index === -1) return
+    this.waiters.splice(index, 1)
+    clearTimeout(waiter.timer)
+    waiter.resolve(result)
+  }
+
+  private armSendTimer() {
+    clearTimeout(this.sendTimer)
+    const dueAt = Math.min(
+      this.lastChangeAt + SAVE_DELAY_MS,
+      (this.firstDirtyAt ?? this.lastChangeAt) + SAVE_MAX_WAIT_MS,
+    )
+    this.sendTimer = setTimeout(
+      () => {
+        this.sendTimer = undefined
+        this.sendNow()
+      },
+      Math.max(0, dueAt - Date.now()),
+    )
+  }
+
+  private clearRetryTimer() {
+    clearTimeout(this.retryTimer)
+    this.retryTimer = undefined
+  }
+
+  /** Builds a request from what changed and sends it, when nothing holds it back. */
+  private sendNow() {
+    clearTimeout(this.sendTimer)
+    this.sendTimer = undefined
+    if (this.inFlight || this.retryRequest || this.stop || !this.dirty) return
+
+    const outcome = this.build()
+    if (outcome.kind === 'nothing') {
+      this.dirty = false
+      this.firstDirtyAt = null
+      this.update()
+      return
+    }
+    if (outcome.kind === 'stop') {
+      this.stop = { reason: outcome.reason }
+      this.update()
+      return
+    }
+    if (outcome.kind === 'hold') return
+
+    if (!this.options.env.isOnline()) {
+      this.goOffline()
+      return
+    }
+
+    this.dirty = false
+    this.firstDirtyAt = null
+    this.lastRequestBytes = utf8Length(JSON.stringify({ json: outcome.built.request }))
+    this.send(outcome.built)
+  }
+
+  private sendRetry() {
+    const built = this.retryRequest
+    if (!built || this.inFlight || this.stop) return
+    if (!this.options.env.isOnline()) {
+      this.goOffline()
+      return
+    }
+    this.retryRequest = null
+    this.send(built)
+  }
+
+  private build():
+    | { kind: 'nothing' }
+    | { kind: 'hold' }
+    | { kind: 'stop'; reason: StopReason }
+    | { kind: 'request'; built: Built } {
+    const source = this.options.read()
+    const first = this.currentRevision === 0
+
+    let body: Extract<SavedBodyResult, { kind: 'body' }> | undefined
+    if (source.body !== undefined) {
+      const saved = toSavedBody(source.body, this.options.bodyLimits)
+      if (saved.kind === 'too-deep') return { kind: 'stop', reason: 'draft-body-too-deep' }
+      if (saved.kind === 'too-large') return { kind: 'stop', reason: 'draft-too-large' }
+      body = saved
+    }
+
+    let changes: SaveChanges
+    let bodyJson: string | undefined
+    if (first) {
+      if (!holdsContent(source.fields, body === undefined || isEmptyBody(body.value))) {
+        return { kind: 'nothing' }
+      }
+      changes = allFieldsWithoutBody(source.fields)
+      changes.body = body?.value ?? []
+      bodyJson = body?.json ?? '[]'
+    } else {
+      changes = diffFieldsWithoutBody(source.fields, this.confirmed)
+      if (body && !this.bodyEqualsConfirmed(body)) {
+        changes.body = body.value
+        bodyJson = body.json
+      }
+      if (Object.keys(changes).length === 0) return { kind: 'nothing' }
+    }
+
+    if (this.draftId === null) return { kind: 'hold' }
+
+    Object.freeze(changes)
+    const request: SaveRequest = Object.freeze({
+      id: this.draftId,
+      baseRevision: this.currentRevision,
+      saveId: this.options.env.newSaveId(),
+      changes,
+    })
+    return { kind: 'request', built: { request, bodyJson } }
+  }
+
+  private bodyEqualsConfirmed(body: Extract<SavedBodyResult, { kind: 'body' }>): boolean {
+    return body.json === this.confirmedBodyJson || jsonEqual(body.value, this.confirmed.body)
+  }
+
+  private goOffline() {
+    this.offline = true
+    this.unsubscribeOnline ??= this.options.env.onOnline(this.handleOnline)
+    this.update()
+  }
+
+  private readonly handleOnline = () => {
+    this.offline = false
+    this.unsubscribeOnline?.()
+    this.unsubscribeOnline = undefined
+    if (this.retryRequest) this.sendRetry()
+    else this.sendNow()
+    this.update()
+  }
+
+  /** The one place a request leaves. */
+  private send(built: Built) {
+    if (this.inFlight) return
+
+    const controller = new AbortController()
+    const attempt = { built, controller }
+    this.inFlight = attempt
+    this.options.record?.markUnsettled(built.request.id)
+
+    const timeout = setTimeout(() => {
+      controller.abort()
+      this.answer(attempt, { kind: 'retry' })
+    }, REQUEST_TIMEOUT_MS)
+
+    this.update()
+
+    void this.options.transport
+      .send(built.request, { signal: controller.signal })
+      .catch((): SaveOutcome => ({ kind: 'retry' }))
+      .then((outcome) => {
+        clearTimeout(timeout)
+        this.answer(attempt, outcome)
+      })
+  }
+
+  private answer(attempt: { built: Built; controller: AbortController }, outcome: SaveOutcome) {
+    // An answer to an attempt that timed out is too late: its retry is the same request.
+    if (this.inFlight !== attempt) return
+    this.inFlight = null
+    const { request, bodyJson } = attempt.built
+
+    if (outcome.kind === 'saved') {
+      this.attempts = 0
+      this.currentRevision = outcome.revision
+      this.confirmed = applyChanges(this.confirmed, request.changes)
+      if (bodyJson !== undefined) this.confirmedBodyJson = bodyJson
+      this.options.record?.settle(request.id, outcome.revision)
+      this.options.onSaved?.({
+        id: outcome.id,
+        revision: outcome.revision,
+        created: outcome.created,
+      })
+      // A flush waiting on this answer sends what changed meanwhile now; otherwise at its due time.
+      if (this.waiters.length > 0) this.sendNow()
+      else if (this.dirty && !this.stop && !this.offline) this.armSendTimer()
+      this.update()
+      return
+    }
+
+    if (outcome.kind === 'retry') {
+      this.retryRequest = attempt.built
+      this.attempts += 1
+      this.scheduleRetry()
+      this.update()
+      return
+    }
+
+    // Refused: nothing of it was applied, so its changes are unsaved again.
+    this.options.record?.settle(request.id)
+    this.dirty = true
+    this.firstDirtyAt ??= Date.now()
+    clearTimeout(this.sendTimer)
+    this.sendTimer = undefined
+    this.stop =
+      outcome.reason === 'conflict'
+        ? { reason: 'conflict', conflict: outcome.conflict }
+        : { reason: outcome.reason }
+    this.update()
+  }
+
+  private scheduleRetry() {
+    this.clearRetryTimer()
+    const base = Math.min(RETRY_BASE_MS * 2 ** (this.attempts - 1), RETRY_MAX_MS)
+    const jitter = 1 + (this.options.env.random() * 2 - 1) * RETRY_JITTER
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = undefined
+      this.sendRetry()
+    }, base * jitter)
+  }
+}
