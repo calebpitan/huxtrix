@@ -20,6 +20,10 @@ feature with no user doc.
 | [`packages/trpc/src/server/transaction.ts`](../../packages/trpc/src/server/transaction.ts)       | `runInTransaction`: one transaction per mutation                             |
 | [`packages/trpc/src/server/meta.ts`](../../packages/trpc/src/server/meta.ts)                     | `ProcedureMeta`: the options a procedure sets with `.meta()`                 |
 | [`packages/trpc/src/server/mapEffectError.ts`](../../packages/trpc/src/server/mapEffectError.ts) | Maps an Effect failure to a `TRPCError`                                      |
+| [`packages/trpc/src/server/failureLog.ts`](../../packages/trpc/src/server/failureLog.ts)         | The failure line and the answer to refused input, with no author text        |
+| [`packages/trpc/src/server/requestLimit.ts`](../../packages/trpc/src/server/requestLimit.ts)     | The request byte cap                                                         |
+| [`packages/trpc/src/server/transformer.ts`](../../packages/trpc/src/server/transformer.ts)       | Input decoding: the depth guard, shared references dropped                   |
+| [`packages/trpc/src/limits.ts`](../../packages/trpc/src/limits.ts)                               | `TRPC_MAX_BATCH_SIZE`, shared by the handler and the client                  |
 | [`packages/trpc/src/services/injection.ts`](../../packages/trpc/src/services/injection.ts)       | Effect service tags: `DatabaseDep`, `DatabaseSessionDep`, repositories, auth |
 | [`packages/datasource/src/type.ts`](../../packages/datasource/src/type.ts)                       | `Database` (the root handle) and `DatabaseSession`                           |
 
@@ -114,6 +118,46 @@ The web client sends calls made in the same tick as one HTTP request (`httpBatch
 the calls in a batch concurrently, each with the same context. Each mutation gets its own
 transaction and its own pooled connection, so one call's failure does not change another's outcome.
 A batch with a failed call answers with status 207 and one result or error per call.
+
+A batch holds at most `TRPC_MAX_BATCH_SIZE` calls (10, in
+[`packages/trpc/src/limits.ts`](../../packages/trpc/src/limits.ts), which holds no server code so
+the client can import it). The handler sets it as tRPC's `maxBatchSize`: a larger batch is refused
+whole with 400, and none of its calls runs. The client's `httpBatchLink` sets it as `maxItems` and
+splits a larger batch into several requests, so the app never meets the refusal. The largest batch
+the app sends today is three calls, on the create page.
+
+### Request limits
+
+Two guards run for every call that arrives over HTTP, before tRPC hands the call to its procedure.
+Both failures happen inside tRPC while it reads the request, so a procedure or a middleware could
+not catch them. Each throws a `TRPCError` that tRPC gives every call in the request, with its own
+reason.
+
+- **Byte cap**, [`requestLimit.ts`](../../packages/trpc/src/server/requestLimit.ts):
+  `createTRPCFetchHandler` passes tRPC the request through
+  `limitRequestBody(req, REQUEST_MAX_BYTES)`, 2,000,000 bytes. tRPC's fetch adapter reads the whole
+  body with no limit of its own. A body whose `content-length` is over the cap is refused without
+  reading it; any other body is counted as it is read, and the read stops at the first chunk past
+  the cap. The answer is 413 `PAYLOAD_TOO_LARGE`, reason `request-too-large`, "This request is too
+  large."
+- **Input decoding**, [`transformer.ts`](../../packages/trpc/src/server/transformer.ts): the
+  server's transformer decodes each call's input with `deserializeInput` and encodes output with
+  plain superjson; the client keeps plain superjson both ways.
+  - An input nested deeper than 256 objects and arrays is refused before superjson copies it (its
+    copy is recursive and overflows the stack at a few thousand levels): 400 `BAD_REQUEST`, reason
+    `input-too-deep`, "This request is nested too deeply." The count is iterative.
+  - superjson's `meta.referentialEqualities` is dropped, never applied. Applied, it makes one path
+    point at another's value, so a small request decodes into a cycle or into a graph that doubles
+    at every level. The client sends full copies at every path (superjson does not dedupe by
+    default), so the values arrive the same without it; only object identity is lost, and no
+    procedure relies on it. Dropping rather than refusing keeps an input that repeats an object
+    working.
+  - Anything superjson throws while decoding (an unknown class, a path through `__proto__`) is a 400
+    "This request could not be read.", never a 500.
+
+In-process callers pass no HTTP body and skip both guards: their input is server code.
+[`requestGuards.test.ts`](../../packages/trpc/src/server/requestGuards.test.ts) sends each case by
+hand over HTTP and checks that the next request through the same handler still succeeds.
 
 ### Callers
 
@@ -249,11 +293,14 @@ failure that stays. See [Testing](testing.md) for the harness.
 - Postgres's default isolation, read committed. No retry on a serialization failure or a deadlock;
   such a call fails with a server fault.
 - Each in-flight mutation holds one pooled connection. The pool is postgres.js's default of 10
-  connections per process, and the handler sets no batch size limit, so a large batch of mutations
-  queues for connections.
+  connections per process, and a batch holds up to 10 calls, so a batch of mutations can take every
+  connection and the next request queues.
 - A refused mutation (no session, invalid input) still opens and rolls back a transaction.
 - Work outside the database, such as an upload or an email, is not rolled back with the transaction.
 - Subscriptions are not covered; the app has none.
+- On Vercel the platform refuses a request body over 4.5 MB before the handler runs, with its own
+  413 that is not shaped as a tRPC answer. The byte cap sits below it, so the app's own refusal is
+  the one a client normally meets.
 - The browser client must be mounted on the same origin as the route: it sends to a path, never to
   another host. The path is written in three places that must change together: the route folder
   `apps/www/src/app/api/trpc/[trpc]`, the route's `endpoint`, and `TRPC_PATH` in the provider. The

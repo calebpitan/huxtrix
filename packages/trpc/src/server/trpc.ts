@@ -5,7 +5,6 @@ import { getLogger } from '@hux/logger'
 import { TRPCError, initTRPC } from '@trpc/server'
 
 import { Effect, Exit, ManagedRuntime } from 'effect'
-import superjson from 'superjson'
 
 import { DatabaseDep } from '../services/injection'
 import { Context, createContext, createContextInner } from './createContext'
@@ -16,6 +15,7 @@ import { mapEffectError } from './mapEffectError'
 import { type ProcedureMeta, runsInTransaction } from './meta'
 import { createTRPCMiddlewares } from './middlewares'
 import { runInTransaction } from './transaction'
+import { trpcTransformer } from './transformer'
 
 const SERVER_FAILURE_CODES = new Set<TRPCError['code']>([
   'INTERNAL_SERVER_ERROR',
@@ -65,7 +65,7 @@ const t = initTRPC
   .context<Context>()
   .meta<ProcedureMeta>()
   .create({
-    transformer: superjson,
+    transformer: trpcTransformer,
     // The one place `shape.data` is extended. A key added here is typed for the client, which
     // reads it as `error.data.<key>` without a cast.
     errorFormatter({ shape, error }) {
