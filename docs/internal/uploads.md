@@ -326,6 +326,19 @@ real photograph is part of the check against the real bucket.
 - **No second encode for a JPEG that grows.** See Limits.
 - **Limits tested from headers.** The tests build headers that claim a large size, so no test
   decodes a large image.
+- **Two buckets, not one.** The browser writes only to the private uploads bucket; only the server
+  writes to the public images bucket. The ticket had the re-encode replace the upload in place.
+- **`asset.confirm` runs without an enclosing transaction**, so no pooled connection is held over
+  storage calls and the re-encode; every write is conditional instead (see The calls).
+- **A claim, a `refused` status with its reason, and a key recorded before the write.** Together
+  they make a retry, two confirms at once, and the cleanup safe without a transaction.
+- **200 uploads per author per 24 hours, refused ones counted**, exact under the advisory lock. A
+  refused row is kept 24 hours so a loop of bad files stays bounded.
+- **A mismatched type is refused with its own message**, not accepted as what it is.
+- **A batched confirm is refused on the server**, so a client mistake shows in development rather
+  than as lost answers.
+- **The draft is locked `FOR KEY SHARE` in `createUpload`**, so a draft deleted at the same time
+  gives `draft-not-found`, never a foreign-key fault.
 
 ## Limits
 
@@ -353,3 +366,18 @@ real photograph is part of the check against the real bucket.
 - **HEIC and AVIF are refused.** Phones that save HEIC convert to JPEG when a file is picked in the
   browser on most platforms, but not all.
 - **No content scanning.** An image is checked for being an image, not for what it shows.
+- **A removed image can stay cached for up to a year** in Cloudflare and in browsers, because it is
+  served `immutable`. Purging is not built.
+- **Images removed from a draft that still exists stay** until the draft is deleted or published:
+  the cleanup removes only ready images that no draft and no post holds.
+- **A ready row whose object was deleted out of band is not detected.** This code never makes one:
+  the image is written before the row is marked ready, and a lost-row confirm deletes nothing when
+  the row is ready.
+- **The cron runs on production deployments only**, as Vercel runs crons. Preview buckets rely on
+  their lifecycle rules.
+- **`aws4fetch` is quiet upstream** (last release 2024-08). It is used only to sign, so a
+  replacement touches `r2.ts` alone.
+- **For #77 and #78:** publish must find every asset a post uses by walking the whole body, the
+  cover, and the media for asset ids, and pass them to `AssetRepository.attachToPost`. A body image
+  node must carry its asset id, not only its URL; #76 writes that id into the node. An image left
+  out of `attachToPost` is removed by the cleanup a day after its draft is deleted.

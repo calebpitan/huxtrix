@@ -91,7 +91,19 @@ have no default. Every route is dynamic, so the build connects to neither of the
 | `SERVER_EMAIL_ADDRESS` | `ci@example.com`                     | Required string. No email is sent at build time.                   |
 
 `NODE_ENV` is set to `production` by `next build`. `BASE_URL` has a default. The auth variables in
-`apps/www/.env.example` are read only when a request is handled. The workflow holds no secrets.
+`apps/www/.env.example` are read only when a request is handled. So are the object storage variables
+(`R2_*`, `IMAGES_BASE_URL`) and `CRON_SECRET`: with none set, the app builds and runs, and uploads
+answer `storage-unavailable` (see [Image uploads](uploads.md#configuration)). The workflow holds no
+secrets, and the S3 gateway image the storage tests use pulls anonymously.
+
+After the www build, `sharp` and `aws4fetch` must be absent from the browser bundle:
+
+```sh
+grep -rlE 'aws4fetch|@img/sharp|libvips|VipsForeignLoad|sharp\.(block|unblock|concurrency)' apps/www/.next/static
+```
+
+prints nothing, while each marker is found under `apps/www/.next/server`. It is a manual check for
+now, run before a change to the upload code is merged.
 
 ### Running the same checks locally
 

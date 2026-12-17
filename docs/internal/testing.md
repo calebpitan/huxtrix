@@ -264,6 +264,13 @@ test('updates the profile', async ({ tx }) => {
 See `packages/trpc/src/server/trpc.test.ts`, and `packages/trpc/src/server/transaction.test.ts` for
 a test router.
 
+The asset tests share [`packages/trpc/test/assets.ts`](../../packages/trpc/test/assets.ts):
+`authorWithDraft`, `assetCaller` (a caller with a memory store, disposed when the test ends),
+`upload` (`createUpload`, then the browser's signed PUT), `insertAssetRows` (many rows in one
+statement), `reasonOf` (a failed call's reason), and `untilAnotherSessionWaits` for the races, which
+run in commit mode. Pass a wrapped memory store to make something happen between two steps of a
+confirm, as `confirm.test.ts` does for a row deleted between the image write and the commit.
+
 ### A request test
 
 `@hux/trpc/testing` builds standard `Request` objects in the wire format of `httpBatchLink`, the
