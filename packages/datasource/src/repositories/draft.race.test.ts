@@ -11,7 +11,13 @@ import { DraftRepository, type DraftSaveInput, type DraftSaveOutcome } from './d
  * Commit mode: each `db.transaction` runs on its own pooled connection, so two of them race for
  * real. A test holds the first transaction open, starts the second, waits until Postgres shows it
  * blocked on a lock, then lets the first finish. No sleeps.
+ *
+ * About 150 ms each when the machine is quiet. They hold a second connection and poll for its lock
+ * wait, so under a full parallel run they take longer: {@link RACE_TIMEOUT} gives them room.
  */
+
+/** Two connections and a polled lock wait; slower than a rollback test when suites run in parallel. */
+const RACE_TIMEOUT = 15_000
 
 /** Resolves once another session of this database is waiting on a lock. Polls, never sleeps. */
 async function untilAnotherSessionWaits(db: Database) {
@@ -34,7 +40,7 @@ async function draftExists(db: Database, id: string) {
   return row?.n === 1
 }
 
-describe('DraftRepository: concurrent saves', () => {
+describe('DraftRepository: concurrent saves', { timeout: RACE_TIMEOUT }, () => {
   test('g: two saves on one base revision: exactly one applies, the other is stale', async ({
     db,
   }) => {
@@ -92,7 +98,7 @@ describe('DraftRepository: concurrent saves', () => {
   })
 })
 
-describe('DraftRepository: a save racing a publish', () => {
+describe('DraftRepository: a save racing a publish', { timeout: RACE_TIMEOUT }, () => {
   test('a save that waits on a publish finds no draft', async ({ db }) => {
     const user = await insertUser(db)
     const draft = await insertDraft(db, user.id)
