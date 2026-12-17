@@ -68,6 +68,37 @@ export class AssetRepository<S extends DatabaseSession> {
   }
 
   /**
+   * For a draft save that writes a cover or a gallery: of `ids`, the ones publish would attach
+   * later (see {@link attachToPost}): the owner's, `ready`, uploaded for `draftId`, and on no post.
+   * Their rows are locked `FOR SHARE` until the transaction ends, so none of them is deleted or
+   * changed before the save commits. Call it after the draft's own row is written, so the draft
+   * row is always locked before its assets, the order publish takes them in.
+   */
+  async lockUsableForDraft(
+    ids: readonly string[],
+    ownerId: string,
+    draftId: string,
+  ): Promise<string[]> {
+    if (ids.length === 0) return []
+
+    const rows = await this.#session
+      .select({ id: assets.id })
+      .from(assets)
+      .where(
+        and(
+          inArray(assets.id, [...ids]),
+          eq(assets.ownerId, ownerId),
+          eq(assets.draftId, draftId),
+          eq(assets.status, AssetStatus.ready),
+          isNull(assets.postId),
+        ),
+      )
+      .for('share')
+
+    return rows.map((row) => row.id)
+  }
+
+  /**
    * For publish: marks the draft's images as the post's. An asset belongs to one draft and then to
    * one post, so only a row that is the owner's, `ready`, uploaded for `draftId`, and not attached
    * to a post yet is marked; any other id in `assetIds` is skipped. Returns the ids it marked, for

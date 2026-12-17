@@ -154,6 +154,18 @@ since a post is public, but has no `update` or `delete`. `repositories/scope.tes
 `@ts-expect-error`: the day one of those methods appears, typecheck fails. This is the rule #64
 broke.
 
+Three methods serve the draft API (#69):
+
+- `DraftRepository.countByAuthor(authorId)`: the author's draft count, for the cap of
+  `DRAFT_LIST_LIMIT` drafts per author.
+- `DraftRepository.isIdInUse(id)`: whether any draft has the id, or any post (deleted ones too) was
+  published from it. It is the one read by id alone, and it answers that boolean and nothing else:
+  not whose the id is, not what the draft holds. `draft.get` uses it to tell a free id from one
+  someone else holds.
+- `AssetRepository.lockUsableForDraft(ids, ownerId, draftId)`: of `ids`, the ones `attachToPost`
+  would attach at publish (the owner's, `ready`, uploaded for this draft, on no post), locked
+  `FOR SHARE` until the transaction ends.
+
 The tRPC session context provides them as `DraftRepositoryDep`, `PostRepositoryDep`,
 `PostTagRepositoryDep`, and `AssetRepositoryDep` (see [API layer](api.md)).
 
@@ -238,8 +250,9 @@ one draft are all heap-only, and that the eleventh, which changes the cover, is 
 ### Draft list
 
 `listByAuthor(authorId, { limit })` returns `{ id, type, title, updatedAt }` without the body,
-ordered by `updated_at DESC, created_at DESC`. It never orders by id: the id carries the browser's
-clock. The limit is clamped to 1 to 200: a larger one returns 200, and 0 or less returns one.
+ordered by `updated_at DESC, created_at DESC, id DESC`. The id carries the browser's clock, so it
+never decides the order; it is the last key only so that rows with equal times come back in a fixed
+order. The limit is clamped to 1 to 200: a larger one returns 200, and 0 or less returns one.
 
 ### What may leave the server
 

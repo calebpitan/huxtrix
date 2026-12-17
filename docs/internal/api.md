@@ -137,11 +137,12 @@ reason.
 
 - **Byte cap**, [`requestLimit.ts`](../../packages/trpc/src/server/requestLimit.ts):
   `createTRPCFetchHandler` passes tRPC the request through
-  `limitRequestBody(req, REQUEST_MAX_BYTES)`, 2,000,000 bytes. tRPC's fetch adapter reads the whole
-  body with no limit of its own. A body whose `content-length` is over the cap is refused without
-  reading it; any other body is counted as it is read, and the read stops at the first chunk past
-  the cap. The answer is 413 `PAYLOAD_TOO_LARGE`, reason `request-too-large`, "This request is too
-  large."
+  `limitRequestBody(req, REQUEST_MAX_BYTES)`: twice `DRAFT_BODY_MAX_BYTES` from `@hux/content`,
+  2,000,000 bytes, so a draft body over its own cap still reaches the save and gets
+  `draft-too-large`. tRPC's fetch adapter reads the whole body with no limit of its own. A body
+  whose `content-length` is over the cap is refused without reading it; any other body is counted as
+  it is read, and the read stops at the first chunk past the cap. The answer is 413
+  `PAYLOAD_TOO_LARGE`, reason `request-too-large`, "This request is too large."
 - **Input decoding**, [`transformer.ts`](../../packages/trpc/src/server/transformer.ts): the
   server's transformer decodes each call's input with `deserializeInput` and encodes output with
   plain superjson; the client keeps plain superjson both ways.

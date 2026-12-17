@@ -196,3 +196,44 @@ describe('AssetRepository.attachToPost', () => {
     expect((await repo.findOwned(theirs.id, other.id))?.postId).toBeNull()
   })
 })
+
+describe('AssetRepository.lockUsableForDraft', () => {
+  test('returns exactly the ids attachToPost would attach', async ({ tx }) => {
+    const owner = await insertUser(tx)
+    const other = await insertUser(tx)
+    const draft = await insertDraft(tx, owner.id)
+    const otherDraft = await insertDraft(tx, owner.id)
+    const earlier = await insertPost(tx, owner.id)
+    const ready = (ownerId: string, overrides: Parameters<typeof insertAsset>[2] = {}) =>
+      insertAsset(tx, ownerId, {
+        status: 'ready',
+        key: `i/${ulid()}.png`,
+        width: 4,
+        height: 3,
+        draftId: draft.id,
+        ...overrides,
+      })
+
+    const usable = await ready(owner.id)
+    const unusable = [
+      (await ready(other.id)).id,
+      (await insertAsset(tx, owner.id, { draftId: draft.id })).id,
+      (
+        await insertAsset(tx, owner.id, {
+          draftId: draft.id,
+          status: 'refused',
+          refusalReason: 'asset-too-large',
+        })
+      ).id,
+      (await ready(owner.id, { draftId: otherDraft.id })).id,
+      (await ready(owner.id, { postId: earlier.id })).id,
+      ulid(),
+    ]
+    const repo = new AssetRepository(tx)
+
+    expect(await repo.lockUsableForDraft([usable.id, ...unusable], owner.id, draft.id)).toEqual([
+      usable.id,
+    ])
+    expect(await repo.lockUsableForDraft([], owner.id, draft.id)).toEqual([])
+  })
+})

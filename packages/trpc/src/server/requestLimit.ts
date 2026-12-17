@@ -1,3 +1,4 @@
+import { DRAFT_BODY_MAX_BYTES } from '@hux/content'
 import { TRPCError } from '@trpc/server'
 
 import { RequestTooLargeError } from './errors/request/too-large'
@@ -8,7 +9,7 @@ import { RequestTooLargeError } from './errors/request/too-large'
  * draft body cap: room for JSON escaping, the other fields and a small batch, so a body between
  * one and two caps still reaches the use case and gets its own refusal.
  */
-export const REQUEST_MAX_BYTES = 2_000_000
+export const REQUEST_MAX_BYTES = 2 * DRAFT_BODY_MAX_BYTES
 
 function tooLarge() {
   return new TRPCError({
