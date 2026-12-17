@@ -16,12 +16,7 @@ export function PostCreator() {
     console.log('Making post of content: %s', editor.draftRef.current.body)
   }, [editor.draftRef])
 
-  const saveDraft = useCallback(() => {
-    console.log('Saving draft of content: %s', editor.draftRef.current.body)
-  }, [editor.draftRef])
-
   editor.controller.handle('post', makePost)
-  editor.controller.handle('save', saveDraft)
 
   return (
     <div className="mx-auto flex h-full min-h-0 w-full max-w-4xl flex-col">

@@ -7,7 +7,7 @@ import {
   type TextEditorContextType,
   useTextEditorProvider,
 } from './TextEditorProvider'
-import { type DraftCopy, type DraftCopySource, draftsEqual } from './draft-store'
+import type { DraftCopy, DraftCopySource } from './draft-store'
 import { type LoadedDraft, copyFromLoaded } from './loaded-draft'
 
 export interface DraftScopeProps {
@@ -32,9 +32,16 @@ export interface DraftScopeProps {
  * session the provider holds. A different id is a different scope, mounted fresh.
  */
 export function DraftScope({ draftId, loaded, initial, page, children }: DraftScopeProps) {
+  const { store } = useTextEditorProvider()
+  // The new draft starts over when the author asks for another: every scope of it remounts.
+  const generation = useSyncExternalStore(
+    store.subscribeNewDraft,
+    store.getNewDraftGeneration,
+    store.getNewDraftGeneration,
+  )
   return (
     <DraftScopeSession
-      key={draftId ?? 'new'}
+      key={draftId ?? `new:${generation}`}
       draftId={draftId}
       loaded={loaded}
       initial={initial}
@@ -80,10 +87,12 @@ function DraftScopeSession({ draftId, loaded, initial, page = false, children }:
       state: { mode: snapshot.mode },
       draft: snapshot.draft,
       draftRef: session.draftRef,
-      saved: snapshot.savedDraft !== null && draftsEqual(snapshot.draft, snapshot.savedDraft),
+      session,
+      saved: snapshot.save
+        ? snapshot.save.phase === 'saved'
+        : snapshot.revision > 0 && !session.hasUnsavedChanges,
       updateDraft: session.updateDraft,
       setContent: session.setContent,
-      markSaved: session.markSaved,
       toggleMode: session.toggleMode,
       draftId: snapshot.draftId,
       revision: snapshot.revision,

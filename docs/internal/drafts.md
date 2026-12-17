@@ -444,12 +444,13 @@ so its body is serialised once, not once per scope.
 
 A session a scope shows, or one with unsaved changes, never takes a copy: a refresh, a revalidation,
 or a back or forward navigation leaves it as it is. Only `replaceDraft` will replace it, added when
-the conflict view (#72) needs it. So a save (#71) never fights a re-render.
+the conflict view (#72) needs it. So a save never fights a re-render. When an idle session does take
+a newer copy, its save queue is dropped, and the next change makes one based on the copy.
 
 The Plate editors' ids come from the key the scope was opened with, not from the session's current
-id. When the first save (#71) gives the new draft an id, the URL must change with
+id. When the first save gives the new draft an id, the address changes with
 `window.history.replaceState`, not `router.replace`: a navigation would remount the subtree under
-another key, and the editor with it, dropping the focus and the selection.
+another key, and the editor with it, dropping the focus and the selection. See "Autosave".
 
 ### Loading a draft into the editor
 
@@ -473,8 +474,8 @@ When the body is unreadable, the session's `bodyIssue` is `unreadable`, `useText
 it, and [`creator.tsx`](../../apps/www/src/app/create/creator.tsx) shows
 [`DraftBodyUnreadable`](../../apps/www/src/app/create/DraftBodyUnreadable.tsx) in place of the
 editor: "This draft can't be opened here. Its text was saved in a form this page can't read. Nothing
-has been changed." The title and the other fields load as usual. Autosave (#71) must not save a
-session whose `bodyIssue` is set: its body is `''`, not what the server holds.
+has been changed." The title and the other fields load as usual. Autosave never saves a session
+whose `bodyIssue` is set: its body is `''`, not what the server holds (see "Autosave").
 
 The body crosses to the browser as the stored node array, not as a JSON string. Measured with a 500
 KB body: the array is 500,011 bytes in the payload, the string 566,681 (12% more, from the escaped
@@ -516,6 +517,103 @@ user's, read with `getSessionUser()` from the query client the root layout has a
 its own and hands it to a `HydrationBoundary` around the create routes, so a loaded draft's space
 shows in the first render. The root layout has already dehydrated the request's query client by
 then. When the read fails, nothing is sent and the browser asks for the list as before.
+
+### Autosave
+
+A draft is saved as the author writes, by the save queue of its session
+([`draft-save-queue.ts`](../../apps/www/src/compositions/editor/draft-save-queue.ts)), through
+`draft.save`
+([`draft-save-transport.ts`](../../apps/www/src/compositions/editor/draft-save-transport.ts)). The
+queue's rules (when it sends, what, retries, stops) are in its header comment and pinned by
+`draft-save-queue.test.ts`.
+
+**Where the queues live.** The queue belongs to the session, not to a route or a component. A
+session makes its queue on the first change to a saved field, and only once
+[`DraftAutosave`](../../apps/www/src/app/create/DraftAutosave.tsx), mounted in the create layout,
+has called `store.enableSaving` with the transport. Nothing makes a queue in render or on the
+server. So one queue runs per draft the author has changed since the layout mounted: in practice one
+to three (the page's draft, and a draft the author opened before it). Each has at most one request
+in flight, the batch link caps a batch at `TRPC_MAX_BATCH_SIZE`, and every request sent with
+`keepalive` shares one 64 KiB budget per page.
+
+**What a save carries.** The type, the title, the subtitle, the body, the space, the tags, the
+visibility, and the rewards option (`SAVED_FIELDS`). Never `coverAssetId` or `media`: until the
+upload ticket (#76) they stay as the server holds them, and a save does not clear them. The schedule
+is never sent. A change to the cover, the gallery or the mode makes no queue and is not an unsaved
+change. The body is the editor's string parsed back to nodes: `''` is `[]`.
+
+**The client is never more permissive than the server.** The queue measures a body's depth and bytes
+before it sends (`toSavedBody`), and it measures more strictly: the server cleans NULs and lone
+surrogates first. So the queue may stop a body the server would have taken, never the reverse.
+
+**Switching between article and post.** Choosing Post on an article and then typing in the post
+composer replaces the article's body with the post's paragraph, and the next save sends it. The
+article's body is not kept aside.
+
+**A new draft's id.** The queue of the new draft (`null`) mints its id with `ulid()` (upper case)
+when it is made, and sends its first save with it. The session takes the id, and the store files the
+session under it as well as under `null`, only when the server answers. Then
+[`addressCreatedDraft`](../../apps/www/src/app/create/draft-address.ts) changes the address to the
+draft's own, on the step the author is on: `/create` to `/create/<id>`, `/create/publish` to
+`/create/<id>/publish`. It calls `history.replaceState` with the current state minus Next's own keys
+(`__NA`, `_N`). Next's patched `replaceState` copies its keys back, keeps the others (the navigation
+guard's index), and moves its URL to the new address with the same tree, so `usePathname()` reads
+it, and every later router state writes it again. No navigation, no remount: the caret stays.
+Passing Next's keys through would skip Next's update, and the next router state would put `/create`
+back. Only the session the page shows changes the address. The create routes build their links from
+the session's id when it has one (`createPaths(draftId ?? scopeKey)`).
+
+**Which session a route shows**
+([`DraftRouteScope`](../../apps/www/src/app/create/DraftRouteScope.tsx), which every create page and
+slot uses). It draws nothing until its session is the right one, so the author never types into an
+editor about to be replaced:
+
+| Route scope                       | The address    | The store                              | It shows                                                                                                  |
+| --------------------------------- | -------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| the new draft's                   | `/create`      | the `null` session has no id           | that session                                                                                              |
+| the new draft's                   | `/create`      | the `null` session has an id (the "+") | nothing, then a new empty draft (`startNewDraft`); the saved one stays under its id                       |
+| the new draft's                   | `/create/<id>` | the `null` session has that id         | that session (the address its first save gave it)                                                         |
+| the new draft's                   | `/create/<id>` | anything else (Back after a remount)   | nothing; the page calls `router.replace(location.href)` and the server checks the id                      |
+| a stored draft's (`/create/<id>`) | —              | holds the id                           | that session; the copy is ignored                                                                         |
+| a stored draft's                  | —              | does not hold the id                   | `decideCopy` on the tab's revision record: nothing while it reads again (`router.refresh`), then the copy |
+
+**Leaving.** [`navigation-guard.tsx`](../../apps/www/src/app/create/navigation-guard.tsx) asks only
+when work would be lost, in any of the layout's drafts:
+
+- Closing or reloading the tab: the browser's own prompt when `store.leaveRisk('close')`: a
+  session's `leaveRisk()` (failed, offline, stopped, a change behind a request, or a request over
+  the budget), or every session's pending bytes together over the 64 KiB budget. Otherwise the
+  `pagehide` and `visibilitychange` flush sends what is unsaved, with keepalive.
+- Leaving the create routes in the app: the dialog when `store.leaveRisk('navigate')`: a session
+  whose queue cannot send by itself (`sendBlocked()`: failed, offline, stopped, or a request that
+  would stop). The page stays alive, so the budget does not apply. Its "Try again" calls
+  `store.flushAll()` for every draft and lets the author go once all are saved; otherwise it says
+  "Still could not save." and stays. "Leave anyway" lets go.
+- Otherwise the guard lets go and the layout unmounts. `store.disableSaving` then sends each unsaved
+  draft at once, keeps its retries with the queue's backoff for at most `SAVE_AFTER_LEAVE_MS` (60
+  s), and drops it; a settled queue is dropped at once. Nothing tells the author how those end: they
+  are on another page (see "Limits").
+
+The header's Save draft button calls the same `store.flushAll()`.
+
+**A body the editor could not open** (`bodyIssue`) is never saved by any path: the session makes no
+queue (`saveQueue` is `null`), so autosave sends nothing, `flushAll` answers `body-issue`, and the
+flush on leave has nothing to send. An edit to such a draft is an unsaved change, so leaving asks.
+
+**What the header says** comes from the queue only: `useSaveStatus()` reads the session's
+`snapshot.save`, which mirrors the queue's status, and `draft-save-copy.ts` words it. A draft with
+no queue yet is `saved` when the server holds it, `new` otherwise.
+
+**Stops before the conflict view.** A deleted draft (`draft-not-found`), a published one
+(`draft-published`), and a conflict stop the queue with the copy in `STOP_REASON_COPY`. The editor
+keeps the text, nothing is recreated, and leaving asks. The conflict view is #72's.
+
+**Tests.** `draft-store.saving.test.ts` (the queue per session, what a save carries, the three
+`bodyIssue` paths, leaving, starting over), `draft-save-queue.test.ts` (`sendBlocked`,
+`pendingBytes`, `dispose`), `draft-address.test.ts`, `DraftRouteScope.test.tsx`,
+`DraftAutosave.test.tsx`, `navigation-guard.test.tsx`, and `draft-save.real.test.ts`, which runs the
+store against the route handler and Postgres: a new draft created at its minted id, a draft with a
+cover and a gallery keeping both, and the stops for a deleted and a published draft.
 
 ### What may leave the server
 
@@ -612,9 +710,10 @@ constraint's name.
   whitespace before the write.
 - A first save costs one extra indexed read for the published-draft check.
 - Coming back to `/create/<id>` with the browser's Back button, after leaving `/create`, shows
-  Next's cached payload from the first visit: the draft as it was then. Nothing saves yet, so that
-  is the current draft; once autosave (#71) saves, it may be older than the server's, and #71
-  detects it.
+  Next's cached payload from the first visit: the draft as it was then, perhaps older than what was
+  saved since. The page compares it with the tab's revision record and reads the draft again, up to
+  about 2 s, before it shows it (`decideCopy`). A save sent from another tab is not in this tab's
+  record.
 - `last_save_id` recognises only the last save applied. A retried save whose first attempt was
   applied, with another save applied in between (from a second tab), answers `stale`: a conflict the
   author did not cause. It is rare, and the editor (#72) shows it as a normal conflict.
@@ -624,6 +723,20 @@ constraint's name.
   deletes them.
 - The schema keeps copies of the `@hux/content` limits; a test, not an import, keeps them equal.
 - Drafts held in memory last as long as the create layout. Leaving `/create` and coming back, or a
-  refresh, starts from the server's copies: an unsaved change is lost. The back button inside create
-  shows a draft as the author left it, from memory; leaving with unsaved changes is the save flow's
-  to handle (#71).
+  refresh, starts from the server's copies. The back button inside create shows a draft as the
+  author left it, from memory.
+- After the author leaves the create routes in the app, an unsaved draft is sent at once and retried
+  with the queue's backoff for at most 60 s (`SAVE_AFTER_LEAVE_MS`), then dropped. Nobody is told
+  how that ends: the author is on another page. A save that still fails is lost from the page; this
+  is the case the recovery copy (#73) is for. The leave prompt asks first only when the queue
+  already cannot send (failed, offline, or stopped).
+- Every request sent with `keepalive` shares a 64 KiB budget per page, measured as the bytes on the
+  wire. A request over it is sent without keepalive, and a tab closed while it is in flight cancels
+  it: so closing the tab asks when the pending requests of all drafts together are over the budget.
+  A body over about 60 KiB is the usual cause.
+- Every save is sent with keepalive first, also while the page stays (a request in flight when the
+  tab closes then completes). A save over the budget goes again at once without keepalive, so the
+  budget never holds a save back while the page is open.
+- Choosing Post on an article and typing in the composer replaces the article's body; it is not kept
+  aside.
+- Edits to a draft whose body could not be opened are never saved. Leaving asks.

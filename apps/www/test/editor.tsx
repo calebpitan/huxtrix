@@ -1,17 +1,41 @@
-import type { ReactNode } from 'react'
+import { type ReactNode, useEffect } from 'react'
 
 import { DraftScope } from '@/compositions/editor/DraftScope'
 import {
   type Draft,
   TextEditorProvider,
+  useDraftStore,
   useTextEditor,
 } from '@/compositions/editor/TextEditorProvider'
-import { type DraftCopy, initialDraft } from '@/compositions/editor/draft-store'
+import { type DraftCopy, type DraftStore, initialDraft } from '@/compositions/editor/draft-store'
 
 /** Shows the draft as JSON in `data-testid="draft"`, for assertions on what a control wrote. */
 export function DraftProbe() {
   const { draft } = useTextEditor()
   return <output data-testid="draft">{JSON.stringify(draft)}</output>
+}
+
+/**
+ * A component that hands the provider's store to the test once mounted, and the reader of it:
+ * render `<StoreProbe />` inside a `TextEditorProvider`, then call `heldStore()`.
+ */
+export function createStoreProbe() {
+  const held: { store?: DraftStore } = {}
+
+  function StoreProbe() {
+    const store = useDraftStore()
+    useEffect(() => {
+      held.store = store
+    }, [store])
+    return null
+  }
+
+  function heldStore(): DraftStore {
+    if (!held.store) throw new Error('The store probe did not mount')
+    return held.store
+  }
+
+  return { StoreProbe, heldStore }
 }
 
 /** Reads the draft that {@link DraftProbe} renders. */

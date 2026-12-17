@@ -1,6 +1,5 @@
-import { DraftScope } from '@/compositions/editor'
-
 import { CreatorAppBar } from '../../CreatorAppBar'
+import { DraftRouteScope } from '../../DraftRouteScope'
 import { enterDraftRoute, loadedOf } from '../../draft-route'
 
 export interface CreateDraftAppBarPageProps {
@@ -12,8 +11,8 @@ export default async function CreateDraftAppBarPage({ params }: CreateDraftAppBa
   const route = await enterDraftRoute(draftId)
 
   return (
-    <DraftScope draftId={draftId} loaded={loadedOf(route)}>
+    <DraftRouteScope draftId={draftId} loaded={loadedOf(route)}>
       <CreatorAppBar />
-    </DraftScope>
+    </DraftRouteScope>
   )
 }

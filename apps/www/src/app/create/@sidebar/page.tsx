@@ -1,11 +1,10 @@
-import { DraftScope } from '@/compositions/editor'
-
 import { CreatorSidebar } from '../CreatorSidebar'
+import { DraftRouteScope } from '../DraftRouteScope'
 
 export default function CreateSidebarPage() {
   return (
-    <DraftScope draftId={null}>
+    <DraftRouteScope draftId={null}>
       <CreatorSidebar />
-    </DraftScope>
+    </DraftRouteScope>
   )
 }

@@ -1,5 +1,4 @@
-import { DraftScope } from '@/compositions/editor'
-
+import { DraftRouteScope } from './DraftRouteScope'
 import { createMetadata } from './draft-route'
 import { CreatorMain } from './main'
 import { signedInMetadata } from './sign-in'
@@ -10,8 +9,8 @@ export function generateMetadata() {
 
 export default function CreatorPage() {
   return (
-    <DraftScope draftId={null} page>
+    <DraftRouteScope draftId={null} page>
       <CreatorMain />
-    </DraftScope>
+    </DraftRouteScope>
   )
 }

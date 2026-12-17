@@ -146,11 +146,10 @@ export function saveAlertCopy(
 export const TRY_AGAIN_LABEL = 'Try again'
 export const SIGN_IN_LABEL = 'Sign in'
 
-/** The dialog shown when leaving could not save first. */
+/** The dialog shown when leaving the create routes would lose changes no save can send now. */
 export const LEAVE_DIALOG_COPY = {
   title: 'Unsaved changes will be lost',
-  description:
-    'The last save did not go through. Try again, or leave: this tab keeps trying while it is open.',
+  description: 'Some changes are not saved. Try again, or leave without them.',
   stillFailing: 'Still could not save.',
   tryAgain: TRY_AGAIN_LABEL,
   leave: 'Leave anyway',

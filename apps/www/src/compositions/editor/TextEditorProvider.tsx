@@ -1,7 +1,8 @@
 'use client'
 
-import { type RefObject, createContext, use, useState } from 'react'
+import { type RefObject, createContext, use, useState, useSyncExternalStore } from 'react'
 
+import type { DraftSaveStatus } from './draft-save-queue'
 import {
   type Draft,
   type DraftBodyIssue,
@@ -26,10 +27,15 @@ export interface TextEditorContextType {
   state: EditorState
   draft: Draft
   draftRef: RefObject<Draft>
+  /** The session itself, for the save status and the flush. */
+  session: DraftSession
+  /**
+   * The server holds everything the editor holds: the save queue's phase is `saved`. Read from the
+   * queue, the one source; `useSaveStatus()` gives the whole status.
+   */
   saved: boolean
   updateDraft: (partial: Partial<Draft>) => void
   setContent: (body: string) => void
-  markSaved: () => void
   toggleMode: () => void
   /** The stored draft's id, or `null` for a draft the server does not hold yet. */
   draftId: string | null
@@ -104,6 +110,24 @@ export function useTextEditor() {
     )
   }
   return context
+}
+
+/**
+ * The save status of the nearest scope's draft: the one source of what the header says about
+ * saving. A draft with no queue yet is `saved` when the server holds it and `new` otherwise.
+ */
+export function useSaveStatus(): DraftSaveStatus {
+  const { session } = useTextEditor()
+  const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot)
+  if (snapshot.save) return snapshot.save
+  return snapshot.revision > 0
+    ? { phase: 'saved', revision: snapshot.revision, unsaved: false }
+    : { phase: 'new', revision: 0, unsaved: false }
+}
+
+/** The store, for readers above every scope that act on every draft (the leave prompt). */
+export function useDraftStore() {
+  return useTextEditorProvider().store
 }
 
 /** The Plate editor id of the nearest scope's draft, for `kind`'s editor. */

@@ -2,7 +2,7 @@
 // route handler, the router and Postgres. Commit mode, one author and one draft per test.
 import { DRAFT_BODY_MAX_BYTES, DRAFT_BODY_MAX_DEPTH } from '@hux/content'
 import { type Database, ulid } from '@hux/datasource'
-import { insertUser } from '@hux/datasource/testing'
+import { insertAsset, insertDraft, insertPost, insertUser } from '@hux/datasource/testing'
 import type { AppRouter, TRPCSession } from '@hux/trpc'
 import { type FetchFunction, createAppLinks } from '@hux/trpc/react'
 import { testSession } from '@hux/trpc/testing'
@@ -15,6 +15,8 @@ import { test } from '../../../test/database'
 import { POST } from '../../app/api/trpc/[trpc]/route'
 import { DraftSaveQueue, type SaveRequest } from './draft-save-queue'
 import { DRAFT_SAVE_LIMITS, createDraftSaveTransport } from './draft-save-transport'
+import { DraftStore, initialDraft } from './draft-store'
+import { copyFromLoaded } from './loaded-draft'
 import { jsonDepth, utf8Length } from './saved-body'
 import { NEW_DRAFT_FIELDS, type SavedFieldsWithoutBody } from './saved-fields'
 
@@ -237,4 +239,137 @@ test(`a body of ${DRAFT_BODY_MAX_BYTES} bytes is saved; one byte more is stopped
     { signal: new AbortController().signal },
   )
   expect(direct).toEqual({ kind: 'refused', reason: 'draft-too-large' })
+})
+
+/** A store saving over the real transport, as `DraftAutosave` sets it up */
+function realStore(transport: ReturnType<typeof createDraftSaveTransport>) {
+  const store = new DraftStore()
+  store.enableSaving({
+    transport,
+    env: {
+      isOnline: () => true,
+      onOnline: () => () => undefined,
+      random: () => 0.5,
+      newSaveId: () => ulid(),
+    },
+    limits: DRAFT_SAVE_LIMITS,
+    newDraftId: () => ulid(),
+  })
+  return store
+}
+
+/** The session copy of what `draft.get` answers, as the `/create/<id>` route loads it */
+async function loadedCopy(client: ReturnType<typeof createTRPCClient<AppRouter>>, id: string) {
+  const draft = await stored(client, id)
+  if (!draft) throw new Error('The draft is not stored')
+  return copyFromLoaded({
+    id: draft.id,
+    revision: draft.revision,
+    type: draft.type,
+    title: draft.title,
+    subtitle: draft.subtitle,
+    body: draft.body,
+    bodyFormat: draft.bodyFormat,
+    spaceId: draft.spaceId,
+    tags: draft.tags,
+    visibility: draft.visibility,
+    rewardsEnabled: draft.rewardsEnabled,
+    coverAssetId: draft.coverAssetId,
+    media: draft.media,
+  })
+}
+
+const editorBody = (text: string) => JSON.stringify([paragraph(text)])
+
+test('the store: the new draft is created at an id it minted, then updated there', async ({
+  db,
+}) => {
+  const { client, transport } = await signIn(db)
+  const store = realStore(transport)
+  const session = store.open(null)
+
+  session.updateDraft({ title: 'From the store' })
+  session.setContent(editorBody('Typed in the editor'))
+  await expect(store.flushAll()).resolves.toEqual({ ok: true })
+
+  const id = session.getSnapshot().draftId
+  expect(id).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/)
+  if (!id) return
+  expect(store.get(id)).toBe(session)
+  expect(session.getSnapshot()).toMatchObject({ revision: 1, save: { phase: 'saved' } })
+
+  session.updateDraft({ subtitle: 'Then a subtitle' })
+  await expect(store.flushAll()).resolves.toEqual({ ok: true })
+  expect(await stored(client, id)).toMatchObject({
+    revision: 2,
+    title: 'From the store',
+    subtitle: 'Then a subtitle',
+    body: [paragraph('Typed in the editor')],
+  })
+})
+
+test('the store: a draft with a cover and a gallery keeps both through a save', async ({ db }) => {
+  const { client, transport } = await signIn(db)
+  const authorId = state.session?.user.id
+  if (!authorId) throw new Error('No author')
+  const ready = { status: 'ready' as const, width: 10, height: 10 }
+  const cover = await insertAsset(db, authorId, { ...ready, key: `test/${ulid()}.png` })
+  const image = await insertAsset(db, authorId, { ...ready, key: `test/${ulid()}.png` })
+  const draft = await insertDraft(db, authorId, {
+    title: 'With images',
+    coverAssetId: cover.id,
+    media: [image.id],
+  })
+
+  const store = realStore(transport)
+  const session = store.open(draft.id, await loadedCopy(client, draft.id))
+  session.updateDraft({ title: 'Retitled', coverUrl: 'blob:local-cover', media: ['blob:local'] })
+  session.setContent(editorBody('New words'))
+  await expect(store.flushAll()).resolves.toEqual({ ok: true })
+
+  expect(await stored(client, draft.id)).toMatchObject({
+    title: 'Retitled',
+    body: [paragraph('New words')],
+    coverAssetId: cover.id,
+    media: [image.id],
+  })
+})
+
+test('the store: a draft deleted elsewhere stops with draft-not-found and is not brought back', async ({
+  db,
+}) => {
+  const { client, transport } = await signIn(db)
+  const id = ulid()
+  const store = realStore(transport)
+  // The tab holds revision 1 of a draft the server no longer has.
+  const session = store.open(id, {
+    draft: { ...initialDraft, title: 'Held' },
+    revision: 1,
+    stored: { coverAssetId: null, media: [] },
+    bodyIssue: null,
+  })
+
+  session.updateDraft({ title: 'Edited after the delete' })
+  await expect(store.flushAll()).resolves.toEqual({ ok: false, reason: 'stopped' })
+  expect(session.getSnapshot().save).toMatchObject({ phase: 'stopped', reason: 'draft-not-found' })
+  expect(await client.draft.get.query({ id })).toEqual({ status: 'none' })
+})
+
+test('the store: a draft published from its id stops with draft-published', async ({ db }) => {
+  const { transport } = await signIn(db)
+  const authorId = state.session?.user.id
+  if (!authorId) throw new Error('No author')
+  const id = ulid()
+  await insertPost(db, authorId, { draftId: id })
+  const store = realStore(transport)
+  const session = store.open(id, {
+    draft: { ...initialDraft, title: 'Held' },
+    revision: 1,
+    stored: { coverAssetId: null, media: [] },
+    bodyIssue: null,
+  })
+
+  session.updateDraft({ title: 'Edited after publishing' })
+  await expect(store.flushAll()).resolves.toEqual({ ok: false, reason: 'stopped' })
+  expect(session.getSnapshot().save).toMatchObject({ phase: 'stopped', reason: 'draft-published' })
 })
