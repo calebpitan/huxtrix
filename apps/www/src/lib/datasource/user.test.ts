@@ -6,6 +6,7 @@ import { testSession } from '@hux/trpc/testing'
 import { beforeEach, expect, test as plain, vi } from 'vitest'
 
 import { test } from '../../../test/database'
+import { ServerCallError } from '../trpc/refusal'
 import { getServerTRPC } from '../trpc/server'
 import { getSessionUser, getUserByUsername } from './user'
 
@@ -60,6 +61,23 @@ test("getSessionUser reads the signed-in visitor's own account, in process", asy
 
 plain('getSessionUser is null when no one is signed in', async () => {
   expect(await getSessionUser()).toBeNull()
+})
+
+test('a failed getSessionUser reaches Next as a fixed ServerCallError, with no cause', async ({
+  db,
+}) => {
+  state.database = db
+  // A session whose account is gone: the read is refused.
+  state.session = testSession({ id: '01JF0000000000000000000GNE', email: 'gone@example.test' })
+
+  const failure: unknown = await getSessionUser().then(
+    () => null,
+    (error: unknown) => error,
+  )
+
+  expect(failure).toBeInstanceOf(ServerCallError)
+  expect(failure).toMatchObject({ message: 'API call failed: NOT_FOUND' })
+  expect(failure).not.toHaveProperty('cause')
 })
 
 test('getUserByUsername reads an account, and is null for a username no one has', async ({

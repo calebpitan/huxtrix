@@ -1,17 +1,32 @@
+import { TRPCError } from '@trpc/server'
+
 import { getSession } from '../auth/server'
-import { classifyRefusal } from '../trpc/refusal'
+import { ServerCallError, classifyRefusal } from '../trpc/refusal'
 import { getServerTRPC } from '../trpc/server'
 import { User } from './types'
 
 export type { User }
 
+/**
+ * The signed-in visitor's account, or `null` when no one is signed in. Read through the request's
+ * query client, so the root layout dehydrates it for the browser's `user.getByID`.
+ *
+ * Any failure rejects with a `ServerCallError`, never with the procedure's `TRPCError`, whose message
+ * can hold the id. Its callers wrap every page (the root layout, the app bar, the error pages), so
+ * a refusal is not turned into a 401 or a 404 here: that would replace every page, the error pages
+ * included. The procedure has already logged the failure.
+ */
 export async function getSessionUser() {
   const session = await getSession()
 
   if (!session) return null
 
   const { queryClient, trpc } = getServerTRPC()
-  return await queryClient.fetchQuery(trpc.user.getByID.queryOptions({ id: session.user.id }))
+  try {
+    return await queryClient.fetchQuery(trpc.user.getByID.queryOptions({ id: session.user.id }))
+  } catch (error) {
+    throw new ServerCallError(error instanceof TRPCError ? error.code : 'UNKNOWN')
+  }
 }
 
 /**

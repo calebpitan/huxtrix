@@ -198,6 +198,12 @@ hand over HTTP and checks that the next request through the same handler still s
   else becomes a `ServerCallError` whose message is `API call failed: <code>`, with no cause, so no
   text from the procedure reaches the error page. `classifyRefusal(error)` gives the same choice
   without acting on it; `getUserByUsername` reads `not-found` with it.
+
+  `getSessionUser` (the root layout, the app bar, the error pages) turns any failure into a
+  `ServerCallError` and never into a 401 or a 404: it runs around every page, so a refusal there
+  would replace every page, the error pages included. A raw `TRPCError` would put its message, which
+  can hold the id, in Next's log. The root layout reads the session user through it.
+
 - **In process**: `createServerTRPC({ database, auth })` in
   [`server/server.tsx`](../../packages/trpc/src/server/server.tsx) builds a runtime once and returns
   `forRequest()`, which makes one request object: `caller` (`createCallerFactory(appRouter)`),
