@@ -5,6 +5,7 @@ import {
   SAVED_FIELDS,
   type SaveChanges,
   type SavedFields,
+  type SavedFieldsWithoutBody,
   allFieldsWithoutBody,
   applyChanges,
   diffFieldsWithoutBody,
@@ -50,10 +51,13 @@ describe('diffFieldsWithoutBody', () => {
     ['visibility', { visibility: 'space' }],
     ['rewardsEnabled', { rewardsEnabled: false }],
     ['tags by element', { tags: ['b'] }],
-  ] as const)('%s alone is the one change', (_name, change) => {
-    const confirmed = { ...base, tags: ['a'] }
-    expect(diffFieldsWithoutBody({ ...confirmed, ...change }, confirmed)).toEqual(change)
-  })
+  ] satisfies Array<[string, Partial<SavedFieldsWithoutBody>]>)(
+    '%s alone is the one change',
+    (_name, change) => {
+      const confirmed = { ...base, tags: ['a'] }
+      expect(diffFieldsWithoutBody({ ...confirmed, ...change }, confirmed)).toEqual(change)
+    },
+  )
 
   test('tags of another length differ', () => {
     expect(diffFieldsWithoutBody({ ...base, tags: ['a', 'b'] }, { ...base, tags: ['a'] })).toEqual({

@@ -3,6 +3,7 @@
  * that only exist in this browser, measured before anything is sent. No React, no Plate import: it
  * reads the value as plain data.
  */
+import { DRAFT_BODY_MAX_BYTES, DRAFT_BODY_MAX_DEPTH } from '@hux/content'
 
 export type JsonValue =
   | string
@@ -12,8 +13,8 @@ export type JsonValue =
   | JsonValue[]
   | { [key: string]: JsonValue }
 
-/** A saved body: an array of nodes, as `drafts.body` stores it. */
-export type SavedBody = JsonValue[]
+/** A saved body: an array of nodes, as `drafts.body` stores it. Each node is an object. */
+export type SavedBody = Array<Record<string, JsonValue>>
 
 /** What `toSavedBody` makes of an editor value. */
 export type SavedBodyResult =
@@ -35,6 +36,12 @@ export interface SavedBodyLimits {
   /** The most levels of arrays and objects, the body's own array counting as one */
   maxDepth: number
 }
+
+/** The limits a draft save measures the body against: the server's own. */
+export const DRAFT_SAVE_BODY_LIMITS: Readonly<SavedBodyLimits> = Object.freeze({
+  maxBytes: DRAFT_BODY_MAX_BYTES,
+  maxDepth: DRAFT_BODY_MAX_DEPTH,
+})
 
 export const EMPTY_SAVED_BODY_JSON = '[]'
 

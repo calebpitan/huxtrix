@@ -24,7 +24,7 @@ export interface SavedFields {
   subtitle: string
   body: SavedBody
   spaceId: string | null
-  tags: readonly string[]
+  tags: string[]
   visibility: 'everyone' | 'space'
   rewardsEnabled: boolean
 }

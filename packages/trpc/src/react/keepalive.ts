@@ -1,5 +1,8 @@
 import { KEEPALIVE_MAX_BYTES } from '../limits'
 
+// The browser reads the budget from here: the package's root entry also holds the server.
+export { KEEPALIVE_MAX_BYTES }
+
 /** The `fetch` the links call: the global one, or one passed in. */
 export type FetchFunction = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
 
