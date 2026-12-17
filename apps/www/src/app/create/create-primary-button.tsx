@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { useTextEditor } from '@/compositions/editor'
 
 import { ConfirmPostDialog } from './confirm-post-dialog'
+import { createPaths } from './paths'
 
 export function CreatePrimaryButton() {
   const router = useRouter()
@@ -22,7 +23,7 @@ export function CreatePrimaryButton() {
         type="button"
         size="lg"
         className="h-11 rounded-full px-7 font-bold has-[>svg]:px-7"
-        onClick={() => router.push('/create/publish')}
+        onClick={() => router.push(createPaths(editor.scopeKey).publish)}
       >
         Next
         <ArrowRight strokeWidth={2.5} aria-hidden />

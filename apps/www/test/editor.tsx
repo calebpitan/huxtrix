@@ -43,7 +43,7 @@ interface EditorTestProviderProps {
 export function EditorTestProvider({ draft, draftId = null, children }: EditorTestProviderProps) {
   return (
     <TextEditorProvider>
-      <DraftScope draftId={draftId} initial={draft ? draftCopy(draft) : undefined}>
+      <DraftScope draftId={draftId} initial={draft ? draftCopy(draft) : undefined} page>
         {children}
         <DraftProbe />
       </DraftScope>

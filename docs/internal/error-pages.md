@@ -37,6 +37,15 @@ root layout itself. Each one says what happened in plain words and offers a way 
   `apps/www/src/compositions/error/metadata.ts`. `unauthorized.tsx` exports it, and the create pages
   return it from `generateMetadata` through `signedInMetadata`
   (`apps/www/src/app/create/sign-in.ts`) when no one is signed in.
+- The page 404's title lives once too, as `notFoundMetadata` in the same file. `not-found.tsx`
+  exports it. `/create/<id>` returns it, or `unauthorizedMetadata`, from `generateMetadata` when the
+  page is refused, and calls `notFound()` or `unauthorized()` from the page and both slots, so each
+  answer is one 404 or 401 page without the create chrome. See the draft route in
+  [Drafts](drafts.md).
+- A refused API call in a Server Component goes through `routeRefusal` or `classifyRefusal`
+  (`apps/www/src/lib/trpc/refusal.ts`); any other failure is a `ServerCallError`, whose message is
+  `API call failed: <code>` with no cause, so the 500 page and Next's log hold no text from the
+  procedure. `getSessionUser`, which runs around every page, only ever throws the latter.
 - `error.tsx` and `global-error.tsx` use the `retry` prop (stable since Next 16.3, recommended over
   `reset`). They show the error's `digest` to the person when there is one. `getErrorDigest` in
   `apps/www/src/lib/errors.ts` reads it from the `unknown` error.

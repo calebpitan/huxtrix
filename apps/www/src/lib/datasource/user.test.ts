@@ -1,11 +1,12 @@
 import type { Database } from '@hux/datasource'
 import { insertUser } from '@hux/datasource/testing'
-import type { TRPCSession } from '@hux/trpc'
+import type { RequestTRPC, TRPCSession } from '@hux/trpc'
 import { testSession } from '@hux/trpc/testing'
 
 import { beforeEach, describe, expect, test as plain, vi } from 'vitest'
 
 import { test } from '../../../test/database'
+import { ServerCallError } from '../trpc/refusal'
 import { getServerTRPC } from '../trpc/server'
 import { getSessionUser, getUserByUsername } from './user'
 
@@ -14,6 +15,7 @@ import { getSessionUser, getUserByUsername } from './user'
 const state = vi.hoisted(() => ({
   database: undefined as Database | undefined,
   session: null as TRPCSession | null,
+  request: undefined as RequestTRPC | undefined,
 }))
 
 vi.mock('@/lib/datasource', () => ({
@@ -27,14 +29,22 @@ vi.mock('@/lib/auth/server', () => ({
   getSession: () => Promise.resolve(state.session),
 }))
 
-// The real caller, counted: a name that is no username must not reach it.
-vi.mock('@/lib/trpc/server', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../trpc/server')>()
-  return { ...actual, getServerTRPC: vi.fn(actual.getServerTRPC) }
+// React's `cache` is a pass-through in a test; this keeps one request object per test, as one
+// render would, so a test can look into the query client the lookups used.
+vi.mock('../trpc/server', async (importActual) => {
+  const actual = await importActual<typeof import('../trpc/server')>()
+  return {
+    // Counted: a name that is no username must not reach the caller.
+    getServerTRPC: vi.fn(() => {
+      state.request ??= actual.getServerTRPC()
+      return state.request
+    }),
+  }
 })
 
 beforeEach(() => {
   state.session = null
+  state.request = undefined
   vi.mocked(getServerTRPC).mockClear()
 })
 
@@ -55,6 +65,23 @@ plain('getSessionUser is null when no one is signed in', async () => {
   expect(await getSessionUser()).toBeNull()
 })
 
+test('a failed getSessionUser reaches Next as a fixed ServerCallError, with no cause', async ({
+  db,
+}) => {
+  state.database = db
+  // A session whose account is gone: the read is refused.
+  state.session = testSession({ id: '01JF0000000000000000000GNE', email: 'gone@example.test' })
+
+  const failure: unknown = await getSessionUser().then(
+    () => null,
+    (error: unknown) => error,
+  )
+
+  expect(failure).toBeInstanceOf(ServerCallError)
+  expect(failure).toMatchObject({ message: 'API call failed: NOT_FOUND' })
+  expect(failure).not.toHaveProperty('cause')
+})
+
 test('getUserByUsername reads an account, and is null for a username no one has', async ({
   db,
 }) => {
@@ -71,6 +98,19 @@ test('getUserByUsername still rejects a failure that is not NOT_FOUND', async ({
 
   // Not a string: the input is refused before any read, as a caller's bad value would be.
   await expect(getUserByUsername(42 as never)).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+})
+
+test("getUserByUsername leaves nothing in the request's query client, found or not", async ({
+  db,
+}) => {
+  state.database = db
+  await insertUser(db, { username: 'grace' })
+
+  await getUserByUsername('grace')
+  await getUserByUsername('nobody')
+
+  // A query there would be dehydrated for the browser, and a rejected one logged by Next.
+  expect(getServerTRPC().queryClient.getQueryCache().getAll()).toEqual([])
 })
 
 describe('getUserByUsername asks nothing for a name no account can hold (#77)', () => {

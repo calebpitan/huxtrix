@@ -1,0 +1,83 @@
+import { render, screen } from '@testing-library/react'
+
+import { expect, test, vi } from 'vitest'
+
+import { DraftScope } from '@/compositions/editor/DraftScope'
+import { TextEditorProvider } from '@/compositions/editor/TextEditorProvider'
+import type { LoadedDraft } from '@/compositions/editor/loaded-draft'
+
+import { mockNextNavigation } from '../../../test/next-navigation'
+import { createTestTRPC } from '../../../test/trpc'
+import { PostCreator } from './creator'
+import { CreatePlateController } from './plate-controller'
+
+vi.mock('next/navigation', () => mockNextNavigation())
+// The composer shows who is signed in; that is not what these tests read.
+vi.mock('./signed-in-author', () => ({
+  useSignedInAuthor: () => ({ name: 'Ada', initials: 'A', avatarUrl: undefined }),
+}))
+
+// @platejs/math imports KaTeX's stylesheet, which Node cannot load; nothing here uses math.
+vi.mock('@/components/editor/plugins/math-kit', () => ({ MathKit: [] }))
+vi.mock('@platejs/math', () => ({
+  insertEquation: vi.fn(),
+  insertInlineEquation: vi.fn(),
+  getEquationHtml: vi.fn(() => ''),
+}))
+vi.mock('@platejs/math/react', () => ({
+  useEquationElement: vi.fn(),
+  useEquationInput: vi.fn(() => ({ props: {} })),
+}))
+
+const loaded: LoadedDraft = {
+  id: '01JF000000000000000000000A',
+  revision: 3,
+  type: 'article',
+  title: 'A saved title',
+  subtitle: 'A saved subtitle',
+  body: [{ type: 'p', children: [{ text: 'Saved words.' }] }],
+  bodyFormat: 1,
+  spaceId: null,
+  tags: [],
+  visibility: 'everyone',
+  rewardsEnabled: true,
+  coverAssetId: null,
+  media: [],
+}
+
+function renderCreator(draft: LoadedDraft) {
+  const trpc = createTestTRPC()
+  render(
+    <TextEditorProvider>
+      <CreatePlateController>
+        <DraftScope draftId={draft.id} loaded={draft} page>
+          <PostCreator />
+        </DraftScope>
+      </CreatePlateController>
+    </TextEditorProvider>,
+    { wrapper: trpc.wrapper },
+  )
+}
+
+test("a loaded article's first render holds its title, subtitle and body", () => {
+  renderCreator(loaded)
+
+  expect(screen.getByDisplayValue('A saved title')).toBeTruthy()
+  expect(screen.getByDisplayValue('A saved subtitle')).toBeTruthy()
+  expect(screen.getByText('Saved words.')).toBeTruthy()
+})
+
+test('a loaded short post opens in the post composer with its text', () => {
+  renderCreator({ ...loaded, type: 'post', title: '' })
+
+  expect(screen.queryByDisplayValue('A saved subtitle')).toBeNull()
+  expect(screen.getByText('Saved words.')).toBeTruthy()
+})
+
+test('a body the editor cannot open shows the notice, and no editor', () => {
+  renderCreator({ ...loaded, bodyFormat: 99 })
+
+  expect(screen.getByRole('heading', { name: "This draft can't be opened here" })).toBeTruthy()
+  expect(screen.queryByText('Saved words.')).toBeNull()
+  expect(document.querySelector('[data-slate-editor]')).toBeNull()
+})

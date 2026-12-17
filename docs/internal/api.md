@@ -189,6 +189,13 @@ hand over HTTP and checks that the next request through the same handler still s
   their session reader (the request's cookie for the route, the render's for the caller). `caller`
   returns data the server renders; `trpc` and `queryClient` prefetch queries that `RootLayout`
   dehydrates for the browser, under the same keys the browser's `useQuery` reads.
+
+  Use `queryClient` only for a query the browser reads too (`user.getByID`, `space.list`). Every
+  query in it is dehydrated into the page, a pending one included, and one that then rejects is
+  thrown again in the browser and logged by Next as `Error: redacted`. `getUserByUsername` reads
+  through `caller` for that reason: a profile's lookup is rendered on the server only, and a name no
+  one has is the 404 page with nothing left in the query client.
+
 - **A refused call in a Server Component**: the error is a `TRPCError` thrown in the render.
   `routeRefusal(error)` in
   [`apps/www/src/lib/trpc/refusal.ts`](../../apps/www/src/lib/trpc/refusal.ts) answers
@@ -196,6 +203,12 @@ hand over HTTP and checks that the next request through the same handler still s
   else becomes a `ServerCallError` whose message is `API call failed: <code>`, with no cause, so no
   text from the procedure reaches the error page. `classifyRefusal(error)` gives the same choice
   without acting on it; `getUserByUsername` reads `not-found` with it.
+
+  `getSessionUser` (the root layout, the app bar, the error pages) turns any failure into a
+  `ServerCallError` and never into a 401 or a 404: it runs around every page, so a refusal there
+  would replace every page, the error pages included. A raw `TRPCError` would put its message, which
+  can hold the id, in Next's log. The root layout reads the session user through it.
+
 - **In process**: `createServerTRPC({ database, storage, auth })` in
   [`server/server.tsx`](../../packages/trpc/src/server/server.tsx) builds a runtime once and returns
   `forRequest()`, which makes one request object: `caller` (`createCallerFactory(appRouter)`),
@@ -210,10 +223,16 @@ hand over HTTP and checks that the next request through the same handler still s
   | A mutation's own transaction, commit and rollback                  | The batch limit                              |
   | Input validation: a malformed input is `BAD_REQUEST`               | The transformer (superjson, the depth guard) |
   | Output validation: keys outside the schema are dropped             | The error formatter: no `data.reason`        |
-  | `mapEffectError`, the failure line and the completion line, `meta` | `logTRPCHandlerError`                        |
+  | `mapEffectError`, the failure line and the completion line, `meta` | The handler's `onError`                      |
 
   A caller in process reads a refusal's reason with `errorReasonOf(error)`, which reads the cause
   the formatter would have read.
+
+  Without the handler's `onError`, a failure before any procedure runs (the session reader threw,
+  the runtime did not start) would leave no line in process. `getContext` catches it instead: it
+  writes "tRPC request failed" once through `logTRPCHandlerError`, by the failure-log policy, and
+  every call of that request object rejects with `INTERNAL_SERVER_ERROR` "The request could not be
+  read", the original error kept only as its cause.
 
 ### Object storage
 

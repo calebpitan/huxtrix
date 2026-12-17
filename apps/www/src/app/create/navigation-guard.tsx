@@ -6,7 +6,7 @@ import { useNavigationGuard } from 'next-navigation-guard'
 
 import * as AppDialog from '@/components/dialog/app-dialog'
 import { Button } from '@/components/ui/button'
-import { useActiveDraftRef, useEditorController } from '@/compositions/editor'
+import { useActiveDraftRef, useEditorController } from '@/compositions/editor/TextEditorProvider'
 import { useCurrentBreakpoint } from '@/hooks/use-breakpoint'
 import { useMounted } from '@/hooks/use-mounted'
 import { cn } from '@/lib/utils'

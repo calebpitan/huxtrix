@@ -10,8 +10,9 @@ beside that account's posts.
 - `apps/www/src/app/[username]/page.tsx` is the route. It loads the account on the server, then
   renders `AnimatedProfileProvider` with the profile fields.
 - `getUserByUsername` in `apps/www/src/lib/datasource/user.ts` fetches the account through the
-  `user.getByUsername` tRPC procedure. It resolves to `null` when the procedure answers `NOT_FOUND`,
-  and rejects on any other failure.
+  `user.getByUsername` tRPC procedure, with the in-process `caller`, so nothing is put in the query
+  client the page dehydrates. It resolves to `null` when the procedure answers `NOT_FOUND`, and
+  rejects on any other failure.
 - `user.getByUsername` and `user.getByID` need no session. Each declares `PublicUserReadEntity`
   (`packages/trpc/src/entities/user.ts`) as its tRPC output schema: the id, the names, the username,
   the avatar, the summary, the social links, `createdAt`, and `updatedAt`. The output schema strips

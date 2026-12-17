@@ -61,6 +61,24 @@ describe('protectedProcedure', () => {
     })
   })
 
+  test.for([
+    ['an empty email', ''],
+    ['no email', undefined],
+  ] as const)(
+    'rejects a session with a user id and %s with UNAUTHORIZED',
+    async ([, email], { tx }) => {
+      const user = await insertUser(tx)
+      // The session is malformed on purpose: the guard is what refuses it.
+      const session = { ...testSession(user), user: { ...testSession(user).user, email } } as never
+      const { context, dispose } = await createTestContext({ db: tx, session })
+      onTestFinished(dispose)
+
+      await expect(createGuardCaller(context).whoami()).rejects.toMatchObject({
+        code: 'UNAUTHORIZED',
+      })
+    },
+  )
+
   test('hands the procedure the session user id', async ({ tx }) => {
     const user = await insertUser(tx)
     const { context, dispose } = await createTestContext({ db: tx, session: testSession(user) })

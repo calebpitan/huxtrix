@@ -63,7 +63,7 @@ function Route({ draftId, copy, seen }: RouteProps) {
       <DraftScope draftId={draftId} initial={copy}>
         <Probe at="appbar" seen={seen} />
       </DraftScope>
-      <DraftScope draftId={draftId} initial={copy}>
+      <DraftScope draftId={draftId} initial={copy} page>
         <Probe at="page" seen={seen} />
         <Writer />
       </DraftScope>
@@ -192,4 +192,64 @@ test('useTextEditor outside a scope throws', () => {
   } finally {
     quiet.mockRestore()
   }
+})
+
+interface ScopesProps {
+  pages: { id: string; title: string }[]
+  slots: { slot: string; id: string; title: string }[]
+}
+
+/** Page and slot scopes placed freely, as a slot that remounts on its own would leave them. */
+function Scopes({ pages, slots }: ScopesProps) {
+  return (
+    <StrictMode>
+      <TextEditorProvider>
+        <ActiveReader />
+        {slots.map(({ slot, id, title }) => (
+          <DraftScope key={slot} draftId={id} initial={draftCopy({ title })}>
+            <span />
+          </DraftScope>
+        ))}
+        {pages.map(({ id, title }) => (
+          <DraftScope key={`page-${id}`} draftId={id} initial={draftCopy({ title })} page>
+            <span />
+          </DraftScope>
+        ))}
+      </TextEditorProvider>
+    </StrictMode>
+  )
+}
+
+const onA = { id: A, title: 'Saved A' }
+const onB = { id: B, title: 'Saved B' }
+const appBarOnA = { slot: 'appbar', ...onA }
+const sidebarOnA = { slot: 'sidebar', ...onA }
+
+test("the active draft is the page's: a slot scope that mounts later does not take it", () => {
+  const view = render(<Scopes pages={[onB]} slots={[appBarOnA]} />)
+  expect(readActive()).toBe('Saved B')
+
+  // A sidebar scope for A mounts on its own, after the page.
+  view.rerender(<Scopes pages={[onB]} slots={[appBarOnA, sidebarOnA]} />)
+
+  expect(readActive()).toBe('Saved B')
+})
+
+test('when the page unmounts there is no active draft, even while a slot shows the same one', () => {
+  const view = render(<Scopes pages={[onA]} slots={[appBarOnA]} />)
+  expect(readActive()).toBe('Saved A')
+
+  view.rerender(<Scopes pages={[]} slots={[appBarOnA]} />)
+
+  expect(readActive()).toBe('')
+})
+
+test("an old page scope that unmounts after a newer one mounted leaves the newer one's draft", () => {
+  const view = render(<Scopes pages={[onA]} slots={[]} />)
+  view.rerender(<Scopes pages={[onA, onB]} slots={[]} />)
+  expect(readActive()).toBe('Saved B')
+
+  view.rerender(<Scopes pages={[onB]} slots={[]} />)
+
+  expect(readActive()).toBe('Saved B')
 })
