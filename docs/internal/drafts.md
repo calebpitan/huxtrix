@@ -199,8 +199,10 @@ query.
    is gone; look for the post once more, and answer stale if there is none.
 3. `PostRepository.create(values)`.
 4. The tags, then `PostTagRepository.replaceForPost(postId, tagIds)`.
-5. `AssetRepository.attachToPost(postId, ownerId, assetIds)`, with the ids found by walking the
-   body, plus `cover_asset_id` and `media`.
+5. `AssetRepository.attachToPost({ postId, ownerId, draftId, assetIds })`, with the ids found by
+   walking the body, plus `cover_asset_id` and `media`. It marks only the owner's assets that are
+   `ready`, were uploaded for this draft, and are attached to no post yet, and returns the ids it
+   marked. Publish compares them with the ids it asked for.
 6. `DraftRepository.deleteOwned(id, authorId)`.
 
 A save that arrives during publish waits on the row lock and then finds no draft (`not-found`). A
@@ -265,6 +267,9 @@ constraint's name.
 - `fillfactor = 90` on `drafts`, for heap-only saves.
 - Deleting a user is blocked (restrict) until account deletion is designed.
 - An upload is refused when its draft has no row (`fk_assets_draft_id_drafts`).
+- An asset belongs to one draft and then to one post. Publish never takes an image from another
+  post, or from another draft: if it did, deleting the second post would leave the image unattached,
+  and the cleanup would delete an image the first post still shows.
 - A post's tags are a join table with a position, capped at five by a check.
 - `drafts.post_id` is set null when the post goes, with no check tying it to anything.
 - The list is capped at 200.

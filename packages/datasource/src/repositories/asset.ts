@@ -1,8 +1,8 @@
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, isNull } from 'drizzle-orm'
 
 import { AssetEntity, AssetEntityMapper } from '../entities/asset'
 import { AssetModel } from '../schema/asset/model'
-import type { AssetContentType } from '../schema/limits'
+import { type AssetContentType, AssetStatus } from '../schema/limits'
 import { DatabaseSession } from '../type'
 
 const assets = AssetModel.table
@@ -16,6 +16,17 @@ export interface AssetCreateInput {
   contentType: AssetContentType
   /** The declared size in bytes, until confirm replaces it with the real one */
   byteSize: number
+}
+
+export interface AssetAttachInput {
+  /** The post being published */
+  postId: string
+  /** The signed-in user, from the session */
+  ownerId: string
+  /** The draft the post is published from */
+  draftId: string
+  /** The ids found in the body, the cover, and the media */
+  assetIds: readonly string[]
 }
 
 /**
@@ -48,20 +59,26 @@ export class AssetRepository<S extends DatabaseSession> {
   }
 
   /**
-   * For publish: marks the owner's assets among `assetIds` as used by the post. An id that is not
-   * the owner's is skipped. Returns the ids it marked.
+   * For publish: marks the draft's images as the post's. An asset belongs to one draft and then to
+   * one post, so only a row that is the owner's, `ready`, uploaded for `draftId`, and not attached
+   * to a post yet is marked; any other id in `assetIds` is skipped. Returns the ids it marked, for
+   * publish to compare with the ids it asked for.
    */
-  async attachToPost(
-    postId: string,
-    ownerId: string,
-    assetIds: readonly string[],
-  ): Promise<string[]> {
-    if (assetIds.length === 0) return []
+  async attachToPost(input: AssetAttachInput): Promise<string[]> {
+    if (input.assetIds.length === 0) return []
 
     const rows = await this.#session
       .update(assets)
-      .set({ postId })
-      .where(and(eq(assets.ownerId, ownerId), inArray(assets.id, [...assetIds])))
+      .set({ postId: input.postId })
+      .where(
+        and(
+          eq(assets.ownerId, input.ownerId),
+          inArray(assets.id, [...input.assetIds]),
+          eq(assets.status, AssetStatus.ready),
+          eq(assets.draftId, input.draftId),
+          isNull(assets.postId),
+        ),
+      )
       .returning({ id: assets.id })
 
     return rows.map((row) => row.id)
