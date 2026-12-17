@@ -1086,3 +1086,145 @@ describe('encodedRequestBytes', () => {
     expect(measure(request)).toBe(utf8Length(JSON.stringify({ json: request })))
   })
 })
+
+describe('sendBlocked', () => {
+  test('nothing unsaved, or something the queue sends by itself: not blocked', async () => {
+    harness = savedDraft()
+    expect(harness.queue.sendBlocked()).toBe(false)
+    harness.change('title', 'waiting')
+    expect(harness.queue.sendBlocked()).toBe(false)
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    // In flight, with a change behind it: it goes after the answer.
+    harness.change('title', 'behind')
+    expect(harness.queue.sendBlocked()).toBe(false)
+  })
+
+  test('failed: blocked', async () => {
+    harness = savedDraft()
+    harness.change('title', 'one')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    await harness.last().answer({ kind: 'retry' })
+    expect(harness.queue.getStatus().phase).toBe('failed')
+    expect(harness.queue.sendBlocked()).toBe(true)
+  })
+
+  test('offline: blocked', async () => {
+    harness = savedDraft()
+    harness.setOnline(false)
+    harness.change('title', 'offline')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.queue.getStatus().phase).toBe('offline')
+    expect(harness.queue.sendBlocked()).toBe(true)
+  })
+
+  test('stopped: blocked', async () => {
+    harness = savedDraft()
+    harness.change('title', 'refused')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    await harness.last().answer({ kind: 'refused', reason: 'draft-not-found' })
+    expect(harness.queue.sendBlocked()).toBe(true)
+  })
+
+  test('a request that would stop, before it is built: blocked', () => {
+    harness = savedDraft({ bodyLimits: { maxBytes: 50, maxDepth: 64 } })
+    harness.changeBody([paragraph('x'.repeat(100))])
+    expect(harness.queue.getStatus().phase).toBe('waiting')
+    expect(harness.queue.sendBlocked()).toBe(true)
+  })
+})
+
+describe('pendingBytes', () => {
+  test('0 with nothing unsaved; the request it would build; then the one in flight', async () => {
+    harness = savedDraft()
+    expect(harness.queue.pendingBytes()).toBe(0)
+
+    harness.change('title', 'measured')
+    const before = harness.queue.pendingBytes()
+    expect(before).toBeGreaterThan(0)
+
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.queue.pendingBytes()).toBe(
+      encodedRequestBytes(harness.last().request, undefined),
+    )
+
+    await harness.last().answer(harness.saved(2))
+    expect(harness.queue.pendingBytes()).toBe(0)
+  })
+
+  test('a request that would stop counts nothing: leaveRisk says it on its own', () => {
+    harness = savedDraft({ bodyLimits: { maxBytes: 50, maxDepth: 64 } })
+    harness.changeBody([paragraph('x'.repeat(100))])
+    expect(harness.queue.pendingBytes()).toBe(0)
+    expect(harness.queue.leaveRisk()).toBe(true)
+  })
+})
+
+describe('dispose', () => {
+  test('no timer fires again, no listener is told, and waiting flushes are answered', async () => {
+    harness = savedDraft()
+    harness.change('title', 'one')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    await harness.last().answer({ kind: 'retry' })
+    // The flush sends the retry at once and waits for its answer.
+    const flushed = harness.queue.flush()
+    expect(harness.calls).toHaveLength(2)
+    const told = harness.statuses.length
+
+    harness.queue.dispose()
+
+    await expect(flushed).resolves.toEqual({ ok: false, reason: 'failed' })
+    await harness.last().answer({ kind: 'retry' })
+    await vi.advanceTimersByTimeAsync(10 * RETRY_MAX_MS)
+    harness.change('title', 'two')
+    await vi.advanceTimersByTimeAsync(SAVE_MAX_WAIT_MS)
+    expect(harness.calls).toHaveLength(2)
+    expect(harness.statuses).toHaveLength(told)
+  })
+
+  test('a request in flight still settles the tab record when it is answered', async () => {
+    harness = savedDraft()
+    harness.change('title', 'one')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.record.get(ID)?.unsettled).toBe(true)
+
+    harness.queue.dispose()
+    await harness.last().answer(harness.saved(2))
+
+    expect(harness.record.get(ID)).toEqual({ revision: 2, unsettled: false })
+  })
+
+  test('a change after dispose arms no timer and sends nothing', async () => {
+    harness = savedDraft()
+    harness.queue.dispose()
+    harness.change('title', 'after')
+    expect(vi.getTimerCount()).toBe(0)
+    await vi.advanceTimersByTimeAsync(SAVE_MAX_WAIT_MS)
+    expect(harness.calls).toHaveLength(0)
+  })
+
+  test('a failed answer after dispose schedules no retry', async () => {
+    harness = savedDraft()
+    harness.change('title', 'one')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    harness.queue.dispose()
+    await harness.last().answer({ kind: 'retry' })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  test('a flush after dispose sends nothing', async () => {
+    harness = savedDraft()
+    harness.change('title', 'one')
+    harness.queue.dispose()
+    await harness.queue.flush()
+    expect(harness.calls).toHaveLength(0)
+  })
+
+  test('a flush after dispose while offline listens for nothing', async () => {
+    harness = savedDraft()
+    harness.change('title', 'one')
+    harness.queue.dispose()
+    harness.setOnline(false)
+    await harness.queue.flush()
+    expect(harness.onlineListeners).toBe(0)
+  })
+})

@@ -233,6 +233,7 @@ export class DraftSaveQueue {
   private status: DraftSaveStatus
   private readonly listeners = new Set<() => void>()
   private waiters: FlushWaiter[] = []
+  private disposed = false
 
   constructor(options: DraftSaveQueueOptions) {
     this.options = options
@@ -278,23 +279,70 @@ export class DraftSaveQueue {
     const { phase } = this.status
     if (phase === 'failed' || phase === 'offline' || phase === 'stopped') return true
 
-    const budget = this.options.keepaliveMaxBytes
     const pending = this.inFlight?.built ?? this.retryRequest
-    if (pending) return this.dirty || pending.bytes > budget
+    if (pending && this.dirty) return true
+
+    const bytes = this.leaveRequestBytes()
+    return bytes === 'stop' || bytes > this.options.keepaliveMaxBytes
+  }
+
+  /**
+   * Is something unsaved that the queue cannot send by itself now: the phase is failed, offline or
+   * stopped, or the request it would build stops. Leaving the create routes while the page stays
+   * open loses that, and nothing else: everything else is sent after the leave.
+   */
+  sendBlocked(): boolean {
+    if (!this.hasUnsaved()) return false
+    const { phase } = this.status
+    if (phase === 'failed' || phase === 'offline' || phase === 'stopped') return true
+    return this.leaveRequestBytes() === 'stop'
+  }
+
+  /**
+   * The bytes of the request a leave depends on: the one in flight or waiting to be retried, or
+   * else the one that would be built now. 0 when nothing would be sent. The store adds these up
+   * across its sessions, since every request sent with `keepalive` shares one budget.
+   */
+  pendingBytes(): number {
+    if (!this.hasUnsaved()) return 0
+    const bytes = this.leaveRequestBytes()
+    return bytes === 'stop' ? 0 : bytes
+  }
+
+  /**
+   * Stops for good: no timer fires again, nothing more is sent, and no listener is told anything.
+   * A request in flight is left to finish, and its answer still settles the tab's revision record.
+   * Waiting flushes are answered with what holds now.
+   */
+  dispose(): void {
+    this.disposed = true
+    clearTimeout(this.sendTimer)
+    this.sendTimer = undefined
+    this.clearRetryTimer()
+    this.unsubscribeOnline?.()
+    this.unsubscribeOnline = undefined
+    this.listeners.clear()
+    for (const waiter of [...this.waiters]) {
+      this.settleWaiter(waiter, this.flushResultNow() ?? { ok: false, reason: 'failed' })
+    }
+  }
+
+  /** What `leaveRisk` and `pendingBytes` measure, or `stop` when a build now would stop. */
+  private leaveRequestBytes(): number | 'stop' {
+    const pending = this.inFlight?.built ?? this.retryRequest
+    if (pending) return pending.bytes
 
     const composed = this.compose()
-    if (composed.kind === 'nothing') return false
-    if (composed.kind === 'stop') return true
-    return (
-      encodedRequestBytes(
-        {
-          id: this.draftId ?? ULID_PLACEHOLDER,
-          baseRevision: this.currentRevision,
-          saveId: ULID_PLACEHOLDER,
-          changes: composed.changes,
-        },
-        composed.body,
-      ) > budget
+    if (composed.kind === 'nothing') return 0
+    if (composed.kind === 'stop') return 'stop'
+    return encodedRequestBytes(
+      {
+        id: this.draftId ?? ULID_PLACEHOLDER,
+        baseRevision: this.currentRevision,
+        saveId: ULID_PLACEHOLDER,
+        changes: composed.changes,
+      },
+      composed.body,
     )
   }
 
@@ -452,6 +500,7 @@ export class DraftSaveQueue {
 
   private armSendTimer() {
     clearTimeout(this.sendTimer)
+    if (this.disposed) return
     const dueAt = Math.min(
       this.lastChangeAt + SAVE_DELAY_MS,
       (this.firstDirtyAt ?? this.lastChangeAt) + SAVE_MAX_WAIT_MS,
@@ -585,6 +634,7 @@ export class DraftSaveQueue {
 
   private goOffline() {
     this.offline = true
+    if (this.disposed) return
     this.unsubscribeOnline ??= this.options.env.onOnline(this.handleOnline)
     this.update()
   }
@@ -600,7 +650,7 @@ export class DraftSaveQueue {
 
   /** The one place a request leaves. */
   private send(built: Built) {
-    if (this.inFlight) return
+    if (this.inFlight || this.disposed) return
 
     const controller = new AbortController()
     const attempt = { built, controller }
@@ -677,6 +727,7 @@ export class DraftSaveQueue {
 
   private scheduleRetry() {
     this.clearRetryTimer()
+    if (this.disposed) return
     const base = Math.min(RETRY_BASE_MS * 2 ** (this.attempts - 1), RETRY_MAX_MS)
     const jitter = 1 + (this.options.env.random() * 2 - 1) * RETRY_JITTER
     this.retryTimer = setTimeout(() => {
