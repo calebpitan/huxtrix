@@ -5,9 +5,15 @@ import { TRPCError } from '@trpc/server'
 import { describe, expect, onTestFinished, vi } from 'vitest'
 
 import { test } from '../../test/database'
-import { createTestCaller, createTestContext, testSession } from '../testing'
+import { createTestCaller, createTestContext, createTestRuntime, testSession } from '../testing'
 import { completedLogLevel } from './meta'
-import { createCallerFactory, createTRPCRouter, protectedProcedure, publicProcedure } from './trpc'
+import {
+  createCallerFactory,
+  createTRPCContextInner,
+  createTRPCRouter,
+  protectedProcedure,
+  publicProcedure,
+} from './trpc'
 
 // A protected procedure of its own, so the session rule is tested apart from any product rule.
 const guardRouter = createTRPCRouter({
@@ -63,6 +69,18 @@ describe('protectedProcedure', () => {
     const { context, dispose } = await createTestContext({ db: tx, session: testSession(user) })
     onTestFinished(dispose)
 
+    expect(await createGuardCaller(context).whoami()).toBe(user.id)
+  })
+
+  // A Server Component calls in process: there is no HTTP request, so the context has no `req`.
+  test('runs for a signed-in caller whose context has no request', async ({ tx }) => {
+    const user = await insertUser(tx)
+    const runtime = createTestRuntime(tx, testSession(user))
+    onTestFinished(() => runtime.dispose())
+    const createInner = await runtime.runPromise(createTRPCContextInner)
+    const context = await createInner({ session: testSession(user), runtime })
+
+    expect(context.req).toBeUndefined()
     expect(await createGuardCaller(context).whoami()).toBe(user.id)
   })
 })

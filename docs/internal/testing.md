@@ -214,10 +214,10 @@ See `packages/datasource/src/repositories/user.test.ts`.
 
 `createTestCaller({ db, session })` from `@hux/trpc/testing` builds the runtime with `db` as the
 database and an `auth()` that returns `session`. It then goes through the real `createTRPCContext`,
-so `apiProcedure` and `protectedProcedure` run as they do in production. `db` may be the commit-mode
-`db` or the rollback `tx`: on `db` each mutation runs in its own transaction, as in production; on
-`tx` it runs in a savepoint inside the test's transaction. `session: null` is a signed-out caller,
-and `testSession(user)` is a signed-in one. `testAuth(session)` returns the `auth` function alone.
+so `protectedProcedure` runs as it does in production. `db` may be the commit-mode `db` or the
+rollback `tx`: on `db` each mutation runs in its own transaction, as in production; on `tx` it runs
+in a savepoint inside the test's transaction. `session: null` is a signed-out caller, and
+`testSession(user)` is a signed-in one. `testAuth(session)` returns the `auth` function alone.
 
 To call a router of the test's own procedures, build the context with `createTestContext` and pass
 it to `createCallerFactory(router)`. `updateProfileInput(userId, firstName)` builds the input of

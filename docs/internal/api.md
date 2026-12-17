@@ -16,7 +16,7 @@ feature with no user doc.
 | [`packages/trpc/src/server/handler.ts`](../../packages/trpc/src/server/handler.ts)               | `createTRPCFetchHandler`: builds the runtime and serves requests             |
 | [`packages/trpc/src/server/createRuntime.ts`](../../packages/trpc/src/server/createRuntime.ts)   | `createTRPCRuntime` and `createSessionContext`                               |
 | [`packages/trpc/src/server/createContext.ts`](../../packages/trpc/src/server/createContext.ts)   | The tRPC context: session, request, response headers, runtime                |
-| [`packages/trpc/src/server/trpc.ts`](../../packages/trpc/src/server/trpc.ts)                     | `publicProcedure`, `apiProcedure`, `protectedProcedure`, failure logging     |
+| [`packages/trpc/src/server/trpc.ts`](../../packages/trpc/src/server/trpc.ts)                     | `publicProcedure`, `protectedProcedure`, failure logging                     |
 | [`packages/trpc/src/server/transaction.ts`](../../packages/trpc/src/server/transaction.ts)       | `runInTransaction`: one transaction per mutation                             |
 | [`packages/trpc/src/server/meta.ts`](../../packages/trpc/src/server/meta.ts)                     | `ProcedureMeta`: the options a procedure sets with `.meta()`                 |
 | [`packages/trpc/src/server/mapEffectError.ts`](../../packages/trpc/src/server/mapEffectError.ts) | Maps an Effect failure to a `TRPCError`                                      |
@@ -34,8 +34,7 @@ flowchart LR
   route["route.ts"] --> handler["createTRPCFetchHandler"]
   handler --> context["createContext (auth)"]
   context --> pub["publicProcedure: session, transaction, logging"]
-  pub --> api["apiProcedure: needs req and res"]
-  api --> prot["protectedProcedure: needs a session with a user id"]
+  pub --> prot["protectedProcedure: needs a session with a user id"]
   prot --> proc["procedure: input, resolver, output"]
   proc --> uc["use case / service"]
   uc --> repo["repository"]
@@ -73,10 +72,10 @@ through `mapEffectError`.
 ### Transactions
 
 - **Mutation**: `runInTransaction` opens a transaction on the root handle and runs the rest of the
-  chain inside it: `apiProcedure`, `protectedProcedure`, input parsing, the resolver, and output
-  parsing. When the chain succeeds, the transaction commits. When it fails for any reason (a tagged
-  error, a defect, a refused session, invalid input, output that fails its schema), the transaction
-  rolls back and the call's own error goes to the client unchanged.
+  chain inside it: `protectedProcedure`, input parsing, the resolver, and output parsing. When the
+  chain succeeds, the transaction commits. When it fails for any reason (a tagged error, a defect, a
+  refused session, invalid input, output that fails its schema), the transaction rolls back and the
+  call's own error goes to the client unchanged.
 - **Commit failure**: when the chain succeeded but the transaction cannot commit, the call fails
   with `INTERNAL_SERVER_ERROR` and the message `Unknown error`; the cause is logged, not sent. The
   usual reason is a statement that failed while the use case caught the error and went on: Postgres
@@ -178,8 +177,8 @@ hand over HTTP and checks that the next request through the same handler still s
 - **In process**: `createCallerFactory` (in `trpc.ts`) and `createServerTRPC` (in `server.tsx`) call
   procedures through the same middleware chain, so they get the same transaction boundary. Nothing
   calls them yet. The caller builds the context with `createTRPCRuntime({ database, auth })` and
-  `createTRPCContext`. `apiProcedure` refuses a call whose context has no `req` or `res`, so an
-  in-process caller has to supply both.
+  `createTRPCContextInner`. No procedure reads the request: a context without `req` and `res` is
+  served like any other.
 
 ### Errors and logging
 
@@ -288,6 +287,11 @@ failure that stays. See [Testing](testing.md) for the harness.
 - **The transaction opens before the session check.** It sits in `publicProcedure`, ahead of
   `protectedProcedure`, so a signed-out or invalid mutation opens and rolls back an empty
   transaction. Accepted for now.
+- **No procedure needs the HTTP request.** `apiProcedure` used to sit between `publicProcedure` and
+  `protectedProcedure` and refuse a context without `req` and `res`. Nothing read either, and a call
+  made in process has no request, so it was removed (#70): the four procedures readable without a
+  session are `publicProcedure`, and `protectedProcedure` is built on `publicProcedure`. Giving an
+  in-process call a made-up `Request` was rejected: it would look like request data nothing has.
 
 - **The browser's address is a path, written in the client.** The root layout, a Server Component,
   used to pass the provider an address from a `server-only` helper. Its `typeof window` check could
