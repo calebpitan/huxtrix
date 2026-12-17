@@ -28,6 +28,7 @@ export const ERROR_REASONS = [
   'asset-too-many-frames',
   'asset-animation-too-large',
   'asset-busy',
+  'asset-processing-timeout',
 ] as const
 
 export type ErrorReason = (typeof ERROR_REASONS)[number]

@@ -29,3 +29,12 @@ export const IMAGE_MAX_WAITING = 4
 
 /** How long a confirm waits for a slot before it answers `asset-busy` */
 export const IMAGE_MAX_WAIT_MS = 15_000
+
+/**
+ * How long one image may take to decode and re-encode. The worst accepted image measured about
+ * 9.5 s on one CPU here; on a Vercel vCPU, assumed 2 to 2.5 times slower, about 24 s. Thirty
+ * seconds is above that and leaves 15 s of the 45 s confirm budget for storage and the database.
+ * It bounds decoding and the PNG and WebP writers. It does not stop mozjpeg's last pass or the
+ * GIF writer's, which run after libvips's last progress signal (docs/internal/uploads.md).
+ */
+export const IMAGE_TIMEOUT_SECONDS = 30

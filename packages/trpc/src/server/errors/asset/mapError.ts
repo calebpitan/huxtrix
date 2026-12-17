@@ -3,6 +3,7 @@ import { TRPCError } from '@trpc/server'
 import { AssetAnimationTooLargeError } from './animation-too-large'
 import { AssetBusyError } from './busy'
 import { AssetNotAnImageError } from './not-an-image'
+import { AssetProcessingTimeoutError } from './processing-timeout'
 import { AssetTooLargeError } from './too-large'
 import { AssetTooManyFramesError } from './too-many-frames'
 import { AssetTooManyPixelsError } from './too-many-pixels'
@@ -19,6 +20,7 @@ const CODES: [new (...args: never[]) => Error, Code][] = [
   [AssetTooWideOrTallError, 'UNPROCESSABLE_CONTENT'],
   [AssetTooManyFramesError, 'UNPROCESSABLE_CONTENT'],
   [AssetAnimationTooLargeError, 'UNPROCESSABLE_CONTENT'],
+  [AssetProcessingTimeoutError, 'UNPROCESSABLE_CONTENT'],
   [AssetBusyError, 'CONFLICT'],
 ]
 

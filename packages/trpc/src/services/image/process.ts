@@ -2,6 +2,7 @@ import type { Metadata, Sharp } from 'sharp'
 
 import { AssetAnimationTooLargeError } from '../../server/errors/asset/animation-too-large'
 import { AssetNotAnImageError } from '../../server/errors/asset/not-an-image'
+import { AssetProcessingTimeoutError } from '../../server/errors/asset/processing-timeout'
 import { AssetTooLargeError } from '../../server/errors/asset/too-large'
 import { AssetTooManyFramesError } from '../../server/errors/asset/too-many-frames'
 import { AssetTooManyPixelsError } from '../../server/errors/asset/too-many-pixels'
@@ -9,6 +10,7 @@ import { AssetTooWideOrTallError } from '../../server/errors/asset/too-wide-or-t
 import { AssetTypeMismatchError } from '../../server/errors/asset/type-mismatch'
 import { isSrgbOrNone } from './icc'
 import {
+  IMAGE_TIMEOUT_SECONDS,
   MAX_FRAMES,
   MAX_FRAME_PIXELS,
   MAX_SIDE,
@@ -38,6 +40,7 @@ export type ImageRefusal =
   | AssetTooWideOrTallError
   | AssetTooManyFramesError
   | AssetAnimationTooLargeError
+  | AssetProcessingTimeoutError
 
 const REFUSALS = [
   AssetNotAnImageError,
@@ -47,6 +50,7 @@ const REFUSALS = [
   AssetTooWideOrTallError,
   AssetTooManyFramesError,
   AssetAnimationTooLargeError,
+  AssetProcessingTimeoutError,
 ]
 
 export function isImageRefusal(error: unknown): error is ImageRefusal {
@@ -105,6 +109,19 @@ function encode(image: Sharp, type: ImageType, bytes: Uint8Array, metadata: Meta
   }
 }
 
+export interface ProcessImageOptions {
+  /** Defaults to `IMAGE_TIMEOUT_SECONDS`. At least 1: sharp counts whole seconds. */
+  timeoutSeconds?: number
+}
+
+/**
+ * sharp's own timeout fails with a plain `Error` whose message starts with `timeout:` (sharp
+ * 0.35.6, libvips 8.18). `process.test.ts` pins this, so an upgrade that changes it fails there.
+ */
+function isSharpTimeout(error: unknown): boolean {
+  return error instanceof Error && error.message.startsWith('timeout:')
+}
+
 async function readMetadata(bytes: Uint8Array): Promise<Metadata> {
   try {
     // Headers only. No pixel limit here: the limits below give each its own reason.
@@ -119,11 +136,13 @@ async function readMetadata(bytes: Uint8Array): Promise<Metadata> {
  * EXIF, GPS, XMP, or comments, no bytes after the image, upright, in a known colour space.
  *
  * Refuses with one of `ImageRefusal`: by size, by leading bytes, by a type other than the declared
- * one, by the limits read from the headers, or when sharp cannot decode it.
+ * one, by the limits read from the headers, when sharp cannot decode it, or when decoding and
+ * re-encoding run past the timeout.
  */
 export async function processImage(
   bytes: Uint8Array,
   declared: ImageType,
+  options: ProcessImageOptions = {},
 ): Promise<ProcessedImage> {
   if (bytes.byteLength > MAX_UPLOAD_BYTES) throw new AssetTooLargeError()
 
@@ -144,12 +163,15 @@ export async function processImage(
   const input = loadSharp()(bytes, { animated, limitInputPixels: MAX_TOTAL_PIXELS })
   // EXIF orientation applies to a still image only.
   const oriented = animated ? input : input.autoOrient()
-  const pipeline = encode(colourPolicy(oriented, metadata), actual, bytes, metadata)
+  const pipeline = encode(colourPolicy(oriented, metadata), actual, bytes, metadata).timeout({
+    seconds: options.timeoutSeconds ?? IMAGE_TIMEOUT_SECONDS,
+  })
 
   let output: { data: Buffer; info: { format: string; width: number; height: number } }
   try {
     output = await pipeline.toBuffer({ resolveWithObject: true })
-  } catch {
+  } catch (error) {
+    if (isSharpTimeout(error)) throw new AssetProcessingTimeoutError()
     throw new AssetNotAnImageError()
   }
 

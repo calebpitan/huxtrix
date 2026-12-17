@@ -41,6 +41,7 @@ the configuration are added when they land.
 | More than 300 frames                                   | `AssetTooManyFramesError`     | `asset-too-many-frames`     | UNPROCESSABLE_CONTENT |
 | Over 100 MP in all frames                              | `AssetAnimationTooLargeError` | `asset-animation-too-large` | UNPROCESSABLE_CONTENT |
 | The decode fails                                       | `AssetNotAnImageError`        | `asset-not-an-image`        | UNPROCESSABLE_CONTENT |
+| Decoding and re-encoding run past 30 s                 | `AssetProcessingTimeoutError` | `asset-processing-timeout`  | UNPROCESSABLE_CONTENT |
 
 - The limits are read from the headers (`metadata()`) before anything is decoded. sharp's
   `limitInputPixels` (100 MP) is a backstop on the decode.
@@ -130,6 +131,14 @@ real photograph is part of the check against the real bucket.
 
 ## Limits
 
+- **Processing stops after `IMAGE_TIMEOUT_SECONDS` (30 s)**, with sharp's `timeout()`, and the
+  upload is refused with `asset-processing-timeout`. It covers decoding and the PNG and WebP
+  writers. It does not stop mozjpeg's last pass or the GIF writer's: they run after libvips's last
+  progress signal (a 25 MP noise JPEG finished after 6.1 s with a 1 s limit; a 25 MP noise image
+  written as GIF stopped only after 16.9 s). For those only the pixel limits bound the time.
+- **PNG at compression level 9 has a pathological case.** Two-level grey noise of 16 MP (a 9.85 MiB
+  upload) takes 20.8 s to re-encode here, against 0.38 s at level 6; on Vercel that would pass the
+  timeout and be refused.
 - **The Vercel CPU is assumed 2 to 2.5 times slower** than the measurements above, so the worst
   accepted image takes about 20 to 24 s there. The confirm budget stays at 45 s. To be measured on a
   preview deployment.

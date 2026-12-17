@@ -1,11 +1,6 @@
 import { describe, expect, test } from 'vitest'
 
-import {
-  PRIMARIES,
-  greyProfile,
-  profileWithLongDescription,
-  rgbProfile,
-} from '../../testing/icc'
+import { PRIMARIES, greyProfile, profileWithLongDescription, rgbProfile } from '../../testing/icc'
 import {
   SVG,
   animation,
@@ -98,6 +93,50 @@ describe('processImage refuses', () => {
   test('an SVG handed straight to sharp, past the leading-bytes check', async () => {
     await expect(sharp(SVG).metadata()).rejects.toThrow()
   })
+})
+
+describe('processImage time', () => {
+  /**
+   * Two-level grey noise is pathological for zlib at level 9: 1500 × 1500 (1.4 MiB) takes about
+   * 2.7 s to re-encode, where level 6 takes 56 ms. Built at level 1, which is fast.
+   */
+  async function slowPng(): Promise<Buffer> {
+    const side = 1500
+    const raw = Buffer.alloc(side * side)
+    let state = 12345
+    for (let index = 0; index < raw.length; index += 1) {
+      state ^= state << 13
+      state ^= state >>> 17
+      state ^= state << 5
+      raw[index] = 100 + ((state >>> 0) % 2)
+    }
+    return sharp(raw, { raw: { width: side, height: side, channels: 1 } })
+      .png({ compressionLevel: 1 })
+      .toBuffer()
+  }
+
+  // Heavy by nature: sharp counts whole seconds, so each of the two runs below waits 1 s.
+  test('stops a re-encode that runs past the timeout, as its own refusal', async () => {
+    const png = await slowPng()
+
+    // Pins how sharp reports its timeout, which isSharpTimeout relies on.
+    const raw = await sharp(png)
+      .timeout({ seconds: 1 })
+      .png({ compressionLevel: 9 })
+      .toBuffer()
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      )
+    expect(raw).toBeInstanceOf(Error)
+    expect((raw as Error).message).toMatch(/^timeout:/)
+
+    const started = performance.now()
+    await expect(processImage(png, 'image/png', { timeoutSeconds: 1 })).rejects.toMatchObject({
+      reason: 'asset-processing-timeout',
+    })
+    expect(performance.now() - started).toBeLessThan(2_000)
+  }, 10_000)
 })
 
 describe('processImage writes', () => {

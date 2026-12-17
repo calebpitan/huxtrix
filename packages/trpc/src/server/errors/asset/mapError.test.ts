@@ -4,6 +4,7 @@ import { AssetAnimationTooLargeError } from './animation-too-large'
 import { AssetBusyError } from './busy'
 import { mapAssetEffectError } from './mapError'
 import { AssetNotAnImageError } from './not-an-image'
+import { AssetProcessingTimeoutError } from './processing-timeout'
 import { AssetTooLargeError } from './too-large'
 import { AssetTooManyFramesError } from './too-many-frames'
 import { AssetTooManyPixelsError } from './too-many-pixels'
@@ -19,6 +20,7 @@ describe('mapAssetEffectError', () => {
     [new AssetTooWideOrTallError(), 'UNPROCESSABLE_CONTENT'],
     [new AssetTooManyFramesError(), 'UNPROCESSABLE_CONTENT'],
     [new AssetAnimationTooLargeError(), 'UNPROCESSABLE_CONTENT'],
+    [new AssetProcessingTimeoutError(), 'UNPROCESSABLE_CONTENT'],
     [new AssetBusyError(), 'CONFLICT'],
   ])('maps %s', (error, code) => {
     const mapped = mapAssetEffectError(error)
