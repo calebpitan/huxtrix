@@ -31,8 +31,9 @@ instead, `SOME_FLAG=1 yarn workspace @hux/trpc test`, which does not go through 
 is in `globalEnv` and works either way.
 
 Backend tests need a running Docker engine: Docker Desktop, OrbStack, or colima. The first run pulls
-`postgres:17-alpine` and `testcontainers/ryuk`. Nothing else has to be started by hand. When no
-engine can be reached, the run stops with a `DockerUnavailableError` that says so.
+`postgres:17-alpine` and `testcontainers/ryuk`, and the storage tests pull the S3 gateway image.
+Nothing else has to be started by hand. When no engine can be reached, the run stops with a
+`DockerUnavailableError` that says so.
 
 ### Where tests live
 
@@ -92,6 +93,34 @@ Measured on a development laptop with the image cached:
 | Rollback, per test                  | about 1 ms                              |
 | Truncate, per test                  | about 10 ms                             |
 | Full `yarn test`                    | about 10 s                              |
+
+### Object storage in tests
+
+Procedure and request tests get an in-memory storage: `createTestCaller` and `fetchTRPC` build the
+runtime with a fresh `createMemoryStorage()` from `@hux/trpc/testing` unless the test passes
+`storage`. Pass one to look inside it afterwards (`keys(bucket)`), to put an object in place
+(`seed`), to make the next calls of one operation fail as an outage would (`failNext`), or to send
+the browser's PUT to a signed URL (`putSigned`, which answers 200 or 403).
+
+The memory storage and the R2 storage run one shared suite, `describeStorageContract` in
+`packages/trpc/src/services/storage/storage.contract.ts`: a signed upload binds the content type,
+the byte size, and expiry; a refused upload stores nothing; reads are capped; missing objects head
+and read as `null`. A rule the upload flow relies on goes in that suite, so the fake cannot drift
+from R2.
+
+`r2.test.ts` runs the suite against an S3-compatible server in a container, started with
+`startS3Container()` from `@hux/testing/s3`. It is Versity's S3 gateway (`S3_IMAGE`, pinned by
+version and digest in that file only), on tmpfs, with random root credentials, published on
+`127.0.0.1`. It checks SigV4 signatures, signed headers, and expiry as R2 does. The container starts
+once for the file, in about 1 to 2 s with the image cached. Its `beforeAll` has a 120 s timeout for
+the first pull. MinIO is not used: its images are no longer published on Docker Hub.
+
+`assertDockerIsRunning` in `packages/testing/src/docker.ts` is shared by the Postgres setup and the
+S3 container, so both fail with the same message. `docker.test.ts` pins that message with a
+connection that fails, so the test needs no stopped engine and is deterministic everywhere.
+
+`*.contract.ts` files hold shared suites, not tests: Vitest does not collect them, the build leaves
+them out, and the barrels do not export them.
 
 ### The two isolation modes
 
@@ -405,6 +434,10 @@ assert on a log line, spy on the logger with `vi.spyOn`.
 - **The port is published on `127.0.0.1`.** `@testcontainers/postgresql` has no option for the host
   address. `LoopbackPostgreSqlContainer` sets the port binding before the container is created. On a
   remote Docker engine it keeps the library's default, because loopback there would be unreachable.
+- **An S3 gateway in a container, plus an in-memory fake, both held to one suite.** The R2 code is
+  tested against a real S3 server for what only a server shows (signatures, signed headers, expiry,
+  status codes). Procedure tests use the fake, which is fast and needs no bucket per test, and the
+  shared suite keeps it honest.
 - **The test helpers are split by what they import.** `@hux/testing` imports no `@hux` package, so
   `datasource`, `trpc`, and `www` can all depend on it without a cycle. Helpers that need the schema
   or the router live in `@hux/datasource/testing` and `@hux/trpc/testing`. They are plain functions
@@ -423,4 +456,6 @@ assert on a log line, spy on the logger with `vi.spyOn`.
   runtime and context factory) is tested by calling `createTRPCFetchHandler` once and sending
   several requests through it.
 - Docker Hub limits anonymous image pulls. If CI hits the limit, point `POSTGRES_IMAGE` at a mirror
-  such as `public.ecr.aws/docker/library/postgres:17-alpine`.
+  such as `public.ecr.aws/docker/library/postgres:17-alpine`, and `S3_IMAGE` likewise.
+- The S3 gateway is not R2. The contract suite checks the rules both share; R2's own behaviour
+  (lifecycle rules, CORS, the custom domain) is checked against a real bucket, by hand.

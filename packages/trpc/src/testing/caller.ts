@@ -4,7 +4,9 @@ import type { Context, TRPCSession } from '../server/createContext'
 import { createTRPCRuntime } from '../server/createRuntime'
 import { appRouter } from '../server/routers/app'
 import { createCallerFactory, createTRPCContext } from '../server/trpc'
+import type { Storage } from '../services/storage/types'
 import { testAuth } from './session'
+import { createMemoryStorage } from './storage'
 
 /**
  * The commit-mode root database or a rollback-mode transaction. Either works: on the root, each
@@ -18,6 +20,8 @@ export interface TestContextOptions {
   session: TRPCSession | null
   /** The request the context sees. Defaults to a POST to `http://localhost/api/trpc`. */
   req?: Request
+  /** Defaults to a fresh `createMemoryStorage()`. Pass one to look inside it after the call. */
+  storage?: Storage
 }
 
 export type TestCallerOptions = TestContextOptions
@@ -37,9 +41,16 @@ export interface TestCaller extends Omit<TestContext, 'context'> {
   caller: AppCaller
 }
 
-/** Builds the runtime the way the route's handler does, with `db` and `session` as `auth()`. */
-export function createTestRuntime(db: TestDatabaseHandle, session: TRPCSession | null) {
-  return createTRPCRuntime({ database: db, auth: testAuth(session) })
+/**
+ * Builds the runtime the way the route's handler does, with `db`, `session` as `auth()`, and an
+ * in-memory storage unless one is given.
+ */
+export function createTestRuntime(
+  db: TestDatabaseHandle,
+  session: TRPCSession | null,
+  storage: Storage = createMemoryStorage(),
+) {
+  return createTRPCRuntime({ database: db, auth: testAuth(session), storage })
 }
 
 /**
@@ -49,7 +60,7 @@ export function createTestRuntime(db: TestDatabaseHandle, session: TRPCSession |
  */
 export async function createTestContext(options: TestContextOptions): Promise<TestContext> {
   const req = options.req ?? new Request('http://localhost/api/trpc', { method: 'POST' })
-  const runtime = createTestRuntime(options.db, options.session)
+  const runtime = createTestRuntime(options.db, options.session, options.storage)
   const createContext = await runtime.runPromise(createTRPCContext)
 
   const context = await createContext({

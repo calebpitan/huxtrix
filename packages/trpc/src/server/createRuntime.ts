@@ -10,9 +10,12 @@ import {
   DatabaseDep,
   DatabaseSessionDep,
   SpaceRepositoryDep,
+  StorageDep,
   TagRepositoryDep,
   UserRepositoryDep,
 } from '../services/injection'
+import type { Storage } from '../services/storage/types'
+import { unconfiguredStorage } from '../services/storage/unconfigured'
 import type { TRPCSessionFn } from './createContext'
 
 interface TRPCRuntimeOptions<F extends TRPCSessionFn = TRPCSessionFn> {
@@ -22,6 +25,8 @@ interface TRPCRuntimeOptions<F extends TRPCSessionFn = TRPCSessionFn> {
    */
   database: DatabaseSession
   auth: F
+  /** Object storage for uploads and images. Without it, every storage call fails. */
+  storage?: Storage
 }
 
 /**
@@ -32,6 +37,7 @@ export function createTRPCRuntime(options: TRPCRuntimeOptions) {
   const AppLayer = Layer.mergeAll(
     Layer.succeed(DatabaseDep, options.database),
     Layer.succeed(AuthMiddlewareDep, { auth: options.auth }),
+    Layer.succeed(StorageDep, options.storage ?? unconfiguredStorage),
     LoggerLayer,
   )
 

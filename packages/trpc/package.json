@@ -37,6 +37,7 @@
     "@trpc/client": "^11.36.8",
     "@trpc/server": "^11.36.8",
     "@trpc/tanstack-react-query": "^11.36.8",
+    "aws4fetch": "^1.0.20",
     "client-only": "^0.0.1",
     "effect": "^4.2.1",
     "server-only": "^0.0.1",
