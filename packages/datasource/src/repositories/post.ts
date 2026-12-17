@@ -1,10 +1,67 @@
-import { and, eq, isNull } from 'drizzle-orm'
+import { type SQL, and, eq, isNull, sql } from 'drizzle-orm'
 
 import { PostEntity, PostEntityMapper } from '../entities/post'
+import { Visibility } from '../schema/limits'
+import type { PostDict } from '../schema/post/model'
 import { PostModel } from '../schema/post/model'
+import { SpaceModel } from '../schema/space/model'
 import { DatabaseSession } from '../type'
 
 const posts = PostModel.table
+const spaces = SpaceModel.table
+
+/**
+ * Who may read a published post, written once. Every read for a reader, a single post now and a
+ * list later, builds on these two conditions, so the rule cannot differ between them.
+ */
+export const PostReadRule = {
+  /** Not deleted, and published by the database's clock: a future `published_at` is not yet. */
+  published(): SQL {
+    return sql`(${posts.deletedAt} IS NULL AND ${posts.publishedAt} <= now())`
+  },
+
+  /**
+   * The viewer may read it: it is for everyone, or the viewer wrote it. A signed-out viewer
+   * (`null`) is never the author. A list adds this as a condition; a single read asks for it as a
+   * value, so a refusal can be told apart from a missing post.
+   */
+  mayRead(viewerId: string | null): SQL {
+    if (viewerId === null) return sql`(${posts.visibility} = ${Visibility.everyone})`
+    return sql`(${posts.visibility} = ${Visibility.everyone} OR ${posts.authorId} = ${viewerId})`
+  },
+}
+
+/** The columns of a published post a reader's page is built from. The body is not parsed. */
+export type ReadablePostRow = Pick<
+  PostDict,
+  | 'id'
+  | 'authorId'
+  | 'type'
+  | 'title'
+  | 'subtitle'
+  | 'bodyFormat'
+  | 'excerpt'
+  | 'wordCount'
+  | 'slug'
+  | 'coverAssetId'
+  | 'media'
+  | 'visibility'
+  | 'publishedAt'
+> & {
+  /** The stored body, as the author's editor wrote it. Reduce it before drawing it. */
+  body: unknown
+  /** The name of the post's space, deleted or not, or null */
+  spaceName: string | null
+}
+
+/** One published post for one viewer: the row, a refusal, or nothing at that address. */
+export type PublishedPostRead =
+  | { verdict: 'readable'; post: ReadablePostRow }
+  | { verdict: 'members-only' }
+  | { verdict: 'not-found' }
+
+/** Where a reader looks for a post: the author's article by slug, or the author's post by id. */
+export type PublishedPostAddress = { slug: string } | { id: string }
 
 /** What publish writes. The id is generated here; `publishedAt` defaults to now. */
 export type PostCreateInput = Omit<
@@ -49,6 +106,50 @@ export class PostRepository<S extends DatabaseSession> {
       .where(and(eq(posts.authorId, authorId), eq(posts.slug, slug), isNull(posts.deletedAt)))
 
     return row ? PostEntityMapper.from(row) : undefined
+  }
+
+  /**
+   * The author's published post at `address`, as `viewerId` may see it, in one statement. The
+   * database decides both whether the post is there ({@link PostReadRule.published}) and whether
+   * this viewer may read it ({@link PostReadRule.mayRead}). A refused post gives only its verdict:
+   * none of its columns leave this method. Served by `uq_posts_author_id_slug` or the primary key.
+   */
+  async findPublished(
+    authorId: string,
+    address: PublishedPostAddress,
+    viewerId: string | null,
+  ): Promise<PublishedPostRead> {
+    const at = 'slug' in address ? eq(posts.slug, address.slug) : eq(posts.id, address.id)
+    const [row] = await this.#session
+      .select({
+        mayRead: sql<boolean>`(${PostReadRule.mayRead(viewerId)})`.mapWith(Boolean),
+        id: posts.id,
+        authorId: posts.authorId,
+        type: posts.type,
+        title: posts.title,
+        subtitle: posts.subtitle,
+        body: posts.body,
+        bodyFormat: posts.bodyFormat,
+        excerpt: posts.excerpt,
+        wordCount: posts.wordCount,
+        slug: posts.slug,
+        coverAssetId: posts.coverAssetId,
+        media: posts.media,
+        visibility: posts.visibility,
+        publishedAt: posts.publishedAt,
+        spaceName: spaces.name,
+      })
+      .from(posts)
+      .leftJoin(spaces, eq(spaces.id, posts.spaceId))
+      .where(and(eq(posts.authorId, authorId), at, PostReadRule.published()))
+      .limit(1)
+
+    if (!row) return { verdict: 'not-found' }
+    if (!row.mayRead) return { verdict: 'members-only' }
+
+    const { mayRead, ...post } = row
+    void mayRead
+    return { verdict: 'readable', post }
   }
 
   /**

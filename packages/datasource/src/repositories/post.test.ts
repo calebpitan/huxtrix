@@ -4,7 +4,14 @@ import { test } from '../../test/database'
 import { sql } from '../drizzle'
 import { constraintViolation } from '../errors'
 import { PostTagModel, ulid } from '../schema'
-import { insertArticle, insertPost, insertSpace, insertTag, insertUser } from '../testing'
+import {
+  insertArticle,
+  insertPost,
+  insertSpace,
+  insertTag,
+  insertTags,
+  insertUser,
+} from '../testing'
 import { PostRepository } from './post'
 import { PostTagRepository } from './postTag'
 
@@ -139,5 +146,121 @@ describe('PostTagRepository', () => {
       sql`SELECT count(*)::int AS n FROM post_tags WHERE post_id = ${post.id}`,
     )
     expect(left?.n).toBe(0)
+  })
+})
+
+describe('PostRepository.findPublished, the read rule (#77)', () => {
+  const FUTURE = new Date('2999-01-01T00:00:00.000Z')
+
+  async function seed(tx: Parameters<typeof insertUser>[0]) {
+    const [author, stranger] = [await insertUser(tx), await insertUser(tx)]
+    const space = await insertSpace(tx, { name: 'Maths' })
+    return { author, stranger, space }
+  }
+
+  test('an article by slug and a post by id, with the space name, as everyone sees them', async ({
+    tx,
+  }) => {
+    const { author, space } = await seed(tx)
+    const article = await insertArticle(tx, author.id, space.id, { slug: 'on-engines' })
+    const post = await insertPost(tx, author.id)
+    const repo = new PostRepository(tx)
+
+    const bySlug = await repo.findPublished(author.id, { slug: 'on-engines' }, null)
+    expect(bySlug).toMatchObject({
+      verdict: 'readable',
+      post: { id: article.id, slug: 'on-engines', spaceName: 'Maths' },
+    })
+    const byId = await repo.findPublished(author.id, { id: post.id }, null)
+    expect(byId).toMatchObject({ verdict: 'readable', post: { id: post.id, spaceName: null } })
+  })
+
+  test('the row holds no draft id, body text or rewards flag', async ({ tx }) => {
+    const { author } = await seed(tx)
+    const post = await insertPost(tx, author.id)
+    const read = await new PostRepository(tx).findPublished(author.id, { id: post.id }, null)
+    if (read.verdict !== 'readable') throw new Error('expected a readable post')
+    expect(Object.keys(read.post)).not.toEqual(
+      expect.arrayContaining(['draftId', 'bodyText', 'rewardsEnabled', 'deletedAt']),
+    )
+    for (const key of ['draftId', 'bodyText', 'rewardsEnabled', 'deletedAt', 'mayRead']) {
+      expect(read.post).not.toHaveProperty(key)
+    }
+  })
+
+  test.for([
+    { name: 'deleted', overrides: { deletedAt: new Date() } },
+    { name: 'published in the future', overrides: { publishedAt: FUTURE } },
+  ])('a post $name is not found, for its author too', async ({ overrides }, { tx }) => {
+    const { author } = await seed(tx)
+    const post = await insertPost(tx, author.id, overrides)
+    const repo = new PostRepository(tx)
+    expect(await repo.findPublished(author.id, { id: post.id }, null)).toEqual({
+      verdict: 'not-found',
+    })
+    expect(await repo.findPublished(author.id, { id: post.id }, author.id)).toEqual({
+      verdict: 'not-found',
+    })
+  })
+
+  test("another author's post under this author is not found", async ({ tx }) => {
+    const { author, stranger, space } = await seed(tx)
+    const theirs = await insertArticle(tx, stranger.id, space.id, { slug: 'theirs' })
+    const repo = new PostRepository(tx)
+    expect(await repo.findPublished(author.id, { slug: 'theirs' }, null)).toEqual({
+      verdict: 'not-found',
+    })
+    expect(await repo.findPublished(author.id, { id: theirs.id }, null)).toEqual({
+      verdict: 'not-found',
+    })
+  })
+
+  test('members-only: the author reads it; a stranger and a signed-out viewer get only the verdict', async ({
+    tx,
+  }) => {
+    const { author, stranger, space } = await seed(tx)
+    const article = await insertArticle(tx, author.id, space.id, {
+      slug: 'backstage',
+      visibility: 'space',
+    })
+    const repo = new PostRepository(tx)
+
+    expect(await repo.findPublished(author.id, { slug: 'backstage' }, author.id)).toMatchObject({
+      verdict: 'readable',
+      post: { id: article.id, visibility: 'space' },
+    })
+    // By slug and by id alike: the refusal comes before any address is resolved to a row.
+    for (const address of [{ slug: 'backstage' }, { id: article.id }]) {
+      expect(await repo.findPublished(author.id, address, stranger.id)).toEqual({
+        verdict: 'members-only',
+      })
+      expect(await repo.findPublished(author.id, address, null)).toEqual({
+        verdict: 'members-only',
+      })
+    }
+  })
+
+  test('a post whose space is deleted is still readable, with its space name', async ({ tx }) => {
+    const { author } = await seed(tx)
+    const space = await insertSpace(tx, { name: 'Gone', deletedAt: new Date() })
+    await insertArticle(tx, author.id, space.id, { slug: 'kept' })
+    expect(
+      await new PostRepository(tx).findPublished(author.id, { slug: 'kept' }, null),
+    ).toMatchObject({ verdict: 'readable', post: { spaceName: 'Gone' } })
+  })
+})
+
+describe('PostTagRepository.tagNamesOf', () => {
+  test("gives the names in the author's order", async ({ tx }) => {
+    const user = await insertUser(tx)
+    const post = await insertPost(tx, user.id)
+    const [a, b] = await insertTags(tx, [{ name: 'alpha' }, { name: 'beta' }])
+    if (!a || !b) throw new Error('expected two tags')
+    await tx.insert(PostTagModel.table).values([
+      { postId: post.id, tagId: a.id, position: 1 },
+      { postId: post.id, tagId: b.id, position: 0 },
+    ])
+
+    expect(await new PostTagRepository(tx).tagNamesOf(post.id)).toEqual(['beta', 'alpha'])
   })
 })
