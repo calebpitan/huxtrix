@@ -137,11 +137,14 @@ A batch with a failed call answers with status 207 and one result or error per c
 
 ### Errors and logging
 
-Use cases fail with tagged errors (`Data.TaggedError`). `mapEffectError` turns a lone typed failure
-into its `TRPCError` code; anything else (a defect, several failures) is `INTERNAL_SERVER_ERROR`
-with the message `Unknown error`. `publicProcedure` writes one log line per failed call: a warning
-for a client error, an error for a server fault. The handler's `onError` skips an error that line
-already recorded.
+Use cases fail with tagged errors (`Data.TaggedError`), one folder per domain under
+[`server/errors/`](../../packages/trpc/src/server/errors/), each with a `mapError.ts` that gives
+every class its code: `user/` and `draft/` (`DraftNotFoundError`, `NOT_FOUND`, `draft-not-found`,
+"Draft not found.", shared by the draft API and uploads). `mapEffectError` turns a lone typed
+failure into its `TRPCError` code through those mappers; anything else (a defect, several failures)
+is `INTERNAL_SERVER_ERROR` with the message `Unknown error`. `publicProcedure` writes one log line
+per failed call: a warning for a client error, an error for a server fault. The handler's `onError`
+skips an error that line already recorded.
 
 Every failed call's error carries `data.reason`:
 
