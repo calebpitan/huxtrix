@@ -512,4 +512,28 @@ describe(`draft.save: at most ${DRAFT_LIST_LIMIT} drafts per author`, () => {
     const { save, kept } = await atTheCap(tx)
     expect(await save(draftSave(kept.id))).toMatchObject({ status: 'conflict' })
   })
+
+  test("a first save on the author's published id is draft-published, as below the cap", async ({
+    tx,
+  }) => {
+    const { user, save } = await atTheCap(tx)
+    const post = await insertPost(tx, user.id)
+    await expect(save(draftSave(post.draftId))).rejects.toMatchObject(
+      refusal('NOT_FOUND', 'draft-published'),
+    )
+  })
+
+  test("a first save on another author's id is draft-not-found, as below the cap", async ({
+    tx,
+  }) => {
+    const { save } = await atTheCap(tx)
+    const other = await insertUser(tx)
+    const draft = await insertDraft(tx, other.id)
+    const post = await insertPost(tx, other.id)
+    for (const id of [draft.id, post.draftId]) {
+      await expect(save(draftSave(id))).rejects.toMatchObject(
+        refusal('NOT_FOUND', 'draft-not-found'),
+      )
+    }
+  })
 })

@@ -295,8 +295,9 @@ Inside the mutation's transaction:
    whenever the body is saved. `body_format` is never in the input.
 4. A first save (base 0) that carries an image is refused without a query: an image can only be
    uploaded to a draft that has a row.
-5. A first save by an author who has `DRAFT_LIST_LIMIT` drafts is refused, unless the id is already
-   theirs (a retry or a second tab), which the write then answers.
+5. A first save by an author who has `DRAFT_LIST_LIMIT` drafts is refused when the id is free
+   (`isIdInUse`). A taken id goes on to the write, which answers it as it does below the cap: the
+   author's own draft (a retry or a second tab), their published draft, or someone else's.
 6. `DraftRepository.save`: one conditional write, and one read only when nothing was written.
 7. Only when the write applied and the save carries a cover or a gallery:
    `AssetRepository.lockUsableForDraft`. An image that publish would not attach fails the save, and
