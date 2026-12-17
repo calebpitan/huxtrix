@@ -11,6 +11,7 @@ import { DatabaseDep } from '../services/injection'
 import { Context, createContext, createContextInner } from './createContext'
 import { SessionServices, createSessionContext } from './createRuntime'
 import { mapEffectError, readPrettyCause } from './mapEffectError'
+import { type ProcedureMeta, runsInTransaction } from './meta'
 import { createTRPCMiddlewares } from './middlewares'
 import { runInTransaction } from './transaction'
 
@@ -58,7 +59,7 @@ export function logTRPCHandlerError(error: unknown, fields: { path?: string; typ
 
 export type TRPCRoot = typeof t
 
-const t = initTRPC.context<Context>().create({ transformer: superjson })
+const t = initTRPC.context<Context>().meta<ProcedureMeta>().create({ transformer: superjson })
 
 // Base router and procedure helpers
 export const createTRPCRouter = t.router
@@ -67,7 +68,7 @@ export const createCallerFactory = t.createCallerFactory
 export const createTRPCContext = createContext.pipe(Effect.map((v) => cache(v)))
 export const createTRPCContextInner = createContextInner.pipe(Effect.map((v) => cache(v)))
 
-export const publicProcedure = t.procedure.use(async ({ ctx, next, path, type }) => {
+export const publicProcedure = t.procedure.use(async ({ ctx, meta, next, path, type }) => {
   if (!ctx.runtime) {
     throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'No runtime was provided' })
   }
@@ -103,10 +104,13 @@ export const publicProcedure = t.procedure.use(async ({ ctx, next, path, type })
   const started = Date.now()
   const fieldsNow = () => ({ path, type, durationMs: Date.now() - started })
 
-  // A mutation runs in its own transaction; a query runs on the root handle.
+  // A mutation runs in its own transaction, unless its meta opts out; a query runs on the root
+  // handle.
   let result: Awaited<ReturnType<typeof callOn>>
   try {
-    result = type === 'mutation' ? await runInTransaction(database, callOn) : await callOn(database)
+    result = runsInTransaction(type, meta)
+      ? await runInTransaction(database, callOn)
+      : await callOn(database)
   } catch (error) {
     logTRPCFailure('tRPC procedure failed', error, fieldsNow())
     throw error
