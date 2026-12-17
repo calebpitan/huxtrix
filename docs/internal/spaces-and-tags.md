@@ -222,6 +222,10 @@ States:
 
 - Membership, members-only visibility, a page per space, and creating, editing, or deleting a space
   from the app are not built.
+- The home page's Popular list
+  ([`PopularSpacesSection`](../../apps/www/src/compositions/section/PopularSpacesSection.tsx), fed
+  from `apps/www/src/app/page.tsx`) is fixed sample data, not `space.list`. It shows six spaces with
+  fixed member counts; the seed has seven, and Maths & Science is missing from the home page.
 - `space.list` returns at most 100 spaces. Reordering spaces by hand needs a `position` column.
 - `tag.suggest` matches by prefix only: typing `code` does not suggest `vscode`.
 - `tag.suggest` is public and unthrottled. The field sends one query per debounced keystroke.

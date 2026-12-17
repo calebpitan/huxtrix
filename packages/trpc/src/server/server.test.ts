@@ -77,11 +77,11 @@ describe('createServerTRPC', () => {
 
     expect(await createTestRouterCaller(request.getContext).whoami()).toBe(user.id)
 
+    // The procedure takes the user from the session, so the answer is the visitor's own account.
     const updated = await request.caller.user.updateProfile({
-      id: user.id,
       data: { firstName: 'Ada', lastName: 'Lovelace', socials: [] },
     })
-    expect(updated).toMatchObject({ id: user.id, name: { first: 'Ada' } })
+    expect(updated).toMatchObject({ id: user.id, names: { first: 'Ada' } })
   })
 
   test('signed out, a protected procedure throws UNAUTHORIZED with no reason', async ({ tx }) => {
@@ -159,7 +159,6 @@ describe('createServerTRPC', () => {
     const request = serverFor(db, () => Promise.resolve(testSession(user))).forRequest()
 
     await request.caller.user.updateProfile({
-      id: user.id,
       data: { firstName: 'Committed', lastName: 'L', socials: [] },
     })
     expect(await readGivenName(database.handle.url, user.id)).toBe('Committed')

@@ -7,32 +7,32 @@ import { cva } from 'class-variance-authority'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
-export interface Category {
+export interface PopularSpace {
   name: string
   icon: string
   members: string
 }
-export interface PopularCategoriesSectionProps extends HTMLAttributes<HTMLElement> {
-  categories: Category[]
+export interface PopularSpacesSectionProps extends HTMLAttributes<HTMLElement> {
+  spaces: PopularSpace[]
   className?: string
   ListProps?: HTMLAttributes<HTMLDivElement>
   axis?: 'horizontal' | 'vertical'
 }
 
-export const PopularCategoriesSection = ({
-  categories,
+export const PopularSpacesSection = ({
+  spaces,
   className,
   axis = 'horizontal',
   ListProps = {},
   ...props
-}: PopularCategoriesSectionProps) => {
+}: PopularSpacesSectionProps) => {
   const layout = axis
   const { className: listClassName, ...listProps } = ListProps
   const [joined, setJoined] = useState<Record<string, boolean>>({})
 
   return (
     <section
-      data-component="popular-categories-section"
+      data-component="popular-spaces-section"
       className={cn('space-y-3', className)}
       {...props}
     >
@@ -45,23 +45,23 @@ export const PopularCategoriesSection = ({
         Popular
       </h2>
       <div
-        className={cn(categoryVariants({ component: 'list', layout }), listClassName)}
+        className={cn(spaceVariants({ component: 'list', layout }), listClassName)}
         {...listProps}
       >
-        {categories.map((cat) => {
-          const isJoined = joined[cat.name] ?? false
+        {spaces.map((space) => {
+          const isJoined = joined[space.name] ?? false
           const handleJoinToggle = () =>
             setJoined((current) => ({
               ...current,
-              [cat.name]: !current[cat.name],
+              [space.name]: !current[space.name],
             }))
 
           return (
-            <div key={cat.name} className={categoryVariants({ component: 'item', layout })}>
-              <span className={categoryVariants({ component: 'icon', layout })}>{cat.icon}</span>
+            <div key={space.name} className={spaceVariants({ component: 'item', layout })}>
+              <span className={spaceVariants({ component: 'icon', layout })}>{space.icon}</span>
               <div className="flex min-w-0 flex-col gap-0.5">
-                <span className={categoryVariants({ component: 'text', layout })}>{cat.name}</span>
-                <span className="text-foreground/50 truncate text-xs">{cat.members}</span>
+                <span className={spaceVariants({ component: 'text', layout })}>{space.name}</span>
+                <span className="text-foreground/50 truncate text-xs">{space.members}</span>
               </div>
               <JoinButton
                 joined={isJoined}
@@ -76,7 +76,7 @@ export const PopularCategoriesSection = ({
   )
 }
 
-PopularCategoriesSection.displayName = 'PopularCategoriesSection'
+PopularSpacesSection.displayName = 'PopularSpacesSection'
 
 interface JoinButtonProps {
   joined: boolean
@@ -105,7 +105,7 @@ function JoinButton({ joined, onClick, className }: JoinButtonProps) {
   )
 }
 
-const categoryVariants = cva('', {
+const spaceVariants = cva('', {
   variants: {
     component: {
       list: 'no-scrollbar flex',

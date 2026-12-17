@@ -35,7 +35,7 @@ function UsernameButton() {
   const mutation = useMutation(trpc.user.updateUsername.mutationOptions())
 
   const handleRename = () => {
-    mutation.mutate({ id: 'user-1', data: { username: 'ada' } })
+    mutation.mutate({ data: { username: 'ada' } })
   }
 
   return (
