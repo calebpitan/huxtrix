@@ -6,25 +6,27 @@ Authors add images to drafts. The browser uploads the file straight to a private
 server then checks it, re-encodes it, and stores the result in a public bucket served from the image
 host. What is stored is always an image the server wrote.
 
-This file grows with the feature. It covers object storage (see also
-[API layer](api.md#object-storage)) and the checks and re-encoding. The procedures, the cleanup, and
-the configuration are added when they land.
+This file covers object storage (see also [API layer](api.md#object-storage)), the three procedures,
+the checks and re-encoding, the cleanup, and the configuration.
 
 ## Implementation
 
 ### Files
 
-| File                                                                                                   | Role                                                            |
-| ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
-| [`packages/trpc/src/services/storage/`](../../packages/trpc/src/services/storage/)                     | `Storage` and its R2 implementation, with timeouts and retries  |
-| [`packages/trpc/src/services/image/process.ts`](../../packages/trpc/src/services/image/process.ts)     | `processImage`: the checks, then the re-encode                  |
-| [`packages/trpc/src/services/image/limits.ts`](../../packages/trpc/src/services/image/limits.ts)       | Every limit, and the slot counts                                |
-| [`packages/trpc/src/services/image/sniff.ts`](../../packages/trpc/src/services/image/sniff.ts)         | The type from the leading bytes, and whether a WebP is lossless |
-| [`packages/trpc/src/services/image/icc.ts`](../../packages/trpc/src/services/image/icc.ts)             | Reads an ICC profile's description                              |
-| [`packages/trpc/src/services/image/sharp.ts`](../../packages/trpc/src/services/image/sharp.ts)         | `loadSharp`: sharp with the loaders restricted                  |
-| [`packages/trpc/src/services/image/slots.ts`](../../packages/trpc/src/services/image/slots.ts)         | How many images are re-encoded at once                          |
-| [`packages/trpc/src/server/errors/asset/`](../../packages/trpc/src/server/errors/asset/)               | The refusals, each with its own reason and HTTP code            |
-| [`packages/trpc/src/testing/images.ts`](../../packages/trpc/src/testing/images.ts), `icc.ts`, `png.ts` | Small test images, ICC profiles built in code, PNG tagging      |
+| File                                                                                                         | Role                                                            |
+| ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| [`packages/trpc/src/services/storage/`](../../packages/trpc/src/services/storage/)                           | `Storage` and its R2 implementation, with timeouts and retries  |
+| [`packages/trpc/src/services/image/process.ts`](../../packages/trpc/src/services/image/process.ts)           | `processImage`: the checks, then the re-encode                  |
+| [`packages/trpc/src/services/image/limits.ts`](../../packages/trpc/src/services/image/limits.ts)             | Every limit, and the slot counts                                |
+| [`packages/trpc/src/services/image/sniff.ts`](../../packages/trpc/src/services/image/sniff.ts)               | The type from the leading bytes, and whether a WebP is lossless |
+| [`packages/trpc/src/services/image/icc.ts`](../../packages/trpc/src/services/image/icc.ts)                   | Reads an ICC profile's description                              |
+| [`packages/trpc/src/services/image/sharp.ts`](../../packages/trpc/src/services/image/sharp.ts)               | `loadSharp`: sharp with the loaders restricted                  |
+| [`packages/trpc/src/services/image/slots.ts`](../../packages/trpc/src/services/image/slots.ts)               | How many images are re-encoded at once                          |
+| [`packages/trpc/src/server/errors/asset/`](../../packages/trpc/src/server/errors/asset/)                     | The refusals, each with its own reason and HTTP code            |
+| [`packages/trpc/src/usecases/asset/`](../../packages/trpc/src/usecases/asset/)                               | `createUpload`, `confirm` (steps C0 to C9), `listForDraft`      |
+| [`packages/trpc/src/server/routers/asset/router.ts`](../../packages/trpc/src/server/routers/asset/router.ts) | The `asset` router                                              |
+| [`packages/datasource/src/repositories/asset.ts`](../../packages/datasource/src/repositories/asset.ts)       | Every statement, each one conditional                           |
+| [`packages/trpc/src/testing/images.ts`](../../packages/trpc/src/testing/images.ts), `icc.ts`, `png.ts`       | Small test images, ICC profiles built in code, PNG tagging      |
 
 ### Checks
 
@@ -90,6 +92,115 @@ gets `AssetBusyError` (`asset-busy`, CONFLICT), which the client retries.
 What that gives: a usual 12 MP photo takes about 1 s, so four waiters clear well inside 15 s. A run
 of worst-case images (about 9 s each here, more on Vercel) turns into `asset-busy` answers that the
 client retries with backoff. That is the intended degradation.
+
+### The calls
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant S as Server
+  participant U as Uploads bucket
+  participant I as Images bucket
+  B->>S: asset.createUpload({ draftId, contentType, byteSize })
+  S-->>B: { id, uploadUrl, headers, expiresAt }
+  B->>U: PUT u/<id> (signed: type, size, 5 minutes)
+  B->>S: asset.confirm({ id }), on its own
+  S->>U: HEAD, then GET u/<id>
+  S->>S: check and re-encode
+  S->>I: PUT i/<token>.<ext>
+  S->>U: DELETE u/<id>
+  S-->>B: { id, url, contentType, byteSize, width, height, animated }
+```
+
+**`asset.createUpload({ draftId, contentType, byteSize })`**, a protected mutation in its own
+transaction. Every statement is quick and nothing goes over the network.
+
+1. A type other than JPEG, PNG, WebP, or GIF is refused (`asset-type-not-allowed`), and so is a size
+   over 10 MiB (`asset-too-large`), before any query. With no storage configured, the answer is
+   `storage-unavailable`.
+2. The draft row is read `FOR KEY SHARE` with the author. No row is `draft-not-found`, the same for
+   another author's draft. The lock means a delete of the draft cannot fall between this check and
+   the insert: a delete that came first makes this call wait and then find no draft; a delete that
+   comes after waits for the insert, and then sets the asset's `draft_id` to null. The draft row
+   must exist before `createUpload`: #76 saves a new draft first.
+3. `pg_advisory_xact_lock` on the author, then a count of their assets of the last 24 hours, refused
+   ones included. At `UPLOADS_PER_DAY` (200) the answer is `upload-limit-reached`. The lock makes
+   one author's calls run one at a time, so the count is exact; other authors never wait.
+4. A pending row with no key, then a PUT signed for `u/<id>` that binds the content type, the byte
+   size, and an expiry of `UPLOAD_URL_TTL_SECONDS` (300).
+
+**`asset.confirm({ id })`**, a protected mutation with `meta({ transaction: 'none' })`: each
+statement commits on its own, and every write is conditional, so a retry, two confirms at once, and
+the cleanup are safe together. A call in a batch of more than one is refused with
+`asset-confirm-batched`. One deadline, `CONFIRM_BUDGET_MS` (45 s), bounds every storage call.
+
+| Step | What                                                                                                                                                                                  |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| C0   | Wait for an image slot (see Slots). Busy: `asset-busy`, nothing changed.                                                                                                              |
+| C1   | Claim the row: the author's, pending, under an hour old, with no live claim. The claim lasts `CONFIRM_LEASE_SECONDS` (120), longer than the route's `maxDuration` (60).               |
+| C1b  | Nothing claimed: ready answers the stored asset; refused repeats the stored reason; a live claim is `asset-busy`; over an hour old is `asset-upload-expired`; else `asset-not-found`. |
+| C2   | `HEAD u/<id>`. Missing: `asset-upload-missing`, the row stays pending. Larger than declared or than 10 MiB: refuse (C4r).                                                             |
+| C3   | `GET u/<id>`, capped at 10 MiB. Over: refuse (C4r).                                                                                                                                   |
+| C4   | `processImage`: the checks. A refusal goes to C4r.                                                                                                                                    |
+| C4r  | The row becomes `refused` with the reason, `u/<id>` is deleted (best effort), and the refusal is sent. If the update fails, the refusal is sent all the same.                         |
+| C5   | Re-encode.                                                                                                                                                                            |
+| C6a  | Record `i/<token>.<ext>` on the row before writing, keeping a key an earlier attempt recorded, so a retry writes the same object. Row no longer pending: C7b.                         |
+| C6   | `PUT i/<key>` with the output's type and `Cache-Control: public, max-age=31536000, immutable`.                                                                                        |
+| C7   | Mark the row ready with the output's type, size, width, height, and `animated`.                                                                                                       |
+| C7b  | Nothing marked: if another confirm made the row ready, answer with it and delete nothing; if the row is gone (the cleanup), delete `i/<key>` and answer `asset-not-found`.            |
+| C8   | `DELETE u/<id>`, best effort. The uploads bucket's lifecycle rule backs it up.                                                                                                        |
+| C9   | One log line (below), then the public asset.                                                                                                                                          |
+
+Every exit that leaves the row pending releases the claim, matched on the claim's own time, so a
+late release never clears a later confirm's claim. A confirm that is killed leaves a claim that
+expires after 120 s.
+
+What each failure leaves, and what clears it:
+
+| Where it stops                          | What is left                                      | What clears it                                   |
+| --------------------------------------- | ------------------------------------------------- | ------------------------------------------------ |
+| The browser never uploads               | pending row, no object                            | the cleanup, after 24 h                          |
+| C2 object missing                       | pending row, claim released                       | the client uploads again and retries; or cleanup |
+| A refusal                               | `refused` row, upload deleted                     | a retry repeats the refusal; cleanup after 24 h  |
+| A storage or database error in C2 to C7 | pending row, claim released, maybe a key recorded | the retry, which reuses the key                  |
+| Killed after C6, before C7              | pending row with a key, and its images object     | the retry; otherwise the cleanup deletes both    |
+| Killed after C7, before C8              | ready row, and a private `u/` object              | the lifecycle rule                               |
+
+**`asset.listForDraft({ draftId })`**, a protected query: the author's ready images of the draft,
+oldest first, at most `LIST_FOR_DRAFT_LIMIT` (200), in the same shape `confirm` answers. Another
+author's draft and a draft with no row give the same empty list.
+
+**What a client sees.** `confirm` and `listForDraft` answer
+`{ id, url, contentType, byteSize, width, height, animated }`, with `url` on the image host. The
+object key, the owner, the draft, and the refusal never leave the server.
+
+| Error                      | Reason                   | Code                | Message                                                                |
+| -------------------------- | ------------------------ | ------------------- | ---------------------------------------------------------------------- |
+| `AssetTypeNotAllowedError` | `asset-type-not-allowed` | BAD_REQUEST         | "This file type isn't supported. Use a JPEG, PNG, WebP, or GIF image." |
+| `AssetUploadMissingError`  | `asset-upload-missing`   | PRECONDITION_FAILED | "The upload hasn't finished. Try again."                               |
+| `AssetUploadExpiredError`  | `asset-upload-expired`   | PRECONDITION_FAILED | "This upload expired. Add the image again."                            |
+| `AssetConfirmBatchedError` | `asset-confirm-batched`  | BAD_REQUEST         | "asset.confirm must be sent on its own, not in a batch."               |
+| `AssetNotFoundError`       | `asset-not-found`        | NOT_FOUND           | "Image not found."                                                     |
+| `DraftNotFoundError`       | `draft-not-found`        | NOT_FOUND           | "Draft not found."                                                     |
+| `UploadLimitReachedError`  | `upload-limit-reached`   | TOO_MANY_REQUESTS   | "You've reached today's upload limit. Try again tomorrow."             |
+| `StorageUnavailableError`  | `storage-unavailable`    | SERVICE_UNAVAILABLE | "Image uploads aren't available right now."                            |
+
+The refusals of the checks are listed under Checks. A storage or database failure is a server fault.
+
+**The confirm line.** Every confirm writes one info line, `asset confirm`, with `outcome` (`ready`,
+`already-ready`, `refused`, `refused-again`, `busy`, `missing`, `expired`, `not-found`,
+`unavailable`, or `fault`) and `durationMs`, and when known: `reason`; `inputBytes`, `outputBytes`,
+`pixels`, `frames`, `format`; for `asset-not-an-image`, `check` (`sniff`, `header`, `format`, or
+`decode`) and `operation`, the libvips operation its message starts with (`pngload_buffer`,
+`VipsJpeg`); `storage`, the `{ operation, kind, status, code }` of the storage call that failed it;
+and `uploadDelete`, the same for a failed delete of the upload. It holds only values written by
+code: never an id, a key, a URL, a message, or an error object. A test spies on every log level
+across a confirm and a refusal and finds none of them.
+
+**Sending `asset.confirm`.** Send it through a `splitLink` that skips batching, a few at a time (at
+most 3 in flight), and retry `asset-busy` with backoff. In a batch, one slow confirm would hold
+every answer of the batch, and a timeout would lose them all; the server refuses a batched confirm,
+so the mistake shows in development. #76 owns the client.
 
 ### Measurements
 

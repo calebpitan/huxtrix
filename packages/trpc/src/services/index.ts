@@ -3,6 +3,7 @@
  */
 
 export * from './injection'
+export * from './asset/index'
 export * from './image/index'
 export * from './space/index'
 export * from './storage/index'

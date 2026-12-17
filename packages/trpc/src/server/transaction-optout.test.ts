@@ -18,7 +18,7 @@ import { createTRPCRouter, publicProcedure } from './trpc'
  * The only procedures allowed to run a mutation without an enclosing transaction. Adding one is a
  * decision for review: see "Transactions" in docs/internal/api.md.
  */
-const MUTATIONS_WITHOUT_TRANSACTION: string[] = []
+const MUTATIONS_WITHOUT_TRANSACTION: string[] = ['asset.confirm']
 
 interface ProcedureDef {
   type: string

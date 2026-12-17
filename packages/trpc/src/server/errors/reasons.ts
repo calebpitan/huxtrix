@@ -29,6 +29,13 @@ export const ERROR_REASONS = [
   'asset-animation-too-large',
   'asset-busy',
   'asset-processing-timeout',
+  'asset-type-not-allowed',
+  'asset-upload-missing',
+  'asset-upload-expired',
+  'asset-confirm-batched',
+  'asset-not-found',
+  'upload-limit-reached',
+  'storage-unavailable',
 ] as const
 
 export type ErrorReason = (typeof ERROR_REASONS)[number]

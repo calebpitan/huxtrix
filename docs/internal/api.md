@@ -51,9 +51,10 @@ The route builds its handler on the first request, not at import, and keeps it.
 `createTRPCFetchHandler` builds one Effect `ManagedRuntime` per handler, so once per server process
 for the route. It holds the database handle (`DatabaseDep`), the session reader
 (`AuthMiddlewareDep`), object storage (`StorageDep`), and the logger layer. The handler's `storage`
-option is optional: without it, every storage call fails with `StorageNotConfiguredError`, and
-nothing else is affected. None of these is per request, and none holds a resource that needs
-releasing, so the runtime is never disposed; it lives as long as the handler.
+option is optional: without it, every storage call fails with `StorageNotConfiguredError`, the
+`asset` procedures answer `storage-unavailable`, and nothing else is affected. None of these is per
+request, and none holds a resource that needs releasing, so the runtime is never disposed; it lives
+as long as the handler.
 
 The handler makes its context factory from `createTRPCContext` on the first request and keeps it
 once it has resolved. If making it fails, the failure is not kept: the next request tries again.
@@ -115,7 +116,8 @@ What it gives up, and what the use case must do instead:
 
 [`transaction-optout.test.ts`](../../packages/trpc/src/server/transaction-optout.test.ts) walks the
 app router and fails unless the mutations that opt out are exactly the ones it lists. Adding one
-means changing that list in review.
+means changing that list in review. The list is `['asset.confirm']`; see
+[Image uploads](uploads.md#the-calls) for how its steps stay safe without a transaction.
 
 ### Batching
 

@@ -30,6 +30,8 @@ export interface ProcessedImage {
   height: number
   /** More than one frame */
   animated: boolean
+  /** Frames in the image; 1 for a still image */
+  frames: number
 }
 
 /** Every refusal `processImage` can give. Anything else it throws is a fault. */
@@ -123,12 +125,27 @@ function isSharpTimeout(error: unknown): boolean {
   return error instanceof Error && error.message.startsWith('timeout:')
 }
 
+/**
+ * An identifier a libvips message starts with, such as `pngload_buffer:` or `VipsJpeg:`, after
+ * the fixed text sharp puts before a header error.
+ */
+const OPERATION = /^(?:Input buffer has corrupt header: )?([A-Za-z_][A-Za-z0-9_]{0,39}):/
+
+/**
+ * The libvips operation named at the start of sharp's message, when there is one. Only the
+ * identifier is kept: the rest of the message is never logged.
+ */
+export function libvipsOperation(error: unknown): string | undefined {
+  if (!(error instanceof Error)) return undefined
+  return OPERATION.exec(error.message)?.[1]
+}
+
 async function readMetadata(bytes: Uint8Array): Promise<Metadata> {
   try {
     // Headers only. No pixel limit here: the limits below give each its own reason.
     return await loadSharp()(bytes, { animated: true, limitInputPixels: false }).metadata()
-  } catch {
-    throw new AssetNotAnImageError()
+  } catch (error) {
+    throw new AssetNotAnImageError({ check: 'header', operation: libvipsOperation(error) })
   }
 }
 
@@ -148,7 +165,7 @@ export async function processImage(
   if (bytes.byteLength > MAX_UPLOAD_BYTES) throw new AssetTooLargeError()
 
   const actual = sniffImageType(bytes)
-  if (!actual) throw new AssetNotAnImageError()
+  if (!actual) throw new AssetNotAnImageError({ check: 'sniff' })
   if (actual !== declared) {
     throw new AssetTypeMismatchError({
       types: { declared: IMAGE_TYPE_NAMES[declared], actual: IMAGE_TYPE_NAMES[actual] },
@@ -159,7 +176,7 @@ export async function processImage(
   // No known file reaches this: the four loaders allowed in `sharp.ts` decide on the same
   // leading bytes as the sniff. It guards a loader added to that list later, which could read a
   // file the sniff named differently.
-  if (FORMAT_TYPES[metadata.format] !== actual) throw new AssetNotAnImageError()
+  if (FORMAT_TYPES[metadata.format] !== actual) throw new AssetNotAnImageError({ check: 'format' })
   checkLimits(metadata)
 
   const frames = metadata.pages ?? 1
@@ -176,7 +193,7 @@ export async function processImage(
     output = await pipeline.toBuffer({ resolveWithObject: true })
   } catch (error) {
     if (isSharpTimeout(error)) throw new AssetProcessingTimeoutError()
-    throw new AssetNotAnImageError()
+    throw new AssetNotAnImageError({ check: 'decode', operation: libvipsOperation(error) })
   }
 
   const contentType = FORMAT_TYPES[output.info.format]
@@ -188,5 +205,6 @@ export async function processImage(
     width: output.info.width,
     height: animated ? output.info.height / frames : output.info.height,
     animated,
+    frames,
   }
 }

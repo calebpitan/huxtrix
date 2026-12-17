@@ -17,3 +17,8 @@ export const unconfiguredStorage: Storage = {
     throw new StorageNotConfiguredError()
   },
 }
+
+/** False for the storage of a runtime built without one */
+export function isStorageConfigured(storage: Storage): boolean {
+  return storage !== unconfiguredStorage
+}

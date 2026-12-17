@@ -43,6 +43,7 @@ describe('processImage refuses', () => {
   test('a file that is not an image, whatever it was declared as', async () => {
     await expect(processImage(SVG, 'image/png')).rejects.toMatchObject({
       reason: 'asset-not-an-image',
+      check: 'sniff',
     })
   })
 
@@ -63,7 +64,19 @@ describe('processImage refuses', () => {
     const broken = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64, 7)])
     await expect(processImage(broken, 'image/jpeg')).rejects.toMatchObject({
       reason: 'asset-not-an-image',
+      check: 'header',
+      operation: 'VipsJpeg',
     })
+  })
+
+  test('headers that read, on pixels that do not decode, naming the failed operation', async () => {
+    // The header claims 10,000 × 5,000; there are no pixels behind it.
+    const refusal: unknown = await processImage(
+      await pngClaiming(10_000, 5_000),
+      'image/png',
+    ).catch((error: unknown) => error)
+    expect(refusal).toMatchObject({ reason: 'asset-not-an-image', check: 'decode' })
+    expect((refusal as { operation?: string }).operation).toMatch(/^\w+$/)
   })
 
   // Each limit is read from the headers before anything is decoded, so a header that claims the

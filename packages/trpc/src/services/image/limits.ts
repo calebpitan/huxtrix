@@ -46,3 +46,28 @@ export const PNG_COMPRESSION_LEVEL = 6
  * libvips's last progress signal (docs/internal/uploads.md).
  */
 export const IMAGE_TIMEOUT_SECONDS = 30
+
+/** Uploads one author may create in `UPLOAD_COUNT_WINDOW_SECONDS`, refused ones included */
+export const UPLOADS_PER_DAY = 200
+
+/** The window `UPLOADS_PER_DAY` counts over: 24 hours */
+export const UPLOAD_COUNT_WINDOW_SECONDS = 24 * 60 * 60
+
+/** How long a signed upload URL works */
+export const UPLOAD_URL_TTL_SECONDS = 300
+
+/** How long after `createUpload` an upload can still be confirmed. Later, the cleanup removes it. */
+export const CONFIRM_WINDOW_SECONDS = 60 * 60
+
+/**
+ * How long a confirm's claim on its row lasts. Longer than the route's `maxDuration` (60 s) with
+ * room to spare, so no confirm outlives its claim; a claim runs out only after its confirm was
+ * killed. The route's test in `apps/www` pins the margin.
+ */
+export const CONFIRM_LEASE_SECONDS = 120
+
+/** Every storage call of one confirm ends by this deadline, under the route's `maxDuration`. */
+export const CONFIRM_BUDGET_MS = 45_000
+
+/** The most assets `asset.listForDraft` returns: a day's uploads */
+export const LIST_FOR_DRAFT_LIMIT = UPLOADS_PER_DAY

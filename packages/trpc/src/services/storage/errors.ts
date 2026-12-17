@@ -27,6 +27,32 @@ export class StorageRequestError extends Error {
   }
 }
 
+/** What a log line may say about a failed storage call. Every value is written by code. */
+export interface StorageFailureFields {
+  operation: StorageOperation
+  kind: StorageFailureKind
+  status: number | undefined
+  code: string | undefined
+}
+
+/** A code written by code, such as `ECONNRESET` */
+const CODE_TOKEN = /^[A-Z0-9_]{1,40}$/
+
+/**
+ * The fields of a `StorageRequestError` for a log line, or undefined for any other error. The
+ * confirm line and the cleanup line both use it, so they describe a storage failure the same way.
+ * A `code` that does not look like one written by code is dropped.
+ */
+export function storageFailureFields(error: unknown): StorageFailureFields | undefined {
+  if (!(error instanceof StorageRequestError)) return undefined
+  return {
+    operation: error.operation,
+    kind: error.kind,
+    status: error.status,
+    code: error.code !== undefined && CODE_TOKEN.test(error.code) ? error.code : undefined,
+  }
+}
+
 /** A read that went past its byte cap. The rest of the object was not read. */
 export class ObjectTooLargeError extends Error {
   override name = 'ObjectTooLargeError'
