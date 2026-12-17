@@ -162,6 +162,10 @@ DATABASE_URL=postgres://ci:ci@localhost:5432/ci SERVER_EMAIL_ADDRESS=ci@example.
   typechecks, and builds from scratch. A stale cache cannot make CI green.
 - **The Yarn cache goes through `actions/cache`, not `setup-node`'s `cache: yarn`.** `setup-node`
   looks up the cache folder before the corepack step runs, when no Yarn 4 is on the path yet.
+- **`typecheck` depends on `^build`.** The app and the packages typecheck against each other's
+  `dist`, so a type guard that spans them, such as the save queue's check that every reason
+  `draft.save` can refuse with has a message, only fires on a fresh build. CI builds before it
+  typechecks, so its time does not change.
 - **`@hux/www` typecheck runs `next typegen`.** `next-env.d.ts` is generated and ignored by git, so
   a fresh clone has no declarations for image imports until Next writes it. `next typegen` writes it
   without a build and needs no environment values.

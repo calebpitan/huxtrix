@@ -36,7 +36,7 @@
       "passThroughEnv": ["DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "TESTCONTAINERS_*"]
     },
     "typecheck": {
-      "dependsOn": ["^typecheck"],
+      "dependsOn": ["^build"],
       "cache": false
     },
     "dev": {
