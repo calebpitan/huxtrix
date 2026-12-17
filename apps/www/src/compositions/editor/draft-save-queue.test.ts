@@ -14,6 +14,7 @@ import {
   type SaveOutcome,
   type SaveRequest,
   type StopReason,
+  encodedRequestBytes,
 } from './draft-save-queue'
 import { utf8Length } from './saved-body'
 import { NEW_DRAFT_FIELDS, SAVED_FIELDS, type SavedFields } from './saved-fields'
@@ -908,23 +909,113 @@ describe('the tab record', () => {
 })
 
 describe('leaveRisk', () => {
-  test('true only while something is unsaved and the last request did not fit the budget', async () => {
+  const big = () => [paragraph('x'.repeat(300))]
+
+  test('nothing unsaved: no risk, whatever was sent before', async () => {
     harness = savedDraft({ keepaliveMaxBytes: 200 })
     expect(harness.queue.leaveRisk()).toBe(false)
+    harness.changeBody(big())
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    await harness.last().answer(harness.saved(2))
+    expect(harness.queue.leaveRisk()).toBe(false)
+  })
 
+  test('a body that grows past the budget is a risk before its request is built', async () => {
+    harness = savedDraft({ keepaliveMaxBytes: 200 })
     harness.change('title', 'short')
     await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
-    expect(utf8Length(JSON.stringify({ json: harness.last().request }))).toBeLessThan(200)
+    await harness.last().answer(harness.saved(2))
+
+    harness.changeBody(big())
+    expect(harness.queue.getStatus().phase).toBe('waiting')
+    expect(harness.queue.leaveRisk()).toBe(true)
+  })
+
+  test('after a large body save, a title change alone is no risk', async () => {
+    harness = savedDraft({ keepaliveMaxBytes: 200 })
+    harness.changeBody(big())
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    await harness.last().answer(harness.saved(2))
+
+    harness.change('title', 'after')
+    expect(harness.queue.leaveRisk()).toBe(false)
+  })
+
+  test('a request in flight is measured by its own size', async () => {
+    harness = savedDraft({ keepaliveMaxBytes: 200 })
+    harness.change('title', 'short')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
     expect(harness.queue.leaveRisk()).toBe(false)
     await harness.last().answer(harness.saved(2))
 
-    harness.changeBody([paragraph('x'.repeat(300))])
+    harness.changeBody(big())
     await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.queue.getStatus().phase).toBe('saving')
     expect(harness.queue.leaveRisk()).toBe(true)
-    await harness.last().answer(harness.saved(3))
-    expect(harness.queue.leaveRisk()).toBe(false)
+  })
 
-    harness.change('title', 'after')
+  test('failed, offline and stopped are a risk even for a small change', async () => {
+    harness = savedDraft()
+    harness.change('title', 'A')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    await harness.last().answer({ kind: 'retry' })
+    expect(harness.queue.getStatus().phase).toBe('failed')
     expect(harness.queue.leaveRisk()).toBe(true)
+
+    harness.setOnline(false)
+    await vi.advanceTimersByTimeAsync(RETRY_BASE_MS)
+    expect(harness.queue.getStatus().phase).toBe('offline')
+    expect(harness.queue.leaveRisk()).toBe(true)
+
+    harness.setOnline(true)
+    await settle()
+    await harness.last().answer({ kind: 'refused', reason: 'signed-out' })
+    expect(harness.queue.getStatus().phase).toBe('stopped')
+    expect(harness.queue.leaveRisk()).toBe(true)
+  })
+
+  test('a waiting body over the byte limit is a risk', () => {
+    harness = savedDraft({ bodyLimits: { maxBytes: 100, maxDepth: 64 } })
+    harness.changeBody(big())
+    expect(harness.queue.leaveRisk()).toBe(true)
+  })
+
+  test('measuring takes no save id and changes no state', () => {
+    harness = savedDraft({ keepaliveMaxBytes: 200 })
+    harness.changeBody(big())
+    const status = harness.queue.getStatus()
+    const notifications = harness.statuses.length
+
+    harness.queue.leaveRisk()
+    harness.queue.leaveRisk()
+
+    expect(harness.queue.getStatus()).toBe(status)
+    expect(harness.statuses).toHaveLength(notifications)
+    expect(harness.calls).toHaveLength(0)
+    expect(harness.saveIdsTaken).toBe(0)
+  })
+})
+
+describe('encodedRequestBytes', () => {
+  const measure = (request: SaveRequest) => {
+    const body =
+      request.changes.body === undefined
+        ? undefined
+        : {
+            json: JSON.stringify(request.changes.body),
+            bytes: utf8Length(JSON.stringify(request.changes.body)),
+          }
+    return encodedRequestBytes(request, body)
+  }
+
+  test.each([
+    ['no body', { title: 'T' }],
+    ['a body alone', { body: [paragraph('é 😀')] }],
+    ['a body and fields', { title: 'T', tags: ['a'], body: [paragraph('x')] }],
+    ['nothing', {}],
+  ])('is the UTF-8 length of the request as sent: %s', (_name, changes) => {
+    harness = savedDraft()
+    const request: SaveRequest = { id: ID, baseRevision: 12, saveId: ID, changes }
+    expect(measure(request)).toBe(utf8Length(JSON.stringify({ json: request })))
   })
 })

@@ -19,6 +19,7 @@
  * - While the browser says it is offline nothing is sent; `online` resumes at once.
  */
 import {
+  EMPTY_SAVED_BODY_JSON,
   type SavedBodyLimits,
   type SavedBodyResult,
   isEmptyBody,
@@ -50,6 +51,28 @@ export const RETRY_MAX_MS = 30_000
 export const REQUEST_TIMEOUT_MS = 30_000
 /** The jitter on each retry wait, as a fraction of it either way */
 export const RETRY_JITTER = 0.2
+
+/** A ULID's length, for measuring a request before it has its ids */
+const ULID_PLACEHOLDER = '0'.repeat(26)
+
+/** A body's JSON and its UTF-8 length, as `toSavedBody` measured them */
+export interface MeasuredBody {
+  json: string
+  bytes: number
+}
+
+/**
+ * The UTF-8 length of `JSON.stringify({ json: request })`: what superjson's serialisation of the
+ * plain-JSON request is, and what tRPC's `httpLink` sends as the body of a mutation. The body's
+ * JSON is not encoded a second time: its measured length is added to the rest.
+ */
+export function encodedRequestBytes(request: SaveRequest, body: MeasuredBody | undefined): number {
+  const { body: _body, ...rest } = request.changes
+  const head = utf8Length(JSON.stringify({ json: { ...request, changes: rest } }))
+  if (body === undefined) return head
+  const key = Object.keys(rest).length > 0 ? ',"body":' : '"body":'
+  return head + key.length + body.bytes
+}
 
 /** Exactly `draft.save`'s input. Frozen once built: a retry sends this same object. */
 export interface SaveRequest {
@@ -171,6 +194,8 @@ interface Built {
   request: SaveRequest
   /** The body's JSON when the request carries the body */
   bodyJson: string | undefined
+  /** `encodedRequestBytes` of the request */
+  bytes: number
 }
 
 export class DraftSaveQueue {
@@ -197,7 +222,6 @@ export class DraftSaveQueue {
   private unsubscribeOnline: (() => void) | undefined
 
   private stop: { reason: StopReason; conflict?: unknown } | null = null
-  private lastRequestBytes = 0
 
   private status: DraftSaveStatus
   private readonly listeners = new Set<() => void>()
@@ -233,11 +257,38 @@ export class DraftSaveQueue {
   }
 
   /**
-   * True while something is unsaved and the last request this queue built would not fit the
-   * keepalive budget: a close of the tab could cancel the request that saves it.
+   * Would leaving now lose work? True while something is unsaved and either a send on leave will
+   * not get through (the phase is failed, offline or stopped), or the request that would carry it
+   * is over the keepalive budget, so a closing tab cancels it.
+   *
+   * The request measured is the one in flight or waiting to be retried, and, for changes waiting,
+   * the one that would be built now. Building it here takes no save id and changes no state.
+   * Changes waiting behind a request in flight are not counted on their own: nothing more is sent
+   * while one is in flight, so they are measured once that request is answered.
    */
   leaveRisk(): boolean {
-    return this.hasUnsaved() && this.lastRequestBytes > this.options.keepaliveMaxBytes
+    if (!this.hasUnsaved()) return false
+    const { phase } = this.status
+    if (phase === 'failed' || phase === 'offline' || phase === 'stopped') return true
+
+    const budget = this.options.keepaliveMaxBytes
+    const pending = this.inFlight?.built ?? this.retryRequest
+    if (pending) return pending.bytes > budget
+
+    const composed = this.compose()
+    if (composed.kind === 'nothing') return false
+    if (composed.kind === 'stop') return true
+    return (
+      encodedRequestBytes(
+        {
+          id: this.draftId ?? ULID_PLACEHOLDER,
+          baseRevision: this.currentRevision,
+          saveId: ULID_PLACEHOLDER,
+          changes: composed.changes,
+        },
+        composed.body,
+      ) > budget
+    )
   }
 
   /**
@@ -439,7 +490,6 @@ export class DraftSaveQueue {
 
     this.dirty = false
     this.firstDirtyAt = null
-    this.lastRequestBytes = utf8Length(JSON.stringify({ json: outcome.built.request }))
     this.send(outcome.built)
   }
 
@@ -454,11 +504,14 @@ export class DraftSaveQueue {
     this.send(built)
   }
 
-  private build():
+  /**
+   * What a request built now would change, read from the source. Takes no save id and changes no
+   * state, so `leaveRisk` can call it too.
+   */
+  private compose():
     | { kind: 'nothing' }
-    | { kind: 'hold' }
     | { kind: 'stop'; reason: StopReason }
-    | { kind: 'request'; built: Built } {
+    | { kind: 'changes'; changes: SaveChanges; body: MeasuredBody | undefined } {
     const source = this.options.read()
     const first = this.currentRevision === 0
 
@@ -470,34 +523,53 @@ export class DraftSaveQueue {
       body = saved
     }
 
-    let changes: SaveChanges
-    let bodyJson: string | undefined
     if (first) {
       if (!holdsContent(source.fields, body === undefined || isEmptyBody(body.value))) {
         return { kind: 'nothing' }
       }
-      changes = allFieldsWithoutBody(source.fields)
+      const changes = allFieldsWithoutBody(source.fields)
       changes.body = body?.value ?? []
-      bodyJson = body?.json ?? '[]'
-    } else {
-      changes = diffFieldsWithoutBody(source.fields, this.confirmed)
-      if (body && !this.bodyEqualsConfirmed(body)) {
-        changes.body = body.value
-        bodyJson = body.json
+      return {
+        kind: 'changes',
+        changes,
+        body: body ?? { json: EMPTY_SAVED_BODY_JSON, bytes: EMPTY_SAVED_BODY_JSON.length },
       }
-      if (Object.keys(changes).length === 0) return { kind: 'nothing' }
     }
 
+    const changes = diffFieldsWithoutBody(source.fields, this.confirmed)
+    let sentBody: MeasuredBody | undefined
+    if (body && !this.bodyEqualsConfirmed(body)) {
+      changes.body = body.value
+      sentBody = body
+    }
+    if (Object.keys(changes).length === 0) return { kind: 'nothing' }
+    return { kind: 'changes', changes, body: sentBody }
+  }
+
+  private build():
+    | { kind: 'nothing' }
+    | { kind: 'hold' }
+    | { kind: 'stop'; reason: StopReason }
+    | { kind: 'request'; built: Built } {
+    const composed = this.compose()
+    if (composed.kind !== 'changes') return composed
     if (this.draftId === null) return { kind: 'hold' }
 
-    Object.freeze(changes)
+    const changes = Object.freeze(composed.changes)
     const request: SaveRequest = Object.freeze({
       id: this.draftId,
       baseRevision: this.currentRevision,
       saveId: this.options.env.newSaveId(),
       changes,
     })
-    return { kind: 'request', built: { request, bodyJson } }
+    return {
+      kind: 'request',
+      built: {
+        request,
+        bodyJson: composed.body?.json,
+        bytes: encodedRequestBytes(request, composed.body),
+      },
+    }
   }
 
   private bodyEqualsConfirmed(body: Extract<SavedBodyResult, { kind: 'body' }>): boolean {
