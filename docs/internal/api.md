@@ -311,7 +311,9 @@ in-process callers, queries without a transaction, one log line per failed call,
 keeping each request's identity apart. The route's own test sends a batched save beside a refused
 one. [`transaction-optout.test.ts`](../../packages/trpc/src/server/transaction-optout.test.ts) pins
 the opt-out: the list of mutations that use it, the root handle they run on, and a write before a
-failure that stays. See [Testing](testing.md) for the harness.
+failure that stays. It also calls every mutation of the app router, signed out, over HTTP and in
+process, and checks that each opens a transaction except the listed ones. See [Testing](testing.md)
+for the harness.
 
 ## Decisions
 
