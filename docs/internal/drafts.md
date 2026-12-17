@@ -239,7 +239,7 @@ one draft are all heap-only, and that the eleventh, which changes the cover, is 
 
 `listByAuthor(authorId, { limit })` returns `{ id, type, title, updatedAt }` without the body,
 ordered by `updated_at DESC, created_at DESC`. It never orders by id: the id carries the browser's
-clock. It returns at most 200, also when a larger limit is asked.
+clock. The limit is clamped to 1 to 200: a larger one returns 200, and 0 or less returns one.
 
 ### What may leave the server
 

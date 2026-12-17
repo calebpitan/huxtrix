@@ -255,6 +255,14 @@ describe('DraftRepository reads and deletes', () => {
 
     expect(list).toHaveLength(DRAFT_LIST_LIMIT)
   })
+
+  test.for([0, -5])('listByAuthor treats a limit of %i as 1', async (limit, { tx }) => {
+    const user = await insertUser(tx)
+    await insertDraft(tx, user.id)
+    await insertDraft(tx, user.id)
+
+    expect(await new DraftRepository(tx).listByAuthor(user.id, { limit })).toHaveLength(1)
+  })
 })
 
 describe('DraftRepository.save in separate transactions', () => {

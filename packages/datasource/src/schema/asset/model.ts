@@ -51,11 +51,13 @@ export const assets = model(
     t
       .index('ix_assets_unready_created_at')
       .on(s.createdAt)
-      .where(sql`${s.status} IN ('pending', 'refused')`),
+      .where(sql`${s.status} IN (${sql.raw(sqlList([AssetStatus.pending, AssetStatus.refused]))})`),
     t
       .index('ix_assets_unattached_created_at')
       .on(s.createdAt)
-      .where(sql`${s.status} = 'ready' AND ${s.draftId} IS NULL AND ${s.postId} IS NULL`),
+      .where(
+        sql`${s.status} = ${sql.raw(sqlList([AssetStatus.ready]))} AND ${s.draftId} IS NULL AND ${s.postId} IS NULL`,
+      ),
     t
       .index(model.ix(NAME, s.draftId))
       .on(s.draftId)

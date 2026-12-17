@@ -159,10 +159,11 @@ export class DraftRepository<S extends DatabaseSession> {
   /**
    * The author's drafts, most recently edited first, without their bodies. Sorted by `updated_at`
    * and then `created_at`, both written by the server, never by id: the id carries the browser's
-   * clock. At most {@link DRAFT_LIST_LIMIT}.
+   * clock. The limit is clamped to 1 to {@link DRAFT_LIST_LIMIT}.
    */
   async listByAuthor(authorId: string, options: { limit?: number } = {}): Promise<DraftSummary[]> {
-    const limit = Math.min(options.limit ?? DRAFT_LIST_LIMIT, DRAFT_LIST_LIMIT)
+    const asked = Math.trunc(options.limit ?? DRAFT_LIST_LIMIT)
+    const limit = Math.min(Math.max(asked, 1), DRAFT_LIST_LIMIT)
 
     return this.#session
       .select({
