@@ -31,12 +31,14 @@ before. The app bar and sidebar slots are server pages wrapping a scope around
 [`CreatorSidebar`](../../apps/www/src/app/create/CreatorSidebar.tsx).
 
 Readers above every scope (the navigation guard, the publish request and its dialog) use
-`useEditorController()` and `useActiveDraftRef()`: the draft of the scope mounted last, read in a
-handler. Publish's `attempted` is held per draft key. The Plate editors take their id from the
-scope's key: `article:<key>` and `post:<key>` (`new` for `null`), and the outline asks for
-`article:<key>` with `useEditorRef(id)`, so it never reads another draft's editor that is still
-registered. [`creator.tsx`](../../apps/www/src/app/create/creator.tsx) registers `controller.save()`
-and `controller.post()`; both log the current body.
+`useEditorController()` and `useActiveDraftRef()`: the draft of the page's scope, read in a handler.
+Only the scope marked `page` (the one around the route's page) sets it, and clears it when it
+unmounts; an app bar or sidebar scope that remounts on its own never moves it. Publish's `attempted`
+is held per draft key. The Plate editors take their id from the scope's key: `article:<key>` and
+`post:<key>` (`new` for `null`), and the outline asks for `article:<key>` with `useEditorRef(id)`,
+so it never reads another draft's editor that is still registered.
+[`creator.tsx`](../../apps/www/src/app/create/creator.tsx) registers `controller.save()` and
+`controller.post()`; both log the current body.
 
 [`create/layout.tsx`](../../apps/www/src/app/create/layout.tsx) calls `requireSignIn()` from
 [`create/sign-in.ts`](../../apps/www/src/app/create/sign-in.ts), which reads the session with

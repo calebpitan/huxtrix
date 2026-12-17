@@ -61,7 +61,10 @@ export class TextEditorController {
   }
 }
 
-/** The session the page's scope last mounted, for readers above every scope. */
+/**
+ * The session of the route's page: set by the `DraftScope` marked `page` while it is mounted, `null`
+ * otherwise. App bar and sidebar scopes never write it. For readers above every scope.
+ */
 export interface ActiveSessionRef {
   current: DraftSession | null
 }
@@ -109,7 +112,7 @@ export function useEditorController() {
 
 /**
  * The draft the page's scope shows, for handlers above every scope. Read `current` in a handler,
- * never in render: it does not re-render the reader. Holds the empty draft while no scope is
+ * never in render: it does not re-render the reader. Holds the empty draft while no page scope is
  * mounted.
  */
 export function useActiveDraftRef(): { readonly current: Draft } {

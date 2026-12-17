@@ -14,6 +14,12 @@ export interface DraftScopeProps {
   draftId: string | null
   /** The server's copy, when it holds the draft. */
   initial?: DraftCopy
+  /**
+   * This scope wraps the route's page. Its draft is the one the layout's readers act on (the
+   * navigation guard, the publish request, the Post dialog). Set it on the page's scope only: an
+   * app bar or sidebar scope mounts and unmounts on its own and must not move it.
+   */
+  page?: boolean
   children: ReactNode
 }
 
@@ -22,29 +28,31 @@ export interface DraftScopeProps {
  * Each of a route's subtrees renders its own scope for the same id, and all of them read the one
  * session the provider holds. A different id is a different scope, mounted fresh.
  */
-export function DraftScope({ draftId, initial, children }: DraftScopeProps) {
+export function DraftScope({ draftId, initial, page, children }: DraftScopeProps) {
   return (
-    <DraftScopeSession key={draftId ?? 'new'} draftId={draftId} initial={initial}>
+    <DraftScopeSession key={draftId ?? 'new'} draftId={draftId} initial={initial} page={page}>
       {children}
     </DraftScopeSession>
   )
 }
 
-function DraftScopeSession({ draftId, initial, children }: DraftScopeProps) {
+function DraftScopeSession({ draftId, initial, page = false, children }: DraftScopeProps) {
   const { controller, store, activeRef } = useTextEditorProvider()
   // Get-or-create, in render: the store notifies no one when it opens a session, so this is safe
   // to run twice (strict mode) or in a render React drops.
   const [session] = useState(() => store.open(draftId, initial))
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot)
 
+  useEffect(() => session.mountScope(), [session])
+
   useEffect(() => {
-    const unmount = session.mountScope()
+    if (!page) return
     activeRef.current = session
     return () => {
-      unmount()
-      if (activeRef.current === session && session.mountedScopes === 0) activeRef.current = null
+      // Another page's scope may have mounted first (two pages mounted at once); keep its draft.
+      if (activeRef.current === session) activeRef.current = null
     }
-  }, [activeRef, session])
+  }, [activeRef, page, session])
 
   const value = useMemo<TextEditorContextType>(
     () => ({

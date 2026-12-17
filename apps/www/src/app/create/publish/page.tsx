@@ -12,7 +12,7 @@ export function generateMetadata() {
 
 export default function CreatePublishPage() {
   return (
-    <DraftScope draftId={null}>
+    <DraftScope draftId={null} page>
       <PublishStep />
     </DraftScope>
   )
