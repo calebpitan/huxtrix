@@ -119,7 +119,7 @@ export const apiProcedure = publicProcedure.use((opts) => {
 })
 
 export const protectedProcedure = apiProcedure.use((opts) => {
-  if (!opts.ctx.session?.user?.email) {
+  if (!opts.ctx.session?.user?.id || !opts.ctx.session?.user?.email) {
     throw new TRPCError({
       code: 'UNAUTHORIZED',
     })
