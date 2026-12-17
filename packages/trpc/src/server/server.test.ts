@@ -9,6 +9,7 @@ import { describe, expect, onTestFinished, vi } from 'vitest'
 import z from 'zod'
 
 import { test } from '../../test/database'
+import { captureLogs } from '../../test/logs'
 import { makeQueryClient } from '../react/query-client'
 import { UserRepositoryDep } from '../services/injection'
 import { testSession } from '../testing'
@@ -185,5 +186,37 @@ describe('createServerTRPC', () => {
       request.trpc.user.getByID.queryOptions({ id: user.id }),
     )
     expect(read.id).toBe(user.id)
+  })
+
+  test('each request object has its own query client', ({ tx }) => {
+    const server = serverFor(tx, () => Promise.resolve(null))
+
+    // A shared one would send one visitor's prefetched data to another.
+    expect(server.forRequest().queryClient).not.toBe(server.forRequest().queryClient)
+  })
+
+  test('a session reader that throws is logged once, by policy, and the caller gets a fixed error', async ({
+    tx,
+  }) => {
+    const secret = 'cookie for ada@example.test could not be decoded'
+    const request = serverFor(tx, () => Promise.reject(new Error(secret))).forRequest()
+    const logs = captureLogs()
+
+    const errors = await Promise.all([
+      request.caller.user.getByID({ id: '01JF0000000000000000000000' }).catch((e: unknown) => e),
+      createTestRouterCaller(request.getContext)
+        .whoami()
+        .catch((e: unknown) => e),
+    ])
+
+    for (const error of errors) {
+      expect(error).toBeInstanceOf(TRPCError)
+      expect(error).toMatchObject({ code: 'INTERNAL_SERVER_ERROR' })
+      expect((error as Error).message).not.toContain('ada@')
+    }
+    expect(logs.levels.error.mock.calls.map(([message]) => message)).toEqual([
+      'tRPC request failed',
+    ])
+    expect(logs.text()).not.toContain('ada@')
   })
 })

@@ -345,6 +345,28 @@ Inside a test, `DATABASE_URL` is the guard value `postgres://hux-test-guard.inva
 - **If a test imports it by accident**, it fails: zod rejects the missing `SERVER_EMAIL_ADDRESS`, or
   a query fails to resolve the `.invalid` host. It cannot reach the development database.
 
+### Values held for one render
+
+React's `cache` memoises only inside a Server Component render, under the `react-server` condition.
+In a test it is a pass-through, so a test cannot see that `getSession` or `getServerTRPC` is read
+once per render. `apps/www/src/lib/request-cache.test.ts` mocks `cache` with a stand-in that
+memoises until the test starts a new render, and checks both: one read per render, a new one for the
+next. Removing `cache` from either module fails it.
+
+### Server routes and Next's interrupts
+
+`apps/www/src/app/create/draft-route.test.ts` runs a route's reads against the real router and the
+test database. It mocks `@/lib/datasource` and `@/lib/auth/server` to hand the in-process caller the
+file's database and the session the test picks, and `@/lib/trpc/server` to keep one request object
+per test (a test may set a stand-in whose call rejects, for a failure the database cannot make).
+`notFound()`, `unauthorized()` and `redirect()` need Next's runtime, so the file replaces them with
+functions that throw a recognisable error; like the real ones, nothing after the call runs. A route
+file's own wiring (what it hands its client components) is tested by calling the async page and
+reading the element's props, with the route module mocked: `draft-pages.test.tsx`.
+
+Two test files must not share a name up to the extension (`x.test.ts` and `x.test.tsx`): TypeScript
+keeps one of them, and lint cannot parse the other.
+
 ### Component and hook tests
 
 The `dom` project runs `*.test.tsx` in jsdom with Testing Library. `test/setup-dom.ts` cleans up the

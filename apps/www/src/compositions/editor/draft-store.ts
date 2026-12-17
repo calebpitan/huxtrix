@@ -44,6 +44,21 @@ export interface DraftCopy {
   bodyIssue: DraftBodyIssue | null
 }
 
+/**
+ * A copy whose session form is built only if the store uses it: a loaded body is turned into the
+ * editor's string once, not once per scope.
+ */
+export interface LazyDraftCopy {
+  revision: number
+  read: () => DraftCopy
+}
+
+export type DraftCopySource = DraftCopy | LazyDraftCopy
+
+function readSource(source: DraftCopySource): DraftCopy {
+  return 'read' in source ? source.read() : source
+}
+
 export interface DraftSessionSnapshot {
   readonly draftId: string | null
   readonly revision: number
@@ -135,7 +150,6 @@ function snapshotFrom(draftId: string | null, copy: DraftCopy | undefined): Draf
 export class DraftSession {
   private snapshot: DraftSessionSnapshot
   private readonly listeners = new Set<() => void>()
-  private loadedCopy: DraftCopy | undefined
   private mounted = 0
   private everCommitted = false
 
@@ -151,7 +165,6 @@ export class DraftSession {
   constructor(key: DraftKey, copy: DraftCopy | undefined) {
     this.key = key
     this.snapshot = snapshotFrom(key, copy)
-    this.loadedCopy = copy
     this.draftRef = { current: this.snapshot.draft }
   }
 
@@ -213,13 +226,7 @@ export class DraftSession {
    */
   loadSilently(copy: DraftCopy) {
     this.snapshot = snapshotFrom(this.snapshot.draftId, copy)
-    this.loadedCopy = copy
     this.draftRef.current = this.snapshot.draft
-  }
-
-  /** Whether `copy` is the very object this session last loaded. */
-  holds(copy: DraftCopy) {
-    return this.loadedCopy === copy
   }
 
   private set(partial: Partial<DraftSessionSnapshot>) {
@@ -236,27 +243,29 @@ export class DraftStore {
   private readonly sessions = new Map<DraftKey, DraftSession>()
 
   /**
-   * The session of `key`, created from `copy` when there is none. A held session loads `copy` only
-   * when nothing can be lost:
+   * The session of `key`, created from `source` when there is none. A held session loads `source`
+   * only when nothing can be lost: no scope is mounted, it has no unsaved change, and the copy's
+   * revision is higher than the session's. That covers a session no scope has committed yet (a
+   * render React dropped: nothing mounted it, nothing was typed) and one every scope has left.
    *
-   * - no scope has committed it yet (a render React dropped), and `copy` is not older; or
-   * - no scope is mounted, it has no unsaved change, and `copy` is newer.
-   *
-   * A session a scope shows, or one with unsaved changes, keeps what it holds.
+   * A copy of the same revision is the same draft: the session keeps the object it has, so two
+   * scopes that each received the copy render nothing twice. A session a scope shows, or one with
+   * unsaved changes, keeps what it holds whatever the revision. A lazy source is read only when it
+   * is used.
    */
-  open(key: DraftKey, copy?: DraftCopy): DraftSession {
+  open(key: DraftKey, source?: DraftCopySource): DraftSession {
     const held = this.sessions.get(key)
     if (!held) {
-      const session = new DraftSession(key, copy)
+      const session = new DraftSession(key, source && readSource(source))
       this.sessions.set(key, session)
       return session
     }
-    if (!copy || held.holds(copy)) return held
+    if (!source) return held
 
-    const { revision } = held.getSnapshot()
-    const abandoned = !held.committed && copy.revision >= revision
-    const idle = held.mountedScopes === 0 && !held.hasUnsavedChanges && copy.revision > revision
-    if (abandoned || idle) held.loadSilently(copy)
+    const newer = source.revision > held.getSnapshot().revision
+    if (newer && held.mountedScopes === 0 && !held.hasUnsavedChanges) {
+      held.loadSilently(readSource(source))
+    }
     return held
   }
 

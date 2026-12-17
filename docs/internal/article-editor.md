@@ -22,21 +22,35 @@ Each route renders its page, its app bar and its sidebar inside a
 [`DraftScope`](../../apps/www/src/compositions/editor/DraftScope.tsx) with the route's draft id
 (`null` on `/create` and `/create/publish`). The scope opens the draft's session in a lazy
 `useState` initialiser, reads it with `useSyncExternalStore`, and provides what `useTextEditor()`
-returns: the draft and its writers as before, plus `draftId`, `revision` and `scopeKey`. The scope
-is keyed by its id, so another draft mounts a fresh subtree. The page, the app bar and the sidebar
-of one route read the one session, so a write in the page shows in the other two at once; both
-`/create` routes open the `null` session, so they share the draft, mode, and saved snapshot as
-before. The app bar and sidebar slots are server pages wrapping a scope around
+returns: the draft and its writers as before, plus `draftId`, `revision`, `bodyIssue` and
+`scopeKey`. The scope is keyed by its id, so another draft mounts a fresh subtree. The page, the app
+bar and the sidebar of one route read the one session, so a write in the page shows in the other two
+at once; both `/create` routes open the `null` session, so they share the draft, mode, and saved
+snapshot as before. The app bar and sidebar slots are server pages wrapping a scope around
 [`CreatorAppBar`](../../apps/www/src/app/create/CreatorAppBar.tsx) and
 [`CreatorSidebar`](../../apps/www/src/app/create/CreatorSidebar.tsx).
 
+`/create/<id>` opens the stored draft `<id>` the same way, its page, app bar and sidebar each in a
+scope for `<id>` given the server's copy; see the draft route in [Drafts](drafts.md). The app bar
+slot falls back to one page for every route, so `CreatorAppBar` reads the step from the URL with
+`createRouteOf(pathname)` from [`create/paths.ts`](../../apps/www/src/app/create/paths.ts) (`edit`
+or `publish`, and the draft id), not by comparing paths: a short post on `/create/<id>` shows Post
+and opens its dialog, as on `/create`.
+
+Every move between the editor and the publish step (Next, Back, Back to editing, Preview, and the
+publish step sending a short post back) goes to `createPaths(scopeKey)` from the same file:
+`/create` and `/create/publish` for the new draft, `/create/<id>` and `/create/<id>/publish` for a
+stored one, so a stored draft never lands on the new draft's routes.
+
 Readers above every scope (the navigation guard, the publish request and its dialog) use
-`useEditorController()` and `useActiveDraftRef()`: the draft of the scope mounted last, read in a
-handler. Publish's `attempted` is held per draft key. The Plate editors take their id from the
-scope's key: `article:<key>` and `post:<key>` (`new` for `null`), and the outline asks for
-`article:<key>` with `useEditorRef(id)`, so it never reads another draft's editor that is still
-registered. [`creator.tsx`](../../apps/www/src/app/create/creator.tsx) registers `controller.save()`
-and `controller.post()`; both log the current body.
+`useEditorController()` and `useActiveDraftRef()`: the draft of the page's scope, read in a handler.
+Only the scope marked `page` (the one around the route's page) sets it, and clears it when it
+unmounts; an app bar or sidebar scope that remounts on its own never moves it. Publish's `attempted`
+is held per draft key. The Plate editors take their id from the scope's key: `article:<key>` and
+`post:<key>` (`new` for `null`), and the outline asks for `article:<key>` with `useEditorRef(id)`,
+so it never reads another draft's editor that is still registered.
+[`creator.tsx`](../../apps/www/src/app/create/creator.tsx) registers `controller.save()` and
+`controller.post()`; both log the current body.
 
 [`create/layout.tsx`](../../apps/www/src/app/create/layout.tsx) calls `requireSignIn()` from
 [`create/sign-in.ts`](../../apps/www/src/app/create/sign-in.ts), which reads the session with
