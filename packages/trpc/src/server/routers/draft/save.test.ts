@@ -19,6 +19,7 @@ import { describe, expect, onTestFinished, vi } from 'vitest'
 
 import { test } from '../../../../test/database'
 import { type DraftSaveInput, createTestCaller, draftSave, testSession } from '../../../testing'
+import { DraftChangesInput } from '../../../usecases/draft/input'
 
 const EMOJI = '\u{1F600}'
 
@@ -67,6 +68,22 @@ describe('draft.save: the protocol', () => {
     if (result.status !== 'saved') throw new Error('expected saved')
     expect(result.savedAt).toBeInstanceOf(Date)
     expect(await stored(id)).toMatchObject({ title: 'Hello', type: 'post', revision: 1 })
+  })
+
+  test('a save id is looked at only when the base is stale: reused on the current base, it applies', async ({
+    tx,
+  }) => {
+    const { user, save, stored } = await setup(tx)
+    const draft = await insertDraft(tx, user.id)
+    const saveId = ulid()
+
+    await save(draftSave(draft.id, { baseRevision: 1, saveId, changes: { title: 'First' } }))
+    const again = await save(
+      draftSave(draft.id, { baseRevision: 2, saveId, changes: { title: 'Second' } }),
+    )
+
+    expect(again).toMatchObject({ status: 'saved', revision: 3 })
+    expect(await stored(draft.id)).toMatchObject({ title: 'Second', revision: 3 })
   })
 
   test('an empty first save creates an empty draft with the defaults', async ({ tx }) => {
@@ -200,6 +217,60 @@ describe('draft.save: the protocol', () => {
     await expect(save(draftSave(ulid(), { baseRevision: 4 }))).rejects.toMatchObject(
       refusal('NOT_FOUND', 'draft-not-found'),
     )
+  })
+})
+
+describe('draft.save: every key of changes', () => {
+  type Changes = Required<NonNullable<DraftSaveInput['changes']>>
+
+  test('each key the input allows is written and read back; a later save of one key keeps the rest', async ({
+    tx,
+  }) => {
+    const { user, caller, save } = await setup(tx)
+    const draft = await insertDraft(tx, user.id)
+    const space = await insertSpace(tx)
+    const cover = await readyAsset(tx, user.id, draft.id)
+    const photo = await readyAsset(tx, user.id, draft.id)
+    const before = await caller.draft.get({ id: draft.id })
+    if (before.status !== 'draft') throw new Error('expected the draft')
+
+    // Typed as every key, so a key added to the schema must be added here to compile.
+    const changes: Changes = {
+      type: 'post',
+      title: 'Every key',
+      subtitle: 'All of them',
+      body: [{ type: 'p', children: [{ text: 'Hello' }] }],
+      spaceId: space.id,
+      coverAssetId: cover.id,
+      media: [photo.id],
+      tags: ['one', 'two'],
+      visibility: 'space',
+      rewardsEnabled: !before.draft.rewardsEnabled,
+    }
+    // And checked at run time against the schema itself.
+    expect(Object.keys(changes).sort()).toEqual(Object.keys(DraftChangesInput.shape).sort())
+    for (const key of Object.keys(changes) as (keyof Changes)[]) {
+      expect(before.draft[key], `${key} must differ from the stored value`).not.toEqual(
+        changes[key],
+      )
+    }
+
+    await save(draftSave(draft.id, { baseRevision: 1, changes }))
+    const after = await caller.draft.get({ id: draft.id })
+    if (after.status !== 'draft') throw new Error('expected the draft')
+    for (const key of Object.keys(changes) as (keyof Changes)[]) {
+      expect(after.draft[key], key).toEqual(changes[key])
+    }
+
+    await save(draftSave(draft.id, { baseRevision: 2, changes: { title: 'Only the title' } }))
+    const later = await caller.draft.get({ id: draft.id })
+    if (later.status !== 'draft') throw new Error('expected the draft')
+    expect(later.draft).toEqual({
+      ...after.draft,
+      title: 'Only the title',
+      revision: 3,
+      updatedAt: later.draft.updatedAt,
+    })
   })
 })
 
@@ -458,6 +529,30 @@ describe('draft.save: images', () => {
     },
   )
 
+  test('a usable image beside an unusable one is refused, and the save rolled back', async ({
+    tx,
+  }) => {
+    const { user, draft, save, stored } = await withDraft(tx)
+    const good = await readyAsset(tx, user.id, draft.id)
+    const bad = await insertAsset(tx, user.id, { draftId: draft.id })
+
+    for (const changes of [
+      { coverAssetId: good.id, media: [bad.id] },
+      { coverAssetId: bad.id, media: [good.id] },
+      { media: [good.id, bad.id] },
+    ]) {
+      await expect(
+        save(draftSave(draft.id, { baseRevision: 1, changes: { ...changes, title: 'No' } })),
+      ).rejects.toMatchObject(refusal('UNPROCESSABLE_CONTENT', 'draft-image-not-usable'))
+    }
+    expect(await stored(draft.id)).toMatchObject({
+      revision: 1,
+      title: '',
+      coverAssetId: null,
+      media: [],
+    })
+  })
+
   test('a first save carrying an image is refused before any query', async ({ tx }) => {
     const { save } = await setup(tx)
     const spies = [
@@ -511,5 +606,29 @@ describe(`draft.save: at most ${DRAFT_LIST_LIMIT} drafts per author`, () => {
   test('a first save on an id the author already has is answered, not refused', async ({ tx }) => {
     const { save, kept } = await atTheCap(tx)
     expect(await save(draftSave(kept.id))).toMatchObject({ status: 'conflict' })
+  })
+
+  test("a first save on the author's published id is draft-published, as below the cap", async ({
+    tx,
+  }) => {
+    const { user, save } = await atTheCap(tx)
+    const post = await insertPost(tx, user.id)
+    await expect(save(draftSave(post.draftId))).rejects.toMatchObject(
+      refusal('NOT_FOUND', 'draft-published'),
+    )
+  })
+
+  test("a first save on another author's id is draft-not-found, as below the cap", async ({
+    tx,
+  }) => {
+    const { save } = await atTheCap(tx)
+    const other = await insertUser(tx)
+    const draft = await insertDraft(tx, other.id)
+    const post = await insertPost(tx, other.id)
+    for (const id of [draft.id, post.draftId]) {
+      await expect(save(draftSave(id))).rejects.toMatchObject(
+        refusal('NOT_FOUND', 'draft-not-found'),
+      )
+    }
   })
 })

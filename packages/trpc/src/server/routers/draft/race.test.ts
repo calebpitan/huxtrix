@@ -16,20 +16,29 @@ import { createTestCaller, draftSave, testSession } from '../../../testing'
 /**
  * Commit mode: the caller runs on the root database, so each save opens its own transaction on its
  * own pooled connection, and two of them race for real. A test holds one transaction open, starts
- * the other, and polls `pg_stat_activity` until it waits on a lock. No sleeps.
+ * the other, and polls until a session is blocked by the one holding the lock.
  */
 
 /** Two connections and a polled lock wait: slower than a rollback test under a full parallel run. */
 const RACE_TIMEOUT = 15_000
 
-async function untilAnotherSessionWaits(db: Database) {
-  for (let attempt = 0; attempt < 5_000; attempt++) {
-    const [row] = await db.execute<{ waiting: number }>(sql`
-      SELECT count(*)::int AS waiting FROM pg_stat_activity
-      WHERE datname = current_database() AND wait_event_type = 'Lock'`)
-    if ((row?.waiting ?? 0) > 0) return
+/** The backend process of `session`'s connection, to tell who blocks whom. */
+async function backendPid(session: Pick<Database, 'execute'>) {
+  const [row] = await session.execute<{ pid: number }>(sql`SELECT pg_backend_pid() AS pid`)
+  if (!row) throw new Error('no backend pid')
+  return row.pid
+}
+
+/** Resolves once some session is blocked by `holder`, checking every 5 ms for up to 10 s. */
+async function untilBlockedBy(db: Database, holder: number) {
+  for (let attempt = 0; attempt < 2_000; attempt++) {
+    const [row] = await db.execute<{ blocked: number }>(sql`
+      SELECT count(*)::int AS blocked FROM pg_stat_activity
+      WHERE ${holder}::int = ANY(pg_blocking_pids(pid))`)
+    if ((row?.blocked ?? 0) > 0) return
+    await new Promise((resolve) => setTimeout(resolve, 5))
   }
-  throw new Error('no session started waiting on a lock')
+  throw new Error(`no session became blocked by ${holder}`)
 }
 
 async function callerOf(db: Database, user: Parameters<typeof testSession>[0]) {
@@ -67,7 +76,7 @@ describe('draft.save racing', { timeout: RACE_TIMEOUT }, () => {
           (value) => ({ value }),
           (error: unknown) => ({ error }),
         )
-      await untilAnotherSessionWaits(db)
+      await untilBlockedBy(db, await backendPid(publish))
       const post = await insertPost(publish, user.id, { draftId: draft.id, coverAssetId: cover.id })
       expect(
         await new AssetRepository(publish).attachToPost({

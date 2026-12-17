@@ -181,16 +181,15 @@ describe('DraftRepository.save', () => {
 })
 
 describe('DraftRepository reads and deletes', () => {
-  test("findOwned, isAuthor, and deleteOwned refuse another author's draft", async ({ tx }) => {
+  test("findOwned and deleteOwned refuse another author's draft", async ({ tx }) => {
     const owner = await insertUser(tx)
     const other = await insertUser(tx)
     const draft = await insertDraft(tx, owner.id)
     const repo = new DraftRepository(tx)
 
     expect(await repo.findOwned(draft.id, other.id)).toBeUndefined()
-    expect(await repo.isAuthor(draft.id, other.id)).toBe(false)
     expect(await repo.deleteOwned(draft.id, other.id)).toBe(false)
-    expect(await repo.isAuthor(draft.id, owner.id)).toBe(true)
+    expect(await repo.findOwned(draft.id, owner.id)).toBeDefined()
     expect(await repo.deleteOwned(draft.id, owner.id)).toBe(true)
     expect(await repo.findOwned(draft.id, owner.id)).toBeUndefined()
   })
