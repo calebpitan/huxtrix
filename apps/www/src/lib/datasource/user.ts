@@ -1,3 +1,4 @@
+import { isReservedPath, isValidUsername } from '@hux/content'
 import { type AppRouter, getQueryClient } from '@hux/trpc'
 import { TRPCClientError } from '@trpc/client'
 
@@ -31,6 +32,9 @@ function isNotFoundError(error: unknown) {
  * Resolves to `null` when no account has the username. Any other failure still rejects.
  */
 export async function getUserByUsername(username: string) {
+  // Not a username, or one of the app's own paths: nobody, with no procedure call.
+  if (!isValidUsername(username) || isReservedPath(username)) return null
+
   const qc = getQueryClient()
 
   try {

@@ -3,6 +3,7 @@
  */
 
 export * from './base'
+export * from './post'
 export * from './space'
 export * from './tag'
 export * from './user'

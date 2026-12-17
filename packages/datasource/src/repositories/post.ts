@@ -1,4 +1,4 @@
-import { type SQL, and, eq, isNull, sql } from 'drizzle-orm'
+import { type SQL, and, asc, eq, isNull, or, sql } from 'drizzle-orm'
 
 import { PostEntity, PostEntityMapper } from '../entities/post'
 import { Visibility } from '../schema/limits'
@@ -60,8 +60,12 @@ export type PublishedPostRead =
   | { verdict: 'members-only' }
   | { verdict: 'not-found' }
 
-/** Where a reader looks for a post: the author's article by slug, or the author's post by id. */
-export type PublishedPostAddress = { slug: string } | { id: string }
+/**
+ * Where a reader looks for a post: the author's article by slug, the author's post by id, or
+ * both, for a segment that could be either (a lower-case id is also a possible slug). With both,
+ * the article with that slug wins.
+ */
+export type PublishedPostAddress = { slug: string; id?: string } | { slug?: undefined; id: string }
 
 /** What publish writes. The id is generated here; `publishedAt` defaults to now. */
 export type PostCreateInput = Omit<
@@ -119,7 +123,9 @@ export class PostRepository<S extends DatabaseSession> {
     address: PublishedPostAddress,
     viewerId: string | null,
   ): Promise<PublishedPostRead> {
-    const at = 'slug' in address ? eq(posts.slug, address.slug) : eq(posts.id, address.id)
+    const bySlug = address.slug === undefined ? undefined : eq(posts.slug, address.slug)
+    const byId = address.id === undefined ? undefined : eq(posts.id, address.id)
+    const at = bySlug && byId ? or(bySlug, byId) : (bySlug ?? byId)
     const [row] = await this.#session
       .select({
         mayRead: sql<boolean>`(${PostReadRule.mayRead(viewerId)})`.mapWith(Boolean),
@@ -142,6 +148,8 @@ export class PostRepository<S extends DatabaseSession> {
       .from(posts)
       .leftJoin(spaces, eq(spaces.id, posts.spaceId))
       .where(and(eq(posts.authorId, authorId), at, PostReadRule.published()))
+      // A short post has no slug, so `slug = $s` is null for it: `IS TRUE` puts the article first.
+      .orderBy(bySlug ? sql`(${bySlug}) IS TRUE DESC` : asc(posts.id))
       .limit(1)
 
     if (!row) return { verdict: 'not-found' }

@@ -264,3 +264,24 @@ describe('PostTagRepository.tagNamesOf', () => {
     expect(await new PostTagRepository(tx).tagNamesOf(post.id)).toEqual(['beta', 'alpha'])
   })
 })
+
+describe('PostRepository.findPublished, a segment that is both a slug and an id', () => {
+  test('finds the post by id when no article has that slug, and the article when one does', async ({
+    tx,
+  }) => {
+    const author = await insertUser(tx)
+    const space = await insertSpace(tx)
+    const post = await insertPost(tx, author.id)
+    const repo = new PostRepository(tx)
+    const segment = post.id.toLowerCase()
+
+    expect(await repo.findPublished(author.id, { slug: segment, id: post.id }, null)).toMatchObject(
+      { verdict: 'readable', post: { id: post.id } },
+    )
+
+    const article = await insertArticle(tx, author.id, space.id, { slug: segment })
+    expect(await repo.findPublished(author.id, { slug: segment, id: post.id }, null)).toMatchObject(
+      { verdict: 'readable', post: { id: article.id } },
+    )
+  })
+})

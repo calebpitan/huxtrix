@@ -1,3 +1,5 @@
+import { isReservedPath, isValidUsername } from '@hux/content'
+
 import { Effect } from 'effect'
 
 import { UserReadEntityMapper } from '../../entities/user'
@@ -23,27 +25,41 @@ export function queryUserByID(id: string) {
   })
 }
 
-export function queryUserByUsername(username: string) {
+/**
+ * The account at a username, as both `/<username>` and a post's address look it up: one rule for
+ * both. A string that cannot be a username (`isValidUsername`, length first) or that is one of the
+ * app's own paths (`isReservedPath`, any case) is not found with no query, so no visitor input of
+ * any size or content reaches the database, and the app's prefetched menu links cost nothing. Exact case, as stored,
+ * and never a deleted account. The `lower` term lets `uq_users_username` serve the lookup.
+ */
+export function findUserByUsername(username: string) {
   return Effect.gen(function* () {
+    if (!isValidUsername(username) || isReservedPath(username)) return undefined
+
     const db = yield* DatabaseSessionDep
-    const user = yield* Effect.promise(() =>
+    return yield* Effect.promise(() =>
       db.query.user.findFirst({
-        where(fields, operators) {
-          return operators.eq(fields.username, username)
+        where(fields, { and, eq, isNull, sql }) {
+          return and(
+            sql`lower(${fields.username}) = lower(${username})`,
+            eq(fields.username, username),
+            isNull(fields.deletedAt),
+          )
         },
       }),
     )
+  })
+}
 
-    if (!user) {
-      return yield* Effect.fail(
-        new UserNotFoundError({
-          info: {
-            label: 'username',
-            value: username,
-          },
-        }),
-      )
-    }
+/** The user's own error for a username nobody holds. It names at most the first 32 characters. */
+export function userNotFoundByUsername(username: string) {
+  return new UserNotFoundError({ info: { label: 'username', value: username.slice(0, 32) } })
+}
+
+export function queryUserByUsername(username: string) {
+  return Effect.gen(function* () {
+    const user = yield* findUserByUsername(username)
+    if (!user) return yield* Effect.fail(userNotFoundByUsername(username))
 
     return UserReadEntityMapper.publicFromDict(user)
   })

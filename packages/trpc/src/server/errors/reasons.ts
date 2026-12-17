@@ -13,6 +13,9 @@
 export const ERROR_REASONS = [
   // draft
   'draft-not-found',
+  // post
+  'post-members-only',
+  'post-not-found',
   // request
   'input-too-deep',
   'request-too-large',
