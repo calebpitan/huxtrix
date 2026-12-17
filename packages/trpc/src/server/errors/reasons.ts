@@ -1,0 +1,29 @@
+/**
+ * Every reason a tagged error can carry, in one list. The client reads it as `error.data.reason`
+ * and switches on it, so a reason is stable: rename the class or change its message freely, but
+ * change a reason only together with every client that reads it.
+ *
+ * A new tagged error class adds its reason here and declares it as `readonly reason`.
+ * `reasons.test.ts` checks that every exported error class has a reason from this list, and that
+ * no two classes share one.
+ */
+export const ERROR_REASONS = ['user-exists', 'user-not-found'] as const
+
+export type ErrorReason = (typeof ERROR_REASONS)[number]
+
+const known = new Set<string>(ERROR_REASONS)
+
+export function isErrorReason(value: unknown): value is ErrorReason {
+  return typeof value === 'string' && known.has(value)
+}
+
+/**
+ * The reason of a failed call: the `reason` of the tagged error that caused it, or `null` for
+ * anything untagged (a defect, invalid input, a refused session, an unknown error).
+ */
+export function errorReasonOf(error: unknown): ErrorReason | null {
+  if (typeof error !== 'object' || error === null || !('cause' in error)) return null
+  const cause = error.cause
+  if (typeof cause !== 'object' || cause === null || !('reason' in cause)) return null
+  return isErrorReason(cause.reason) ? cause.reason : null
+}

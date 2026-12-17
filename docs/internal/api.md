@@ -18,6 +18,7 @@ feature with no user doc.
 | [`packages/trpc/src/server/createContext.ts`](../../packages/trpc/src/server/createContext.ts)   | The tRPC context: session, request, response headers, runtime                |
 | [`packages/trpc/src/server/trpc.ts`](../../packages/trpc/src/server/trpc.ts)                     | `publicProcedure`, `apiProcedure`, `protectedProcedure`, failure logging     |
 | [`packages/trpc/src/server/transaction.ts`](../../packages/trpc/src/server/transaction.ts)       | `runInTransaction`: one transaction per mutation                             |
+| [`packages/trpc/src/server/meta.ts`](../../packages/trpc/src/server/meta.ts)                     | `ProcedureMeta`: the options a procedure sets with `.meta()`                 |
 | [`packages/trpc/src/server/mapEffectError.ts`](../../packages/trpc/src/server/mapEffectError.ts) | Maps an Effect failure to a `TRPCError`                                      |
 | [`packages/trpc/src/services/injection.ts`](../../packages/trpc/src/services/injection.ts)       | Effect service tags: `DatabaseDep`, `DatabaseSessionDep`, repositories, auth |
 | [`packages/datasource/src/type.ts`](../../packages/datasource/src/type.ts)                       | `Database` (the root handle) and `DatabaseSession`                           |
@@ -75,10 +76,37 @@ those services provided, and maps a failure through `mapEffectError`.
   usual reason is a statement that failed while the use case caught the error and went on: Postgres
   aborts the transaction at the first failed statement, and postgres.js then refuses to commit.
 - **Query**: runs on the root handle, with no transaction.
+- **A mutation that opts out**: `.meta({ transaction: 'none' })` runs the mutation on the root
+  handle, as a query does. Each statement commits on its own. See
+  [Mutations without a transaction](#mutations-without-a-transaction).
 - **A nested boundary**: a use case that wants to try a statement and carry on if it fails calls
   `session.transaction(fn)` on `DatabaseSessionDep`. Inside a mutation that is a savepoint: a failed
   statement inside it is rolled back to the savepoint, and the mutation's other writes still commit.
   The alternative is a statement that cannot fail, such as `on conflict do nothing`.
+
+### Mutations without a transaction
+
+`ProcedureMeta` in [`meta.ts`](../../packages/trpc/src/server/meta.ts) holds the options a procedure
+sets with `.meta({ ... })`, one optional key per concern. `transaction: 'none'` tells
+`publicProcedure` not to open a transaction for that mutation.
+
+Use it only when a mutation has slow work that is not database work and that must sit between its
+statements: a call to storage, or image processing. Inside one transaction that work would hold a
+pooled connection for its whole length, and the pool has 10.
+
+What it gives up, and what the use case must do instead:
+
+- **No atomicity across statements.** Each statement commits on its own. A write that should go with
+  another goes in one statement, or in a short `session.transaction(fn)` of its own.
+- **No rollback when a later step fails.** Every write is conditional (on a status, an owner, a
+  lease), so a retry or a race is safe, and every intermediate state is one a cleanup can find and
+  finish.
+- **A refused call may have written.** The use case decides what a refusal leaves behind and says
+  so.
+
+[`transaction-optout.test.ts`](../../packages/trpc/src/server/transaction-optout.test.ts) walks the
+app router and fails unless the mutations that opt out are exactly the ones it lists. Adding one
+means changing that list in review.
 
 ### Batching
 
@@ -108,6 +136,23 @@ with the message `Unknown error`. `publicProcedure` writes one log line per fail
 for a client error, an error for a server fault. The handler's `onError` skips an error that line
 already recorded.
 
+Every failed call's error carries `data.reason`:
+
+- A tagged error declares a stable, kebab-case `readonly reason`, such as `user-exists`. All the
+  reasons are listed in [`errors/reasons.ts`](../../packages/trpc/src/server/errors/reasons.ts) as
+  `ERROR_REASONS`, and the client gets them as the `ErrorReason` type.
+- `errorFormatter` in `trpc.ts` reads the reason from the `TRPCError`'s cause and adds it to
+  `shape.data`. `errorFormatter` is the only place `shape.data` is extended. The client reads
+  `error.data.reason` typed as `ErrorReason | null`, with no cast.
+- Anything untagged has `reason: null`: a defect, `Unknown error`, invalid input, or a refused
+  session.
+- In a batch answered with 207, each call's error carries its own reason.
+
+A client switches on the reason, not on the message, which may change.
+[`errors/reasons.test.ts`](../../packages/trpc/src/server/errors/reasons.test.ts) checks that every
+exported error class has a reason from the list, that no two classes share one, and what reasons a
+batch carries over HTTP.
+
 ### Tests
 
 [`packages/trpc/src/server/transaction.test.ts`](../../packages/trpc/src/server/transaction.test.ts)
@@ -115,7 +160,9 @@ pins the boundary on a router of test procedures, against the Postgres container
 rolls back, what the client sees, batches in both orders, savepoints on a rollback-mode transaction,
 in-process callers, queries without a transaction, one log line per failed call, and one handler
 keeping each request's identity apart. The route's own test sends a batched save beside a refused
-one. See [Testing](testing.md) for the harness.
+one. [`transaction-optout.test.ts`](../../packages/trpc/src/server/transaction-optout.test.ts) pins
+the opt-out: the list of mutations that use it, the root handle they run on, and a write before a
+failure that stays. See [Testing](testing.md) for the harness.
 
 ## Decisions
 
@@ -147,6 +194,10 @@ one. See [Testing](testing.md) for the harness.
   gets a transaction; on a transaction, a savepoint. Tests use both without a cast.
 - **`DatabaseSession` is the common supertype** of the root handle and a transaction
   (`PgDatabase<PostgresJsQueryResultHKT, Schema>`), so repositories accept either.
+- **An opt-out per procedure, not lazy transactions.** A mutation that reads an object, re-encodes
+  it, and writes it back (#75) would hold a connection for seconds. Opening the transaction lazily,
+  at the first statement, would still hold it across the slow work that follows. The opt-out is a
+  `meta` key, so it is visible on the procedure and countable by a test.
 - **The transaction opens before the session check.** It sits in `publicProcedure`, ahead of
   `protectedProcedure`, so a signed-out or invalid mutation opens and rolls back an empty
   transaction. Accepted for now.
