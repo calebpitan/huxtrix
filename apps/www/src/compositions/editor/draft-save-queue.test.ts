@@ -749,6 +749,37 @@ describe('a transport that throws before it returns', () => {
   })
 })
 
+describe('switching between article and post', () => {
+  // While the type is post, `read().body` is the stored body, the article as last written; the
+  // composer's one-paragraph view of it is never read. Only typing in the composer writes the body.
+  const article = [
+    { type: 'h2', children: [{ text: 'One' }] },
+    paragraph('First'),
+    { type: 'h2', children: [{ text: 'Two' }] },
+    paragraph('Second'),
+  ]
+
+  test('to post and back before a save sends nothing', async () => {
+    harness = savedDraft({ confirmed: { ...NEW_DRAFT_FIELDS, title: 'Title', body: article } })
+    harness.change('type', 'post')
+    harness.change('type', 'article')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.calls).toHaveLength(0)
+  })
+
+  test('to post and back with saves between sends the type alone, never a body', async () => {
+    harness = savedDraft({ confirmed: { ...NEW_DRAFT_FIELDS, title: 'Title', body: article } })
+    harness.change('type', 'post')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expectSent({ changes: { type: 'post' } })
+    await harness.last().answer(harness.saved(2))
+
+    harness.change('type', 'article')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expectSent({ changes: { type: 'article' } })
+  })
+})
+
 describe('body limits', () => {
   test('a body over the byte limit is not sent; the stop names it; shortening resumes', async () => {
     harness = savedDraft({ bodyLimits: { maxBytes: 100, maxDepth: 64 } })
