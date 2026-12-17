@@ -13,7 +13,7 @@ import {
   solidPng,
   taggedPng,
 } from '../../testing/images'
-import { embedIccProfile } from '../../testing/png'
+import { embedIccProfile, pngChunks } from '../../testing/png'
 import { iccDescription } from './icc'
 import { MAX_UPLOAD_BYTES } from './limits'
 import { isImageRefusal, processImage } from './process'
@@ -177,6 +177,21 @@ describe('processImage writes', () => {
 
     expect((await sharp(out.body).metadata()).isPalette).toBe(true)
     expect(await sharp(out.body).raw().toBuffer()).toEqual(await sharp(png).raw().toBuffer())
+  })
+
+  /**
+   * The zlib header at the start of the image data carries the level class in its top two bits:
+   * 2 for the default, level 6, and 3 for levels 7 to 9. Level 9 took seconds more on large images
+   * for a few per cent of size (see uploads.md, Decisions).
+   */
+  test.for([
+    ['truecolour', () => solidPng({ width: 64, height: 64 }, [10, 20, 30])],
+    ['palette', () => palettePng({ width: 64, height: 16 }, 200)],
+  ] as const)('a %s PNG at zlib level 6', async ([, source]) => {
+    const out = await processImage(await source(), 'image/png')
+    const data = pngChunks(out.body).find(([type]) => type === 'IDAT')?.[1]
+
+    expect(data?.[1] === undefined ? undefined : data[1] >> 6).toBe(2)
   })
 
   test('a 16-bit PNG at 8 bits a channel', async () => {
