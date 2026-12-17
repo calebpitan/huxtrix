@@ -2,7 +2,121 @@
 
 ## Purpose
 
-A published post is read at `/<username>/<segment>`. This file covers how one is read and drawn.
+A published post is read at `/<username>/<segment>`: an article at `/<username>/<slug>`, a short
+post at `/<username>/<ID>`. This file covers how one is read, who may read it, how its body is drawn
+safely, and what each refusal answers. Publishing is in [Publish](publish.md); the tables are in
+[Drafts, posts, and assets](drafts.md).
+
+## Implementation
+
+### The route
+
+- `apps/www/src/app/[username]/[segment]/page.tsx` is the page; `generateMetadata` is in the same
+  file and builds its answer with `postMetadata` (`post-metadata.ts`).
+- `post-route.ts` holds `readPostRoute(username, segment)`, the one read of a request. The params
+  arrive percent-encoded; it decodes each and calls `readDecodedPostRoute`, which React's `cache`
+  shares between the metadata, the page and `not-found.tsx`, so `post.get` runs at most once a
+  request. Its outcomes: `post` (with the canonical and the requested address), `reserved`,
+  `no-author`, `no-post`, `forbidden`. Any other failure is a `ServerCallError`, which holds nothing
+  of the post.
+- A reserved first segment (`isReservedPath`, `packages/content/src/reserved.ts`) or a name that can
+  never be a username is answered with no call at all: the sidebar's links to pages that do not
+  exist yet (`/bookmarks`, `/settings`, …) are prefetched on every view.
+- The page answers before it renders anything, so the status is the response's: `forbidden()` (403),
+  `notFound()` (404), or `permanentRedirect(canonical)` (308) when the requested address is not the
+  post's one address. The post renders with `PostView` (`apps/www/src/compositions/post/`).
+- `[segment]/not-found.tsx` reads the path through `readPathSegments`, then the same cached outcome:
+  the page 404 for a reserved path, `ProfileNotFoundState` when the author is not found, and
+  `PostNotFoundState` ("This post isn't here", with a link to the author's profile) otherwise.
+- `/<username>/edit` stays the profile editor: Next matches the static segment first.
+
+### Metadata
+
+| Outcome    | Title                                                                             | Other                   |
+| ---------- | --------------------------------------------------------------------------------- | ----------------------- |
+| article    | `<title> — Huxtrix`                                                               | excerpt, canonical path |
+| short post | `<author name>: “<first 60 characters>” — Huxtrix`, or `Post by <name> — Huxtrix` | excerpt, canonical path |
+| no post    | `Post not found — Huxtrix`                                                        |                         |
+| no author  | `Profile not found — Huxtrix`                                                     |                         |
+| reserved   | `Page not found — Huxtrix` (`notFoundMetadata`)                                   |                         |
+| forbidden  | `Private — Huxtrix` (`forbiddenMetadata`)                                         |                         |
+
+A short post's title is computed from its text only for a viewer who may read it (`shortPostTitle`,
+`packages/content/src/title.ts`). `alternates.canonical` is relative: the app has no `metadataBase`,
+and Next writes it as the path.
+
+### `post.get`
+
+- `packages/trpc/src/server/routers/post/get.ts`, on `publicProcedure`: the viewer is the session's
+  user, or nobody; never an id from the input. The input is `{ username, segment }`.
+- `queryPublishedPost` (`packages/trpc/src/services/post/query.ts`), in order:
+  1. The author, by the profile's lookup: `user-not-found` (`NOT_FOUND`) for a name that cannot be
+     one (no query), nobody, or a deleted account. The author is checked before the segment.
+  2. The segment: a possible slug, a ULID, or both (a lower-case ULID is tried as a slug, then as an
+     id). Anything else is `post-not-found` with no query.
+  3. One statement, `PostRepository.findPublished`, decides whether the post is there and whether
+     this viewer may read it, and selects the body only when they may
+     (`CASE WHEN <may read> THEN body END`). A slug match wins over an id match.
+  4. On a refusal, `post-members-only` (`FORBIDDEN`) carries nothing of the post.
+  5. Only then the tags (in the author's order), the post's ready images, and the body reduced by
+     `readableBody`.
+- `PostReadEntity` (`packages/trpc/src/entities/post.ts`) is the output schema, so a key added by
+  mistake is stripped. `body` is `z.custom` and passes through; it is safe because the reducer
+  builds every object afresh, which the fuzz test checks key by key.
+- An image's address comes from the runtime's storage, as `asset.listForDraft` builds it. With no
+  storage configured an image has no address and is drawn as unavailable.
+
+### The read rule
+
+`PostReadRule` in `packages/datasource/src/repositories/post.ts`:
+
+- Published: `deleted_at IS NULL AND published_at <= now()`, on the database's clock, not the app's.
+- May read: visibility `everyone`, or the viewer is the author. A members-only post (`space`) is
+  readable by its author alone until spaces have members.
+
+### The body: what a reader may see
+
+`readableBody(body, bodyFormat, images)` (`packages/content/src/body/readable.ts`) reduces a stored
+body to an allowlist of node types and keys (`types.ts`) before anything draws it. It never throws
+for any JSON value, and it is iterative where the input could be deep.
+
+- Marks: bold, italic, underline, strikethrough, code, subscript, superscript, highlight.
+- Blocks: paragraphs, h1 to h3 (drawn one level down, so the page has one `<h1>`), quotes, rules,
+  code blocks with a language the editor's picker offers, block and inline equations, classic and
+  indent-style lists (an indent list becomes a classic one, so no stored string reaches a `style`),
+  task lists, and images by `assetId` from the post's own ready assets.
+- Links: `http`, `https` and `mailto` only, at most 2,048 characters, with any user name and
+  password dropped. Anything else is drawn as its text. A link opens in a new tab with
+  `rel="ugc nofollow noopener noreferrer"`.
+- Suggestions are accepted: a suggested removal is dropped at every level (blocks, list items, lines
+  in an item, inline elements, flattened text). Comments leave plain text.
+- An unknown type is shown as its text. A body format the app does not know is `unreadable`, and the
+  page says so.
+- Everything recursive stops at `READABLE_MAX_DEPTH` (32), including a list straight inside a list;
+  deeper text is collected without recursion.
+
+The reader kit (`apps/www/src/compositions/post/post-reader-kit.tsx`, server only) draws with
+Plate's static renderer. Equations go through `katexHtml`
+(`apps/www/src/components/editor/static/katex-html.ts`, server only) with `trust: false`,
+`strict: 'ignore'`, `maxSize: 20`, `maxExpand: 500` and `throwOnError: false`. The reader's KaTeX is
+0.19.1, pinned exactly in `apps/www/package.json`, outside GHSA-238p-pmpm-9mq7; the editor keeps the
+0.16.22 that `@platejs/math` pins.
+
+## Decisions
+
+- **One address per post, answered with a 308.** An article read by its id, and any post read by its
+  lower-case id, moves for good to `Links.post({ username, type, id, slug })`. Search engines and
+  shared links converge on one address, and `alternates.canonical` names it.
+- **A slug, once published, is the address.** Nothing changes a published post's slug; a later
+  ticket that lets an author edit one must keep the old address answering with a 308.
+- **A slug never equals `edit`, and never looks like an id.** For #78: a slug only holds `[a-z0-9-]`
+  (`ck_posts_slug_format`), so it never matches an upper-case id; it must also never be `edit`,
+  which is the profile editor's segment.
+- **Members-only is a 403, not a 404.** The reader learns the post exists and why they cannot see
+  it, which the 403 page explains with Sign in or Switch account.
+- **The read is shared, not repeated.** React's `cache` keys it by the decoded segments, so the
+  not-found file, which reads the path from a header, lands on the same entry as the page.
+- **Every budget is paid per view.** No cache in this release; see Limits.
 
 ## Limits
 
@@ -34,3 +148,19 @@ draws it again. The budgets in `packages/content/src/body/limits.ts` bound that 
 
   At the old budgets (20,000 a block, 50,000 a post) one `arduino` post took 4.5 s to colour. At the
   new ones the worst post found costs about 0.4 s. No test asserts on elapsed time.
+
+### Other limits
+
+- A 404 or 403 from the post page arrives as an empty document (Next's `__next_error__` shell) that
+  the browser then draws; only an address that matches no route is drawn on the server. The status
+  code is right either way. The profile 404 behaves the same on `main`.
+- An author's members-only article whose slug equals the lower-case id of their own public short
+  post answers 403 at that address, since the slug wins; the upper-case id still reads the short
+  post.
+- The username is exact case and has no `@`, as on the profile page: `/Ada/<slug>` and
+  `/@ada/<slug>` are the profile 404. A case-insensitive lookup with a redirect, for both routes, is
+  a follow-up.
+- The date is the UTC calendar day, so it can be a day off for a reader near midnight.
+- The space is shown as text: there is no space page yet. Tags are text too.
+- With no image storage configured (local development), every image is drawn as unavailable.
+- The editor loads no KaTeX stylesheet of its own; only the post page imports one.
