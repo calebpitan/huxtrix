@@ -11,7 +11,8 @@ import { DatabaseDep } from '../services/injection'
 import { Context, createContext, createContextInner } from './createContext'
 import { SessionServices, createSessionContext } from './createRuntime'
 import { errorReasonOf } from './errors/reasons'
-import { mapEffectError, readPrettyCause } from './mapEffectError'
+import { describeFailure, safeInputAnswer } from './failureLog'
+import { mapEffectError } from './mapEffectError'
 import { type ProcedureMeta, runsInTransaction } from './meta'
 import { createTRPCMiddlewares } from './middlewares'
 import { runInTransaction } from './transaction'
@@ -26,12 +27,6 @@ const SERVER_FAILURE_CODES = new Set<TRPCError['code']>([
 
 const loggedFailure = Symbol.for('@hux/trpc/logged-failure')
 
-function failureFields(error: unknown, fields: Record<string, unknown>) {
-  const prettyCause = readPrettyCause(error)
-  if (prettyCause === undefined) return fields
-  return { ...fields, prettyCause }
-}
-
 function markLogged(error: unknown) {
   if (typeof error !== 'object' || error === null) return
   try {
@@ -41,13 +36,19 @@ function markLogged(error: unknown) {
   }
 }
 
+/**
+ * One line per failed call. It names the failure by codes, constraint names and frames, and never
+ * holds a message, a statement, a parameter or a database `detail` (see `failureLog.ts`): those can
+ * hold what an author typed. The error object itself is never handed to the logger.
+ */
 function logTRPCFailure(message: string, error: unknown, fields: Record<string, unknown>) {
   const log = getLogger()
-  const loggedFields = failureFields(error, fields)
-  if (error instanceof TRPCError && !SERVER_FAILURE_CODES.has(error.code)) {
-    log.warn(message, { ...loggedFields, err: error })
+  const clientError = error instanceof TRPCError && !SERVER_FAILURE_CODES.has(error.code)
+  const summary = describeFailure(error, { frames: !clientError })
+  if (clientError) {
+    log.warn(message, { ...fields, ...summary })
   } else {
-    log.error(message, error, loggedFields)
+    log.error(message, undefined, { ...fields, ...summary })
   }
   markLogged(error)
 }
@@ -68,7 +69,12 @@ const t = initTRPC
     // The one place `shape.data` is extended. A key added here is typed for the client, which
     // reads it as `error.data.<key>` without a cast.
     errorFormatter({ shape, error }) {
-      return { ...shape, data: { ...shape.data, reason: errorReasonOf(error) } }
+      // A refused input's message is zod's issue list, whose paths can hold the caller's text.
+      const { message, stack } = safeInputAnswer(error, shape.message, shape.data.stack)
+      const data = { ...shape.data, reason: errorReasonOf(error) }
+      if (stack === undefined) delete data.stack
+      else data.stack = stack
+      return { ...shape, message, data }
     },
   })
 

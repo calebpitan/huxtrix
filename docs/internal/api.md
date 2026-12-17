@@ -141,10 +141,35 @@ Use cases fail with tagged errors (`Data.TaggedError`), one folder per domain un
 [`server/errors/`](../../packages/trpc/src/server/errors/), each with a `mapError.ts` that gives
 every class its code: `user/` and `draft/` (`DraftNotFoundError`, `NOT_FOUND`, `draft-not-found`,
 "Draft not found.", shared by the draft API and uploads). `mapEffectError` turns a lone typed
-failure into its `TRPCError` code through those mappers; anything else (a defect, several failures)
-is `INTERNAL_SERVER_ERROR` with the message `Unknown error`. `publicProcedure` writes one log line
-per failed call: a warning for a client error, an error for a server fault. The handler's `onError`
-skips an error that line already recorded.
+failure into its `TRPCError` code through those mappers. A typed failure no mapper knows answers
+with a fixed message: `NoResultFoundError` is `NOT_FOUND` "Not found", `MultipleResultsFoundError`
+is `CONFLICT` "Conflict", and anything else, a driver error included, is `INTERNAL_SERVER_ERROR`
+"Unknown error". A defect or several failures together are `INTERNAL_SERVER_ERROR` "Unknown error"
+too, with the Effect cause kept on the error, never sent.
+
+`publicProcedure` writes one log line per failed call: a warning for a client error, an error for a
+server fault. The handler's `onError` skips an error that line already recorded. The line is built
+by [`failureLog.ts`](../../packages/trpc/src/server/failureLog.ts) and holds what an author typed
+nowhere, whatever failed:
+
+- It never holds a message, a failed query's statement or parameters, a Postgres `detail` or
+  `where`, or a stack's header. Each of those can quote the input. The error object is never handed
+  to the logger.
+- It holds `code`, `httpStatus`, `reason`, and `failure`: each error down the cause chain, and the
+  failures of an Effect cause, as its class, how Effect carried it (`fail`, `die`, `interrupt`), a
+  `code` only when it matches `^[A-Z0-9_]{1,40}$` (a SQLSTATE, a Node error code, a tRPC code), a
+  Postgres constraint, table, column and routine name, and, for a server fault, up to 8 stack
+  frames. At most 6 errors and 3 cause failures are described, and a chain that loops stops.
+- For refused input it holds at most 10 zod issues, each as its code and path, and `issueCount`, the
+  total. A path element is kept when it is a number or an identifier of at most 40 characters;
+  anything else, such as a record key, which is the caller's text, is `*`.
+
+The answer to refused input is built the same way: `errorFormatter` replaces tRPC's message, which
+is zod's issue list, with the issues' codes, safe paths and zod's own messages (zod 4 puts no input
+in them; the message of an unknown key, which names the key, becomes "Unrecognized key").
+[`leak.test.ts`](../../packages/trpc/src/server/leak.test.ts) sends a marker through a defect, a
+typed driver failure, a jsonb refusal, refused input and an unparsable body, and checks that no log
+call, console write or response holds it.
 
 Every failed call's error carries `data.reason`:
 
