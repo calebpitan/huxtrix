@@ -47,6 +47,9 @@ export const PUBLISH_STATUS_TEXT: Readonly<Record<DraftSavePhase, string | null>
 /** What the announcer says when a draft saves again after a failure. */
 export const SAVED_AGAIN_ANNOUNCEMENT = 'Saved'
 
+const PAGE_PROBLEM =
+  'This draft could not be saved because of a problem with this page. Reload to try again.'
+
 /** What the alert can offer besides its message. */
 export type SaveAlertAction = 'try-again' | 'sign-in' | null
 
@@ -104,9 +107,13 @@ export const STOP_REASON_COPY: Readonly<Record<StopReason, SaveAlertCopy>> = {
     message: 'This draft has been published, so changes here are not saved.',
     action: null,
   },
+  // The body holds a value JSON cannot; the editor never makes one, so it is the page's problem.
+  'draft-body-invalid': {
+    message: PAGE_PROBLEM,
+    action: null,
+  },
   'bad-input': {
-    message:
-      'This draft could not be saved because of a problem with this page. Reload to try again.',
+    message: PAGE_PROBLEM,
     action: null,
   },
 }

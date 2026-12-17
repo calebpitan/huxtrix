@@ -28,7 +28,7 @@ test('every phase that is not saving or saved, and not quiet, says Could not sav
   }
 })
 
-test('there are twelve alert messages in all: ten reasons and the two narrow-only phases', () => {
+test('there are twelve alert messages in all: ten for the reasons and the two narrow-only phases', () => {
   const messages = new Set([
     ...Object.values(STOP_REASON_COPY).map((copy) => copy.message),
     FAILED_COPY.message,

@@ -412,6 +412,7 @@ describe('failures', () => {
     'draft-space-not-found',
     'draft-image-not-usable',
     'draft-limit-reached',
+    'draft-body-invalid',
     'bad-input',
   ]
 

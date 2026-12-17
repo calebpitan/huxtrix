@@ -18,6 +18,8 @@
  *   queue: nothing retries it. A refusal the author can fix by editing resumes on that edit.
  * - While the browser says it is offline nothing is sent; `online` resumes at once.
  */
+import type { ErrorReason } from '@hux/trpc'
+
 import {
   EMPTY_SAVED_BODY_JSON,
   type SavedBodyLimits,
@@ -82,19 +84,24 @@ export interface SaveRequest {
   readonly changes: Readonly<SaveChanges>
 }
 
-/** A refusal the server can answer, and the two the queue finds itself before sending. */
+/**
+ * Every reason `draft.save` can refuse a save with, read from the server's list: the draft errors,
+ * and the two the request guards answer before the procedure runs. A reason added to the server's
+ * list is added here, and `STOP_REASON_COPY` stops compiling until it has a message.
+ */
+export type DraftSaveRefusal = Extract<
+  ErrorReason,
+  `draft-${string}` | 'input-too-deep' | 'request-too-large'
+>
+
+/** Why the queue stopped: a refusal the server answers, or one the queue finds before sending. */
 export type StopReason =
+  | DraftSaveRefusal
+  /** The server holds a newer revision; its copy comes with the answer */
   | 'conflict'
+  /** UNAUTHORIZED: the session ended */
   | 'signed-out'
-  | 'draft-not-found'
-  | 'draft-published'
-  | 'draft-too-large'
-  | 'request-too-large'
-  | 'draft-body-too-deep'
-  | 'input-too-deep'
-  | 'draft-space-not-found'
-  | 'draft-image-not-usable'
-  | 'draft-limit-reached'
+  /** A refusal with no reason: invalid input, which only a defect in the page sends */
   | 'bad-input'
 
 /** What the transport makes of one attempt. It never throws: a throw counts as no answer. */
