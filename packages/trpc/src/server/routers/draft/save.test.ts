@@ -18,8 +18,8 @@ import {
 import { describe, expect, onTestFinished, vi } from 'vitest'
 
 import { test } from '../../../../test/database'
-import { DraftChangesInput } from '../../../usecases/draft/input'
 import { type DraftSaveInput, createTestCaller, draftSave, testSession } from '../../../testing'
+import { DraftChangesInput } from '../../../usecases/draft/input'
 
 const EMOJI = '\u{1F600}'
 
@@ -68,6 +68,22 @@ describe('draft.save: the protocol', () => {
     if (result.status !== 'saved') throw new Error('expected saved')
     expect(result.savedAt).toBeInstanceOf(Date)
     expect(await stored(id)).toMatchObject({ title: 'Hello', type: 'post', revision: 1 })
+  })
+
+  test('a save id is looked at only when the base is stale: reused on the current base, it applies', async ({
+    tx,
+  }) => {
+    const { user, save, stored } = await setup(tx)
+    const draft = await insertDraft(tx, user.id)
+    const saveId = ulid()
+
+    await save(draftSave(draft.id, { baseRevision: 1, saveId, changes: { title: 'First' } }))
+    const again = await save(
+      draftSave(draft.id, { baseRevision: 2, saveId, changes: { title: 'Second' } }),
+    )
+
+    expect(again).toMatchObject({ status: 'saved', revision: 3 })
+    expect(await stored(draft.id)).toMatchObject({ title: 'Second', revision: 3 })
   })
 
   test('an empty first save creates an empty draft with the defaults', async ({ tx }) => {
