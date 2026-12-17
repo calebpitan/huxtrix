@@ -16,6 +16,7 @@ import {
   MAX_SIDE,
   MAX_TOTAL_PIXELS,
   MAX_UPLOAD_BYTES,
+  PNG_COMPRESSION_LEVEL,
 } from './limits'
 import { loadSharp } from './sharp'
 import { IMAGE_TYPE_NAMES, type ImageType, isLosslessWebp, sniffImageType } from './sniff'
@@ -98,8 +99,8 @@ function encode(image: Sharp, type: ImageType, bytes: Uint8Array, metadata: Meta
       return image.jpeg({ quality: 85, mozjpeg: true })
     case 'image/png':
       return metadata.isPalette
-        ? image.png({ compressionLevel: 9, palette: true, dither: 0 })
-        : image.png({ compressionLevel: 9 })
+        ? image.png({ compressionLevel: PNG_COMPRESSION_LEVEL, palette: true, dither: 0 })
+        : image.png({ compressionLevel: PNG_COMPRESSION_LEVEL })
     case 'image/webp':
       return isLosslessWebp(bytes)
         ? image.webp({ lossless: true, effort: 4 })

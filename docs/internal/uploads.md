@@ -58,8 +58,8 @@ the configuration are added when they land.
 | Input                            | Pipeline                                                                    | Output           |
 | -------------------------------- | --------------------------------------------------------------------------- | ---------------- |
 | JPEG                             | upright → colour → `jpeg({ quality: 85, mozjpeg: true })`                   | `image/jpeg`     |
-| PNG, palette                     | upright → colour → `png({ compressionLevel: 9, palette: true, dither: 0 })` | `image/png`      |
-| PNG, truecolour                  | upright → colour → `png({ compressionLevel: 9 })`                           | `image/png`      |
+| PNG, palette                     | upright → colour → `png({ compressionLevel: 6, palette: true, dither: 0 })` | `image/png`      |
+| PNG, truecolour                  | upright → colour → `png({ compressionLevel: 6 })`                           | `image/png`      |
 | WebP, lossy                      | upright → colour → `webp({ quality: 85, effort: 4 })`                       | `image/webp`     |
 | WebP, lossless                   | upright → colour → `webp({ lossless: true, effort: 4 })`                    | `image/webp`     |
 | GIF or WebP, more than one frame | `animated: true` → colour → same encoder, frames, delays, and loop kept     | `animated: true` |
@@ -96,18 +96,29 @@ client retries with backoff. That is the intended degradation.
 Measured in a container with 1 CPU and 2 GB (the size of a Vercel Hobby function), sharp 0.35.6 and
 libvips 8.18.8, on an Apple Silicon host, one process per case:
 
-| Case (every input within the limits)             | Time       | Peak memory  | Output vs input       |
-| ------------------------------------------------ | ---------- | ------------ | --------------------- |
-| 50 MP photo-like JPEG, mozjpeg                   | 4.65 s     | 417 MB       | 0.62×                 |
-| same, without mozjpeg                            | 0.81 s     | 385 MB       | 0.78×                 |
-| 50 MP noise JPEG at q23, 9.6 MiB (worst JPEG)    | 9.00 s     | 530 MB       | 1.50×                 |
-| same, Display P3 path                            | 9.51 s     | 528 MB       | 1.50×                 |
-| same, without mozjpeg                            | 0.98 s     | 394 MB       | 1.60×                 |
-| 50 MP palette PNG                                | 0.99 s     | 307 MB       | 1.00×                 |
-| 50 MP 16-bit PNG, written at 8 bits              | 1.11 s     | 108 MB       | 0.52×                 |
-| GIF, 100 MP in all frames                        | 6.0 s      | ≤ 181 MB     | 1.00×                 |
-| WebP, 100 MP in all frames                       | 8.0–8.75 s | ≤ 541 MB     | 1.06–1.14×            |
-| 12 MP JPEG saved at q60 / q75 / q92, mozjpeg q85 | about 1 s  | about 155 MB | 1.18× / 1.04× / 0.62× |
+| Case (every input within the limits)                    | Time       | Peak memory  | Output vs input       |
+| ------------------------------------------------------- | ---------- | ------------ | --------------------- |
+| 50 MP photo-like JPEG, mozjpeg                          | 4.65 s     | 417 MB       | 0.62×                 |
+| same, without mozjpeg                                   | 0.81 s     | 385 MB       | 0.78×                 |
+| 50 MP noise JPEG at q23, 9.6 MiB (worst JPEG)           | 9.00 s     | 530 MB       | 1.50×                 |
+| same, Display P3 path                                   | 9.51 s     | 528 MB       | 1.50×                 |
+| same, without mozjpeg                                   | 0.98 s     | 394 MB       | 1.60×                 |
+| 50 MP two-colour palette noise PNG, 6.0 MiB (worst PNG) | 2.91 s     | 313 MB       | 1.24×                 |
+| 50 MP two-colour truecolour noise PNG, 8.5 MiB          | 2.60 s     | 106 MB       | 1.14×                 |
+| 50 MP two-level grey noise PNG, 8.9 MiB                 | 2.63 s     | 109 MB       | 1.17×                 |
+| 16 MP two-level grey noise PNG                          | 0.89 s     | 86 MB        | 1.17×                 |
+| 50 MP palette PNG (smooth)                              | 0.87 s     | 307 MB       | 1.02×                 |
+| 50 MP truecolour PNG (smooth)                           | 0.69 s     | 100 MB       |                       |
+| 50 MP 16-bit PNG, written at 8 bits                     | 0.85 s     | 107 MB       | 0.53×                 |
+| 6 MP photo-like PNG, 9.4 MiB                            | 0.33 s     | 96 MB        | 0.96×                 |
+| 2560 × 1600 screenshot PNG                              | 0.04 s     | 76 MB        | 1.00×                 |
+| GIF, 100 MP in all frames                               | 6.0 s      | ≤ 181 MB     | 1.00×                 |
+| WebP, 100 MP in all frames                              | 8.0–8.75 s | ≤ 541 MB     | 1.06–1.14×            |
+| 12 MP JPEG saved at q60 / q75 / q92, mozjpeg q85        | about 1 s  | about 155 MB | 1.18× / 1.04× / 0.62× |
+
+PNGs are written at zlib level 6. The same container at level 9, for comparison: the 50 MP
+two-colour palette noise took 53.3 s, the 16 MP grey noise 15.6 s, the photo-like PNG 0.50 s
+(1.00×), and the screenshot 0.07 s (0.65×).
 
 The 12 MP figures come from a synthetic image (blurred noise over a gradient), not a photograph. A
 real photograph is part of the check against the real bucket.
@@ -125,6 +136,10 @@ real photograph is part of the check against the real bucket.
   profiles can never be complete.
 - **Greyscale stays one channel.** As RGB, a grey PNG grew 1.22× and a 16-bit grey one 1.06×; kept
   grey, 1.00× and 0.87×.
+- **PNG at zlib level 6, not 9.** Level 9 is pathological on some valid uploads: a 50 MP two-colour
+  noise PNG of 6 MiB took 53 s at level 9 and 2.9 s at level 6, and would have held the only slot
+  until the timeout refused it. Level 6 costs a few percent of size on typical images (a screenshot
+  came out at 1.00× of its input instead of 0.65×).
 - **No second encode for a JPEG that grows.** See Limits.
 - **Limits tested from headers.** The tests build headers that claim a large size, so no test
   decodes a large image.
@@ -132,16 +147,18 @@ real photograph is part of the check against the real bucket.
 ## Limits
 
 - **Processing stops after `IMAGE_TIMEOUT_SECONDS` (30 s)**, with sharp's `timeout()`, and the
-  upload is refused with `asset-processing-timeout`. It covers decoding and the PNG and WebP
-  writers. It does not stop mozjpeg's last pass or the GIF writer's: they run after libvips's last
-  progress signal (a 25 MP noise JPEG finished after 6.1 s with a 1 s limit; a 25 MP noise image
-  written as GIF stopped only after 16.9 s). For those only the pixel limits bound the time.
-- **PNG at compression level 9 has a pathological case.** Two-level grey noise of 16 MP (a 9.85 MiB
-  upload) takes 20.8 s to re-encode here, against 0.38 s at level 6; on Vercel that would pass the
-  timeout and be refused.
+  upload is refused with `asset-processing-timeout`. It covers decoding, the truecolour PNG writer,
+  and the WebP writer. The worst case it can stop is the 100 MP animated WebP: 8.75 s here, about 22
+  s on the Vercel estimate.
+- **Not stopped by the timeout:** mozjpeg's last pass, the GIF writer's, and the palette PNG
+  writer's quantisation. They run after libvips's last progress signal: with a 1 s limit, a 25 MP
+  noise JPEG finished after 6.1 s, a 25 MP noise image written as GIF stopped only after 16.9 s, and
+  a 36 MP palette PNG finished after 1.8 s. For those only the pixel limits bound the time. Their
+  measured worst cases (JPEG 9.5 s, GIF 6.0 s, palette PNG 2.9 s) stay inside the 45 s confirm
+  budget on the Vercel estimate.
 - **The Vercel CPU is assumed 2 to 2.5 times slower** than the measurements above, so the worst
-  accepted image takes about 20 to 24 s there. The confirm budget stays at 45 s. To be measured on a
-  preview deployment.
+  accepted image (the 50 MP noise JPEG) takes about 20 to 24 s there. The confirm budget stays at 45
+  s. To be measured on a preview deployment.
 - **16-bit input is written at 8 bits a channel.**
 - **A low-quality JPEG can grow** when re-encoded at q85: 1.18× from q60, and 1.5× in the noise
   case. It is accepted, with no second encode. So the stored image can be larger than the 10 MiB

@@ -31,10 +31,18 @@ export const IMAGE_MAX_WAITING = 4
 export const IMAGE_MAX_WAIT_MS = 15_000
 
 /**
- * How long one image may take to decode and re-encode. The worst accepted image measured about
- * 9.5 s on one CPU here; on a Vercel vCPU, assumed 2 to 2.5 times slower, about 24 s. Thirty
- * seconds is above that and leaves 15 s of the 45 s confirm budget for storage and the database.
- * It bounds decoding and the PNG and WebP writers. It does not stop mozjpeg's last pass or the
- * GIF writer's, which run after libvips's last progress signal (docs/internal/uploads.md).
+ * zlib's level for every PNG written. Level 9 is pathological on some valid uploads: a 50 MP
+ * two-colour palette PNG took 53 s at level 9 and 2.9 s at level 6, on one CPU.
+ */
+export const PNG_COMPRESSION_LEVEL = 6
+
+/**
+ * How long one image may take to decode and re-encode. The worst case it can stop, a 100 MP
+ * animated WebP, measured 8.75 s on one CPU here; on a Vercel vCPU, assumed 2 to 2.5 times
+ * slower, about 22 s. The worst truecolour PNG at level 6 measured 2.6 s (about 7 s there).
+ * Thirty seconds is above both and leaves 15 s of the 45 s confirm budget for storage and the
+ * database. It bounds decoding, the truecolour PNG writer, and the WebP writer. It does not stop
+ * mozjpeg's last pass, the GIF writer's, or the palette PNG writer's quantisation, which run after
+ * libvips's last progress signal (docs/internal/uploads.md).
  */
 export const IMAGE_TIMEOUT_SECONDS = 30

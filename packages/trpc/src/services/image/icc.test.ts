@@ -1,11 +1,6 @@
 import { describe, expect, test } from 'vitest'
 
-import {
-  PRIMARIES,
-  greyProfile,
-  profileWithLongDescription,
-  rgbProfile,
-} from '../../testing/icc'
+import { PRIMARIES, greyProfile, profileWithLongDescription, rgbProfile } from '../../testing/icc'
 import { solidPng } from '../../testing/images'
 import { MAX_DESCRIPTION_CHARS, iccDescription, isSrgbOrNone } from './icc'
 import { loadSharp } from './sharp'

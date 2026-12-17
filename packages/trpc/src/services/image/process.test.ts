@@ -97,46 +97,41 @@ describe('processImage refuses', () => {
 
 describe('processImage time', () => {
   /**
-   * Two-level grey noise is pathological for zlib at level 9: 1500 × 1500 (1.4 MiB) takes about
-   * 2.7 s to re-encode, where level 6 takes 56 ms. Built at level 1, which is fast.
+   * A truecolour PNG of two-colour noise, 6000 × 6000 (36 MP, under 10 MiB at level 6). Its
+   * re-encode takes about 1.5 s on a development laptop and longer on one CPU, so a 1 s limit
+   * always stops it. Truecolour, because the palette path quantises after libvips's last progress
+   * signal and is not stopped.
    */
   async function slowPng(): Promise<Buffer> {
-    const side = 1500
-    const raw = Buffer.alloc(side * side)
+    const side = 6000
+    const rgb = Buffer.alloc(side * side * 3)
     let state = 12345
-    for (let index = 0; index < raw.length; index += 1) {
+    for (let pixel = 0; pixel < side * side; pixel += 1) {
       state ^= state << 13
       state ^= state >>> 17
       state ^= state << 5
-      raw[index] = 100 + ((state >>> 0) % 2)
+      const on = state & 1
+      rgb[pixel * 3] = on ? 200 : 30
+      rgb[pixel * 3 + 1] = on ? 40 : 160
+      rgb[pixel * 3 + 2] = on ? 90 : 220
     }
-    return sharp(raw, { raw: { width: side, height: side, channels: 1 } })
-      .png({ compressionLevel: 1 })
+    return sharp(rgb, { raw: { width: side, height: side, channels: 3 } })
+      .png({ compressionLevel: 6 })
       .toBuffer()
   }
 
-  // Heavy by nature: sharp counts whole seconds, so each of the two runs below waits 1 s.
+  // Heavy by nature: building the input costs about as much as re-encoding it (1.5 s), and
+  // sharp's limit counts whole seconds, so the run waits 1 s more.
   test('stops a re-encode that runs past the timeout, as its own refusal', async () => {
     const png = await slowPng()
 
-    // Pins how sharp reports its timeout, which isSharpTimeout relies on.
-    const raw = await sharp(png)
-      .timeout({ seconds: 1 })
-      .png({ compressionLevel: 9 })
-      .toBuffer()
-      .then(
-        () => undefined,
-        (error: unknown) => error,
-      )
-    expect(raw).toBeInstanceOf(Error)
-    expect((raw as Error).message).toMatch(/^timeout:/)
-
-    // The reason is the proof: without the timeout this re-encode completes (about 2.7 s idle). No
-    // bound on the elapsed time: under a loaded full suite it varies.
+    // The reason pins how the timeout is recognised (a message starting with `timeout:`): if sharp
+    // changes it, this refusal becomes `asset-not-an-image`. Without the timeout the re-encode
+    // completes and the promise resolves.
     await expect(processImage(png, 'image/png', { timeoutSeconds: 1 })).rejects.toMatchObject({
       reason: 'asset-processing-timeout',
     })
-  }, 10_000)
+  }, 15_000)
 })
 
 describe('processImage writes', () => {
