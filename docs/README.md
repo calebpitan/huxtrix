@@ -15,6 +15,7 @@ other technical work a person using the app never sees belong here.
 - [Short post](internal/short-post.md)
 - [Publish](internal/publish.md)
 - [Spaces and tags](internal/spaces-and-tags.md)
+- [Drafts, posts, and assets](internal/drafts.md)
 - [Profile](internal/profile.md)
 - [Navigation](internal/navigation.md)
 - [Error pages](internal/error-pages.md)
