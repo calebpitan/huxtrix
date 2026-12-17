@@ -6,10 +6,10 @@ import { PageAppBar, PageLayout } from '@/compositions/layout'
 import { FeaturedHacksSection } from '@/compositions/section/FeaturedHacks'
 import { HighlightSection } from '@/compositions/section/HighlightSection'
 import { LatestHacksSection } from '@/compositions/section/LatestHacks'
-import { PopularCategoriesSection } from '@/compositions/section/PopularCategories'
-import { PopularCategoriesSectionProps } from '@/compositions/section/PopularCategories'
+import { PopularSpacesSection } from '@/compositions/section/PopularSpacesSection'
+import { PopularSpacesSectionProps } from '@/compositions/section/PopularSpacesSection'
 
-const categories: PopularCategoriesSectionProps['categories'] = [
+const spaces: PopularSpacesSectionProps['spaces'] = [
   { name: 'Tech', icon: '💻', members: '289k members' },
   { name: 'Food', icon: '🍔', members: '142k members' },
   { name: 'DIY', icon: '🛠️', members: '96k members' },
@@ -30,9 +30,9 @@ export default function Home() {
           latestHacks={latestHacks}
         />
 
-        <PopularCategoriesSection
+        <PopularSpacesSection
           axis="horizontal"
-          categories={categories}
+          spaces={spaces}
           className="-mx-4 inline-block w-dvw sm:-mx-8 lg:w-full lg:max-w-[738px] xl:mx-0 xl:hidden"
         />
 
@@ -47,11 +47,7 @@ export default function Home() {
         />
       </Fragment>
 
-      <PopularCategoriesSection
-        axis="vertical"
-        categories={categories}
-        className="w-62.5 ms-auto"
-      />
+      <PopularSpacesSection axis="vertical" spaces={spaces} className="w-62.5 ms-auto" />
     </PageLayout>
   )
 }
