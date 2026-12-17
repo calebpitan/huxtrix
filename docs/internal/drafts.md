@@ -296,6 +296,9 @@ constraint's name.
   database; `schema/post/model.test.ts` records it. The publish procedure (#77) must trim Unicode
   whitespace before the write.
 - A first save costs one extra indexed read for the published-draft check.
+- `last_save_id` recognises only the last save applied. A retried save whose first attempt was
+  applied, with another save applied in between (from a second tab), answers `stale`: a conflict the
+  author did not cause. It is rare, and the editor (#72) shows it as a normal conflict.
 - Four foreign keys have no index on the referencing column: `drafts.space_id`, `posts.space_id`,
   `drafts.post_id`, and `post_tags.tag_id`. Deleting a space, a post, or a tag would scan the
   referencing table. Their parents are never hard-deleted today; index them with the feature that
