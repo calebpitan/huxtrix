@@ -50,6 +50,15 @@ describe('the reasons', () => {
       null,
     )
     expect(errorReasonOf(new TRPCError({ code: 'INTERNAL_SERVER_ERROR' }))).toBe(null)
+  })
+
+  test('are never taken from a foreign error that has its own reason', () => {
+    // Node's system and TLS errors carry a `reason` of their own; it must not reach the browser.
+    const tls = Object.assign(new Error('socket hang up'), { reason: 'certificate has expired' })
+    const odd = Object.assign(new Error('odd'), { reason: 404 })
+
+    expect(errorReasonOf(new TRPCError({ code: 'INTERNAL_SERVER_ERROR', cause: tls }))).toBe(null)
+    expect(errorReasonOf(new TRPCError({ code: 'INTERNAL_SERVER_ERROR', cause: odd }))).toBe(null)
     expect(errorReasonOf(null)).toBe(null)
   })
 
