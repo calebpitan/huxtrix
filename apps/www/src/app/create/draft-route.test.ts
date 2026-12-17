@@ -1,0 +1,213 @@
+import type { Database } from '@hux/datasource'
+import { ulid } from '@hux/datasource/schema'
+import {
+  insertArticle,
+  insertDraft,
+  insertPost,
+  insertSpace,
+  insertUser,
+} from '@hux/datasource/testing'
+import type { RequestTRPC, TRPCSession } from '@hux/trpc'
+import { testSession } from '@hux/trpc/testing'
+import { TRPCError } from '@trpc/server'
+
+import { beforeEach, describe, expect, test as plain, vi } from 'vitest'
+
+import { notFoundMetadata, unauthorizedMetadata } from '@/compositions/error/metadata'
+import { ServerCallError } from '@/lib/trpc/refusal'
+
+import { test } from '../../../test/database'
+import { draftRouteMetadata, enterDraftRoute, readDraftRoute } from './draft-route'
+
+// The in-process caller reads `database` and the session from these two modules. The mocks hand it
+// this file's test database and the session the test picks.
+const state = vi.hoisted(() => ({
+  database: undefined as Database | undefined,
+  session: null as TRPCSession | null,
+  request: undefined as RequestTRPC | undefined,
+}))
+
+vi.mock('@/lib/datasource', () => ({
+  get database() {
+    if (!state.database) throw new Error('Set state.database before calling')
+    return state.database
+  },
+}))
+
+vi.mock('@/lib/auth/server', () => ({
+  getSession: () => Promise.resolve(state.session),
+}))
+
+// One request object per test, as one render would have; a test may set a stand-in.
+vi.mock('@/lib/trpc/server', async (importActual) => {
+  const actual = await importActual<typeof import('@/lib/trpc/server')>()
+  return {
+    getServerTRPC: () => {
+      state.request ??= actual.getServerTRPC()
+      return state.request
+    },
+  }
+})
+
+// The real interrupts need Next's runtime (and unauthorized() its authInterrupts flag). Like them,
+// the stand-ins throw, so nothing after the call runs.
+vi.mock('next/navigation', async (importActual) => ({
+  ...(await importActual<typeof import('next/navigation')>()),
+  notFound: vi.fn(() => {
+    throw new Error('404')
+  }),
+  unauthorized: vi.fn(() => {
+    throw new Error('401')
+  }),
+  redirect: vi.fn((path: string) => {
+    throw new Error(`redirect ${path}`)
+  }),
+}))
+
+beforeEach(() => {
+  state.session = null
+  state.request = undefined
+})
+
+/** A stand-in request whose `draft.get` rejects with `error`. */
+function failingRequest(error: Error): RequestTRPC {
+  const caller = { draft: { get: () => Promise.reject(error) } }
+  return { caller } as unknown as RequestTRPC
+}
+
+describe('an id the page refuses before any call', () => {
+  plain.for(['nope', '01JF000000000000000000000', '01JF000000000000000000000A/x', ''])(
+    '%j is the 404 page, and the API is never called',
+    async (draftId) => {
+      await expect(readDraftRoute(draftId)).resolves.toEqual({ kind: 'not-found' })
+      await expect(enterDraftRoute(draftId)).rejects.toThrow('404')
+      await expect(draftRouteMetadata(draftId)).resolves.toBe(notFoundMetadata)
+      expect(state.request).toBeUndefined()
+    },
+  )
+})
+
+// The caller is built once with the first database it reads, so every database test here uses the
+// commit-mode `db`: the file's one handle, truncated after each test.
+describe('draft.get through the real router', () => {
+  test("the author's own draft opens with what the editor reads, and no timestamps", async ({
+    db,
+  }) => {
+    state.database = db
+    const author = await insertUser(db, { username: 'ada' })
+    state.session = testSession(author)
+    const body = [{ type: 'p', children: [{ text: 'Saved.' }] }]
+    const draft = await insertDraft(db, author.id, {
+      title: 'Mine',
+      subtitle: 'Sub',
+      body,
+      tags: ['react'],
+      revision: 3,
+    })
+
+    const route = await enterDraftRoute(draft.id)
+
+    expect(route).toEqual({
+      kind: 'draft',
+      loaded: {
+        id: draft.id,
+        revision: 3,
+        type: 'article',
+        title: 'Mine',
+        subtitle: 'Sub',
+        body,
+        bodyFormat: 1,
+        spaceId: null,
+        tags: ['react'],
+        visibility: 'everyone',
+        rewardsEnabled: draft.rewardsEnabled,
+        coverAssetId: null,
+        media: [],
+      },
+    })
+    await expect(draftRouteMetadata(draft.id)).resolves.toMatchObject({
+      title: 'Create — Huxtrix',
+    })
+  })
+
+  test('an id no one holds opens an empty editor at that id', async ({ db }) => {
+    state.database = db
+    state.session = testSession(await insertUser(db))
+
+    await expect(enterDraftRoute(ulid())).resolves.toEqual({ kind: 'new' })
+  })
+
+  test.for(['a draft', 'a published post'] as const)(
+    "an id someone else holds as %s is the 404 page, with the 404's title",
+    async (held, { db }) => {
+      state.database = db
+      const owner = await insertUser(db)
+      state.session = testSession(await insertUser(db))
+      const id =
+        held === 'a draft'
+          ? (await insertDraft(db, owner.id)).id
+          : (await insertPost(db, owner.id)).draftId
+
+      await expect(enterDraftRoute(id)).rejects.toThrow('404')
+      await expect(draftRouteMetadata(id)).resolves.toBe(notFoundMetadata)
+    },
+  )
+
+  test("the author's published article sends them to the article", async ({ db }) => {
+    state.database = db
+    const author = await insertUser(db, { username: 'ada' })
+    state.session = testSession(author)
+    const space = await insertSpace(db)
+    const draftId = ulid()
+    await insertArticle(db, author.id, space.id, { draftId, slug: 'my-hack' })
+
+    await expect(enterDraftRoute(draftId)).rejects.toThrow('redirect /ada/my-hack')
+  })
+
+  test("the author's published short post sends them to the post, by its id", async ({ db }) => {
+    state.database = db
+    const author = await insertUser(db, { username: 'ada' })
+    state.session = testSession(author)
+    const draftId = ulid()
+    const post = await insertPost(db, author.id, { draftId, slug: null })
+
+    await expect(enterDraftRoute(draftId)).rejects.toThrow(`redirect /ada/${post.id}`)
+  })
+
+  test('a published draft whose author has no username is the 404 page', async ({ db }) => {
+    state.database = db
+    const author = await insertUser(db, { username: null })
+    state.session = testSession(author)
+    const draftId = ulid()
+    await insertPost(db, author.id, { draftId })
+
+    await expect(enterDraftRoute(draftId)).rejects.toThrow('404')
+  })
+
+  test("signed out, it is the 401 page, with the 401's title", async ({ db }) => {
+    state.database = db
+    const id = ulid()
+
+    await expect(enterDraftRoute(id)).rejects.toThrow('401')
+    await expect(draftRouteMetadata(id)).resolves.toBe(unauthorizedMetadata)
+  })
+})
+
+describe('a failure that is not a refusal', () => {
+  plain.for([
+    ['a fault', new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Saved words leaked' })],
+    ['a NOT_FOUND with no reason', new TRPCError({ code: 'NOT_FOUND', message: 'Saved words' })],
+    ['an input refusal', new TRPCError({ code: 'BAD_REQUEST', message: '[{"path":["id"]}]' })],
+  ] as const)('%s is a ServerCallError with a fixed message', async ([, error]) => {
+    state.request = failingRequest(error)
+
+    const failure: unknown = await readDraftRoute(ulid()).then(
+      () => null,
+      (thrown: unknown) => thrown,
+    )
+
+    expect(failure).toBeInstanceOf(ServerCallError)
+    expect(failure).toMatchObject({ message: `API call failed: ${error.code}` })
+    expect(failure).not.toHaveProperty('cause')
+  })
+})

@@ -30,6 +30,13 @@ snapshot as before. The app bar and sidebar slots are server pages wrapping a sc
 [`CreatorAppBar`](../../apps/www/src/app/create/CreatorAppBar.tsx) and
 [`CreatorSidebar`](../../apps/www/src/app/create/CreatorSidebar.tsx).
 
+`/create/<id>` opens the stored draft `<id>` the same way, its page, app bar and sidebar each in a
+scope for `<id>` given the server's copy; see the draft route in [Drafts](drafts.md). The app bar
+slot falls back to one page for every route, so `CreatorAppBar` reads the step from the URL with
+`createRouteOf(pathname)` from [`create/paths.ts`](../../apps/www/src/app/create/paths.ts) (`edit`
+or `publish`, and the draft id), not by comparing paths: a short post on `/create/<id>` shows Post
+and opens its dialog, as on `/create`.
+
 Readers above every scope (the navigation guard, the publish request and its dialog) use
 `useEditorController()` and `useActiveDraftRef()`: the draft of the page's scope, read in a handler.
 Only the scope marked `page` (the one around the route's page) sets it, and clears it when it

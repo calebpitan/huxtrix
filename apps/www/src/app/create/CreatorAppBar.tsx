@@ -6,9 +6,10 @@ import { usePathname, useRouter } from 'next/navigation'
 
 import { Button } from '@/components/ui/button'
 import { AppBarPortal, TopBarContent } from '@/compositions/appbar'
-import { useTextEditor } from '@/compositions/editor'
+import { useTextEditor } from '@/compositions/editor/TextEditorProvider'
 
 import { ConfirmPostDialog } from './confirm-post-dialog'
+import { createRouteOf } from './paths'
 import { usePublishRequest } from './publish/request'
 
 /** The create routes' app bar: Cancel or Back, and Next, Post or Publish. */
@@ -18,8 +19,10 @@ export function CreatorAppBar() {
   const editor = useTextEditor()
   const { requestPublish } = usePublishRequest()
   const [postOpen, setPostOpen] = useState(false)
-  const onCreate = pathname === '/create'
-  const onPublish = pathname === '/create/publish'
+  // By route kind, so a stored draft's routes are the same steps as the new draft's.
+  const route = createRouteOf(pathname)
+  const onCreate = route?.step === 'edit'
+  const onPublish = route?.step === 'publish'
   const primaryIsPost = onCreate && editor.draft.type === 'post'
 
   const handleLeading = useCallback(() => {

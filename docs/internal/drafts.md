@@ -423,8 +423,8 @@ with no database.
 The create routes hold drafts in the browser in a store the create layout's `TextEditorProvider`
 owns ([`draft-store.ts`](../../apps/www/src/compositions/editor/draft-store.ts)), one session per
 draft id, `null` being the new draft of `/create`. Each route subtree opens its draft's session
-through a `DraftScope`; see [Article editor](article-editor.md). Nothing loads a stored draft yet
-(#70 adds `/create/<id>`); every route opens the `null` session today.
+through a `DraftScope`; see [Article editor](article-editor.md). `/create` and `/create/publish`
+open the `null` session; `/create/<id>` opens the session of `<id>` (see "The draft route").
 
 A scope is given the server's copy of its draft: `loaded`, what `draft.get` returned, or, in tests,
 `initial`, a copy already in the editor's form. It loads that copy only when:
@@ -478,6 +478,37 @@ The body crosses to the browser as the stored node array, not as a JSON string. 
 KB body: the array is 500,011 bytes in the payload, the string 566,681 (12% more, from the escaped
 quotes). The string parses about 6 ms faster in the browser, but the shape check needs the parsed
 nodes, so the string would be parsed twice and the saving is gone.
+
+### The draft route
+
+`/create/<id>` is [`create/[draftId]/page.tsx`](../../apps/www/src/app/create/[draftId]/page.tsx),
+with `@appbar/[draftId]` and `@sidebar/[draftId]` beside it. All three, and the page's
+`generateMetadata`, read [`draft-route.ts`](../../apps/www/src/app/create/draft-route.ts):
+`readDraftRoute(id)`, held by React's `cache`, so one render calls `draft.get` once.
+
+| The id                                                                                   | `draft.get`                           | Page, app bar and sidebar                                                                                  | Title                    |
+| ---------------------------------------------------------------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------ |
+| Malformed (not a ULID by `ID` from `@hux/datasource`, the rule `draft.get`'s input uses) | not called                            | `notFound()`                                                                                               | Page not found — Huxtrix |
+| The author's draft                                                                       | `draft`                               | the scope opens it with `loaded`                                                                           | Create — Huxtrix         |
+| Held by no one                                                                           | `none`                                | the scope opens an empty draft at this id, revision 0                                                      | Create — Huxtrix         |
+| The author published from it                                                             | `published`                           | `redirect(Links.post(...))`: `/<username>/<slug>` for an article, `/<username>/<post id>` for a short post | Create — Huxtrix         |
+| The same, and the author has no username                                                 | `published`                           | `notFound()`                                                                                               | Create — Huxtrix         |
+| Held by someone else                                                                     | `NOT_FOUND`, reason `draft-not-found` | `notFound()`                                                                                               | Page not found — Huxtrix |
+| Signed out                                                                               | `UNAUTHORIZED`                        | `unauthorized()`                                                                                           | Sign in needed — Huxtrix |
+| Anything else                                                                            | any other failure                     | a `ServerCallError` (the 500 page)                                                                         | —                        |
+
+The id is checked before the call, so a malformed one never reaches the API and no zod message (an
+in-process `BAD_REQUEST` carries zod's issue list as its message) reaches Next's log. A `NOT_FOUND`
+with any other reason, and every other failure, is a `ServerCallError`: a fixed message and no
+cause. The title is never the draft's. `enterDraftRoute(id)` makes the interrupts; every file calls
+it, so no slot renders a draft the page refused. The username of a published draft is the session
+user's, read with `getSessionUser()` from the query client the root layout has already filled.
+
+`create/layout.tsx` reads `space.list` in process
+([`spaces-prefetch.ts`](../../apps/www/src/app/create/spaces-prefetch.ts)) into a query client of
+its own and hands it to a `HydrationBoundary` around the create routes, so a loaded draft's space
+shows in the first render. The root layout has already dehydrated the request's query client by
+then. When the read fails, nothing is sent and the browser asks for the list as before.
 
 ### What may leave the server
 
@@ -573,6 +604,10 @@ constraint's name.
   database; `schema/post/model.test.ts` records it. The publish procedure (#77) must trim Unicode
   whitespace before the write.
 - A first save costs one extra indexed read for the published-draft check.
+- Coming back to `/create/<id>` with the browser's Back button, after leaving `/create`, shows
+  Next's cached payload from the first visit: the draft as it was then. Nothing saves yet, so that
+  is the current draft; once autosave (#71) saves, it may be older than the server's, and #71
+  detects it.
 - `last_save_id` recognises only the last save applied. A retried save whose first attempt was
   applied, with another save applied in between (from a second tab), answers `stale`: a conflict the
   author did not cause. It is rare, and the editor (#72) shows it as a normal conflict.

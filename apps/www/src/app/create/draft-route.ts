@@ -1,0 +1,119 @@
+import 'server-only'
+
+import { cache } from 'react'
+
+import { ID } from '@hux/datasource'
+import { type DraftReadEntity, errorReasonOf } from '@hux/trpc'
+import { TRPCError } from '@trpc/server'
+
+import type { Metadata } from 'next'
+import { notFound, redirect, unauthorized } from 'next/navigation'
+
+import type { LoadedDraft } from '@/compositions/editor/loaded-draft'
+import { notFoundMetadata, unauthorizedMetadata } from '@/compositions/error/metadata'
+import { getSessionUser } from '@/lib/datasource/user'
+import { Links } from '@/lib/links'
+import { ServerCallError, classifyRefusal } from '@/lib/trpc/refusal'
+import { getServerTRPC } from '@/lib/trpc/server'
+
+/** What `/create/<id>` shows for an id. */
+export type DraftRoute =
+  /** The signed-in author's draft, as the editor loads it. */
+  | { kind: 'draft'; loaded: LoadedDraft }
+  /** No one holds the id: an empty editor whose first save creates the draft at this id. */
+  | { kind: 'new' }
+  /** The author published a post from this id: their post's page. */
+  | { kind: 'published'; path: string }
+  /** A malformed id, an id someone else holds, or a published post whose author has no username. */
+  | { kind: 'not-found' }
+  | { kind: 'signed-out' }
+
+export type OpenDraftRoute = Extract<DraftRoute, { kind: 'draft' | 'new' }>
+
+/** The fields the editor reads; the timestamps stay on the server. */
+function loadedFrom(draft: DraftReadEntity): LoadedDraft {
+  return {
+    id: draft.id,
+    revision: draft.revision,
+    type: draft.type,
+    title: draft.title,
+    subtitle: draft.subtitle,
+    body: draft.body,
+    bodyFormat: draft.bodyFormat,
+    spaceId: draft.spaceId,
+    tags: draft.tags,
+    visibility: draft.visibility,
+    rewardsEnabled: draft.rewardsEnabled,
+    coverAssetId: draft.coverAssetId,
+    media: draft.media,
+  }
+}
+
+async function readDraft(draftId: string): Promise<DraftRoute> {
+  // The rule draft.get's input uses: a malformed id never reaches the API, so no zod message is
+  // thrown in the render.
+  if (!ID.safeParse(draftId).success) return { kind: 'not-found' }
+
+  const { caller } = getServerTRPC()
+  let result
+  try {
+    result = await caller.draft.get({ id: draftId })
+  } catch (error) {
+    const refusal = classifyRefusal(error)
+    if (refusal === 'unauthorized') return { kind: 'signed-out' }
+    if (refusal === 'not-found' && errorReasonOf(error) === 'draft-not-found') {
+      return { kind: 'not-found' }
+    }
+    // Anything else is a fault: a fixed message, no cause. The procedure has logged it.
+    throw new ServerCallError(error instanceof TRPCError ? error.code : 'UNKNOWN')
+  }
+
+  if (result.status === 'draft') return { kind: 'draft', loaded: loadedFrom(result.draft) }
+  if (result.status === 'none') return { kind: 'new' }
+
+  // Only the author reaches `published`, so the post's author is the session's user.
+  const user = await getSessionUser()
+  if (!user?.username) return { kind: 'not-found' }
+  return { kind: 'published', path: Links.post({ username: user.username, ...result.post }) }
+}
+
+/**
+ * What `/create/<draftId>` shows. Read once per request: the page, its metadata, and the app bar
+ * and sidebar slots all call it, and React's `cache` runs `draft.get` once.
+ */
+export const readDraftRoute = cache(readDraft)
+
+/**
+ * The draft for a `/create/<draftId>` page or slot, or the route's interrupt: the 401 page, the
+ * 404 page, or a redirect to the published post. Every one of them calls it, so no slot renders a
+ * draft the page refused.
+ */
+export async function enterDraftRoute(draftId: string): Promise<OpenDraftRoute> {
+  const route = await readDraftRoute(draftId)
+  switch (route.kind) {
+    case 'signed-out':
+      return unauthorized()
+    case 'not-found':
+      return notFound()
+    case 'published':
+      return redirect(route.path)
+    default:
+      return route
+  }
+}
+
+/** The scope's `loaded` copy: the stored draft, or none for an id no one holds yet. */
+export function loadedOf(route: OpenDraftRoute): LoadedDraft | undefined {
+  return route.kind === 'draft' ? route.loaded : undefined
+}
+
+/**
+ * The page's metadata: the error page's title when the page is refused (its own would otherwise
+ * win in the browser), and never the draft's title.
+ */
+export async function draftRouteMetadata(draftId: string): Promise<Metadata> {
+  const route = await readDraftRoute(draftId)
+  if (route.kind === 'signed-out') return unauthorizedMetadata
+  if (route.kind === 'not-found') return notFoundMetadata
+  return { title: 'Create — Huxtrix', description: 'Get creative: share a useful hack or trick' }
+}

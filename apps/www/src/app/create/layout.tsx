@@ -1,3 +1,5 @@
+import { HydrationBoundary } from '@tanstack/react-query'
+
 import { TextEditorProvider } from '@/compositions/editor'
 import { PageLayout } from '@/compositions/layout'
 
@@ -5,6 +7,7 @@ import { CreateNavigationGuard } from './navigation-guard'
 import { CreatePlateController } from './plate-controller'
 import { PublishRequestProvider } from './publish/request'
 import { requireSignIn } from './sign-in'
+import { prefetchSpaces } from './spaces-prefetch'
 
 export interface CreateLayoutProps {
   children: React.ReactNode
@@ -16,25 +19,28 @@ export default async function CreateLayout({ children, sidebar, appbar }: Create
   // Runs on a full load and when a navigation enters /create, not on navigation between the routes
   // under it.
   await requireSignIn()
+  const spaces = await prefetchSpaces()
 
   return (
-    <TextEditorProvider>
-      <CreatePlateController>
-        <PublishRequestProvider>
-          <CreateNavigationGuard />
-          <PageLayout
-            className="h-[calc(100dvh_-_var(--topbar-height))] xl:h-auto"
-            contextClassName="[&>:first-child]:w-100"
-          >
-            <div className="-mx-4 mt-0 h-full sm:-mx-8 lg:-mx-0 lg:w-full">
-              {appbar}
-              {children}
-            </div>
+    <HydrationBoundary state={spaces}>
+      <TextEditorProvider>
+        <CreatePlateController>
+          <PublishRequestProvider>
+            <CreateNavigationGuard />
+            <PageLayout
+              className="h-[calc(100dvh_-_var(--topbar-height))] xl:h-auto"
+              contextClassName="[&>:first-child]:w-100"
+            >
+              <div className="-mx-4 mt-0 h-full sm:-mx-8 lg:-mx-0 lg:w-full">
+                {appbar}
+                {children}
+              </div>
 
-            <>{sidebar}</>
-          </PageLayout>
-        </PublishRequestProvider>
-      </CreatePlateController>
-    </TextEditorProvider>
+              <>{sidebar}</>
+            </PageLayout>
+          </PublishRequestProvider>
+        </CreatePlateController>
+      </TextEditorProvider>
+    </HydrationBoundary>
   )
 }
