@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { type Mock, afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type { DraftListItem } from '@/compositions/drafts/draft-list'
 import { unauthorizedMetadata } from '@/compositions/error/metadata'
@@ -20,9 +20,12 @@ const session = vi.hoisted(() => ({ current: null as object | null }))
 vi.mock('@/lib/auth/server', () => ({ getSession: () => Promise.resolve(session.current) }))
 
 const list = vi.hoisted(() => {
-  const state: 'loading' | 'ready' | 'error' = 'ready'
-  const drafts: DraftListItem[] = []
-  return { state, drafts, retry: vi.fn() }
+  const value: {
+    state: 'loading' | 'ready' | 'error'
+    drafts: DraftListItem[]
+    retry: Mock<() => void>
+  } = { state: 'ready', drafts: [], retry: vi.fn() }
+  return value
 })
 vi.mock('@/compositions/drafts/draft-list', () => ({ useDraftList: () => list }))
 // Deleting is tested in drafts-delete.test.tsx.

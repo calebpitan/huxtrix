@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { type Mock, afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import type { DraftListItem } from '@/compositions/drafts/draft-list'
 
@@ -12,9 +12,12 @@ import { ArticleDrafts } from './drafts'
 vi.mock('next/navigation', () => mockNextNavigation())
 
 const list = vi.hoisted(() => {
-  const state: 'loading' | 'ready' | 'error' = 'ready'
-  const drafts: DraftListItem[] = []
-  return { state, drafts, retry: vi.fn() }
+  const value: {
+    state: 'loading' | 'ready' | 'error'
+    drafts: DraftListItem[]
+    retry: Mock<() => void>
+  } = { state: 'ready', drafts: [], retry: vi.fn() }
+  return value
 })
 vi.mock('@/compositions/drafts/draft-list', () => ({ useDraftList: () => list }))
 
