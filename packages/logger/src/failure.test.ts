@@ -114,15 +114,14 @@ describe('what a database error names', () => {
   ] as const
   const NOT_NAMES = ['users pkey', 'ada@example.test', 'a'.repeat(65)]
 
-  test.for(FIELDS.flatMap(([key, field]) => NOT_NAMES.map((value) => [key, field, value])))(
-    'drops %s (the link’s %s) when it is %s',
-    ([key, field, value]) => {
-      const error = Object.assign(new Error('x'), { [key]: value })
-      const [link] = describeChain(error, { frames: false })
-      expect(link).not.toHaveProperty(field)
-      expect(JSON.stringify(link)).not.toContain(value)
-    },
-  )
+  test.for(
+    FIELDS.flatMap(([key, field]) => NOT_NAMES.map((value) => [key, field, value] as const)),
+  )('drops %s (the link’s %s) when it is %s', ([key, field, value]) => {
+    const error = Object.assign(new Error('x'), { [key]: value })
+    const [link] = describeChain(error, { frames: false })
+    expect(link).not.toHaveProperty(field)
+    expect(JSON.stringify(link)).not.toContain(value)
+  })
 
   test.for(FIELDS)('keeps %s when it is a name', ([key, field]) => {
     const error = Object.assign(new Error('x'), { [key]: 'users_pkey' })
