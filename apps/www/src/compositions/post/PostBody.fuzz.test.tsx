@@ -245,13 +245,32 @@ function readAndDraw(value: unknown) {
   renderToString(<PostBody body={reduced} />)
 }
 
+/**
+ * Every generated body, made in one pass from the seed when the file loads, so a batch run alone
+ * or in another order draws the same bodies as a full run. Making them is cheap; reducing and
+ * drawing them is the cost, and that is split over the batches.
+ */
+const GENERATED: unknown[] = (() => {
+  const rand = random(SEED)
+  return Array.from({ length: CASES }, () => body(rand))
+})()
+
+/**
+ * Bodies drawn in one test. A body costs about 2.4 ms here and the CI runner is about 13 times
+ * slower, so a batch stays near 50 ms here and well under a second there.
+ */
+const BATCH = 20
+
+const BATCHES = Array.from({ length: Math.ceil(CASES / BATCH) }, (_, index) => {
+  const start = index * BATCH
+  return [start, Math.min(start + BATCH, CASES) - 1] as const
+})
+
 describe(`reduce and render near-valid bodies (seed ${SEED})`, () => {
-  test(`${CASES} generated bodies never throw`, () => {
-    const rand = random(SEED)
-    for (let i = 0; i < CASES; i++) {
-      const value = body(rand)
+  test.each(BATCHES)(`generated bodies %i to %i of ${CASES} never throw`, (first, last) => {
+    for (let i = first; i <= last; i++) {
       try {
-        readAndDraw(value)
+        readAndDraw(GENERATED[i])
       } catch (error) {
         throw new Error(`case ${i} failed; seed ${SEED}: ${String(error)}`, {
           cause: error,
