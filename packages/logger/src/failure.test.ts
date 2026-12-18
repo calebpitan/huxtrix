@@ -79,6 +79,55 @@ describe('describeChain', () => {
       ['RangeError', 'die'],
     ])
   })
+
+  test('describes a primitive by its type alone', () => {
+    // A thrown string, or a string cause, is where a message ends up.
+    expect(describeChain(SECRET, { frames: true })).toEqual([{ type: 'string' }])
+    expect(describeChain(new Error('x', { cause: SECRET }), { frames: false })).toEqual([
+      { type: 'Error' },
+      { type: 'string' },
+    ])
+    expect(describeChain({ err: SECRET }, { frames: false })).toEqual([
+      { type: 'Object' },
+      { type: 'string' },
+    ])
+    expect(describeChain(87087, { frames: false })).toEqual([{ type: 'number' }])
+    expect(describeChain(true, { frames: false })).toEqual([{ type: 'boolean' }])
+  })
+
+  test('names a class only by a name that is an identifier', () => {
+    class Named extends Error {}
+    Object.defineProperty(Named, 'name', { value: SECRET })
+    const chain = describeChain(new Named('x'), { frames: false })
+    expect(chain).toEqual([{ type: 'Object' }])
+  })
+})
+
+describe('what a database error names', () => {
+  // PL/pgSQL sets these to any text (`RAISE ... USING CONSTRAINT = ..., TABLE = ...`), so a row's
+  // value can stand where a name should.
+  const FIELDS = [
+    ['constraint_name', 'constraint'],
+    ['table_name', 'table'],
+    ['column_name', 'column'],
+    ['routine', 'routine'],
+  ] as const
+  const NOT_NAMES = ['users pkey', 'ada@example.test', 'a'.repeat(65)]
+
+  test.for(FIELDS.flatMap(([key, field]) => NOT_NAMES.map((value) => [key, field, value])))(
+    'drops %s (the link’s %s) when it is %s',
+    ([key, field, value]) => {
+      const error = Object.assign(new Error('x'), { [key]: value })
+      const [link] = describeChain(error, { frames: false })
+      expect(link).not.toHaveProperty(field)
+      expect(JSON.stringify(link)).not.toContain(value)
+    },
+  )
+
+  test.for(FIELDS)('keeps %s when it is a name', ([key, field]) => {
+    const error = Object.assign(new Error('x'), { [key]: 'users_pkey' })
+    expect(describeChain(error, { frames: false })[0]?.[field]).toBe('users_pkey')
+  })
 })
 
 describe('the cause object Auth.js stores', () => {
@@ -197,6 +246,13 @@ describe('frames', () => {
     expect(frames.length).toBeGreaterThan(0)
     expect(frames.join('\n')).not.toContain(SECRET)
     expect(frames.length).toBeLessThanOrEqual(8)
+  })
+
+  test('are each cut to 200 characters', () => {
+    const error = new Error('m')
+    error.stack = `Error: m\n    at ${'f'.repeat(300)} (file.ts:1:1)`
+    const [frame] = describeChain(error, { frames: true })[0]?.frames ?? []
+    expect(frame).toHaveLength(200)
   })
 
   test('are left out when the stack does not hold the message', () => {
