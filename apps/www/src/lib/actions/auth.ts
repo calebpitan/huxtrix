@@ -1,6 +1,7 @@
 'use server'
 
 import { getLogger, withLogContext } from '@hux/logger'
+import { describeChain } from '@hux/logger/failure'
 
 import z from 'zod'
 
@@ -65,12 +66,10 @@ export const emailSignInAction = async (formState: EmailSignInFormState, formDat
       await signIn('resend', formData)
     } catch (e) {
       if (isNextRedirect(e)) throw e
-      log.error('email sign in failed', e)
-      return {
-        ...formState,
-        success: false,
-        message: e instanceof Error ? e.message : 'Sign in failed',
-      }
+      // Neither the line nor the answer holds the error's message or its cause's fields: under
+      // a failed query they are the statement and its parameters, the visitor's email among them.
+      log.error('email sign in failed', undefined, { failure: describeChain(e, { frames: true }) })
+      return { ...formState, success: false, message: 'Sign in failed' }
     }
 
     return formState
