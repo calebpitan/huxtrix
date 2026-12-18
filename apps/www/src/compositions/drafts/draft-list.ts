@@ -26,7 +26,7 @@ type TRPC = ReturnType<typeof useTRPC>
  * A tab that comes back into focus asks again whatever the list's age, so a draft another tab made
  * or deleted shows here then.
  */
-export function draftListQueryOptions(trpc: TRPC) {
+function draftListQueryOptions(trpc: TRPC) {
   return trpc.draft.list.queryOptions(undefined, { refetchOnWindowFocus: 'always' })
 }
 

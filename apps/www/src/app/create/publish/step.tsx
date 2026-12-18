@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation'
 import { useTextEditor } from '@/compositions/editor/TextEditorProvider'
 
 import { useDraftOpenable } from '../DraftBodyUnreadable'
+import { useDeletedDraftExit } from '../deleted-draft-exit'
 import { createPaths } from '../paths'
 import { PublishSpaceField } from './PublishSpaceField'
 import { PublishChecklist } from './checklist'
@@ -24,13 +25,14 @@ export function PublishStep() {
   const openable = useDraftOpenable()
   // A short post has no publish step, and a draft the page cannot open must not be published from
   // here: both go back to their editor, which shows the post or the notice.
-  const leave = draft.type === 'post' || !openable
+  const deleted = useDeletedDraftExit()
+  const leave = !deleted && (draft.type === 'post' || !openable)
 
   useLayoutEffect(() => {
     if (leave) router.replace(createPaths(scopeKey).edit)
   }, [leave, router, scopeKey])
 
-  if (leave) return null
+  if (deleted || leave) return null
 
   return (
     <div className="mx-auto flex h-full min-h-0 w-full max-w-4xl flex-col overflow-y-auto xl:h-auto xl:overflow-visible">

@@ -58,7 +58,7 @@ export function createClock(env: ClockEnv = browserEnv()) {
   }
 
   return {
-    subscribe(listener: () => void) {
+    subscribe: (listener: () => void) => {
       listeners.add(listener)
       if (listeners.size === 1) {
         interval = env.setInterval(tick, CLOCK_TICK_MS)
@@ -75,7 +75,7 @@ export function createClock(env: ClockEnv = browserEnv()) {
         }
       }
     },
-    getSnapshot(): ClockReading {
+    getSnapshot: (): ClockReading => {
       reading ??= { now: env.now(), timeZone: env.timeZone() }
       return reading
     },

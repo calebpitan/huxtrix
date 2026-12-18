@@ -38,7 +38,7 @@ test('many readers share one interval, and the last to leave stops it', () => {
   const { env } = testEnv()
   const clock = createClock(env)
 
-  const leave = [clock.subscribe(() => {}), clock.subscribe(() => {}), clock.subscribe(() => {})]
+  const leave = [clock.subscribe(vi.fn()), clock.subscribe(vi.fn()), clock.subscribe(vi.fn())]
   expect(env.setInterval).toHaveBeenCalledExactlyOnceWith(expect.any(Function), CLOCK_TICK_MS)
 
   leave[0]?.()
@@ -65,7 +65,7 @@ test('the reading is one object between ticks, and a tick tells every reader', (
 test('a tab that becomes visible reads the time at once', () => {
   const { env, becomeVisible } = testEnv()
   const clock = createClock(env)
-  clock.subscribe(() => {})
+  clock.subscribe(vi.fn())
 
   becomeVisible(10 * 60_000)
   expect(clock.getSnapshot().now).toBe(1_000 + 10 * 60_000)

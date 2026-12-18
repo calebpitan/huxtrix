@@ -11,11 +11,11 @@ import { ArticleDrafts } from './drafts'
 
 vi.mock('next/navigation', () => mockNextNavigation())
 
-const list = vi.hoisted(() => ({
-  state: 'ready' as 'loading' | 'ready' | 'error',
-  drafts: [] as DraftListItem[],
-  retry: vi.fn(),
-}))
+const list = vi.hoisted(() => {
+  const state: 'loading' | 'ready' | 'error' = 'ready'
+  const drafts: DraftListItem[] = []
+  return { state, drafts, retry: vi.fn() }
+})
 vi.mock('@/compositions/drafts/draft-list', () => ({ useDraftList: () => list }))
 
 const joins = vi.hoisted(() => ({

@@ -19,12 +19,16 @@ vi.mock('next/navigation', () => mockNextNavigation())
 const session = vi.hoisted(() => ({ current: null as object | null }))
 vi.mock('@/lib/auth/server', () => ({ getSession: () => Promise.resolve(session.current) }))
 
-const list = vi.hoisted(() => ({
-  state: 'ready' as 'loading' | 'ready' | 'error',
-  drafts: [] as DraftListItem[],
-  retry: vi.fn(),
-}))
+const list = vi.hoisted(() => {
+  const state: 'loading' | 'ready' | 'error' = 'ready'
+  const drafts: DraftListItem[] = []
+  return { state, drafts, retry: vi.fn() }
+})
 vi.mock('@/compositions/drafts/draft-list', () => ({ useDraftList: () => list }))
+// Deleting is tested in drafts-delete.test.tsx.
+vi.mock('@/compositions/drafts/use-delete-draft', () => ({
+  useDeleteDraft: () => ({ deleting: new Set(), errors: new Map(), deleteDraft: vi.fn() }),
+}))
 
 const draft = (n: number, fields: Partial<DraftListItem> = {}): DraftListItem => ({
   id: `01JF00000000000000000000${String(n).padStart(2, '0')}`,

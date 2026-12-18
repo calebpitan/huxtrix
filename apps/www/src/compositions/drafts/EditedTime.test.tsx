@@ -20,7 +20,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-test('hydration words the time as the server did, then the browser moves it on', async () => {
+test('hydration words the time as the server did, then the browser moves it on', () => {
   // Saved 59 s before the server rendered; the browser hydrates 61 s after it, across a minute.
   const updatedAt = new Date(renderedAt - 59_000)
   const tree = (
@@ -36,7 +36,7 @@ test('hydration words the time as the server did, then the browser moves it on',
   vi.setSystemTime(renderedAt + 61_000)
   const onRecoverableError = vi.fn()
   let root: ReturnType<typeof hydrateRoot> | undefined
-  await act(async () => {
+  act(() => {
     root = hydrateRoot(container, tree, { onRecoverableError })
   })
 

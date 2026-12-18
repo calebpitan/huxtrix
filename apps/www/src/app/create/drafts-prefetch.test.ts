@@ -89,6 +89,7 @@ plain('a failed read never fails the create layout: it renders with no drafts st
   const tree = await CreateLayout({ children: 'page', sidebar: 'sidebar', appbar: 'appbar' })
 
   // The outer boundary carries the spaces, the inner one the drafts: both null here.
-  expect(tree.props.state).toBeNull()
-  expect(tree.props.children.props.state).toBeNull()
+  const spaces = tree.props as { state: unknown; children: { props: { state: unknown } } }
+  expect(spaces.state).toBeNull()
+  expect(spaces.children.props.state).toBeNull()
 })

@@ -36,6 +36,7 @@ const stubs: DraftListJoins = {
 }
 
 /** The joins with the draft store. Stubs until #71 is merged; see {@link DraftListJoins}. */
+// eslint-disable-next-line @eslint-react/no-unnecessary-use-prefix -- part 2 (#71) reads the draft store from context here
 export function useDraftListJoins(): DraftListJoins {
   return stubs
 }

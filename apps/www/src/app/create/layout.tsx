@@ -8,6 +8,7 @@ import { prefetchDrafts } from './drafts-prefetch'
 import { CreateNavigationGuard } from './navigation-guard'
 import { CreatePlateController } from './plate-controller'
 import { PublishRequestProvider } from './publish/request'
+import { renderTime } from './render-time'
 import { requireSignIn } from './sign-in'
 import { prefetchSpaces } from './spaces-prefetch'
 
@@ -24,7 +25,7 @@ export default async function CreateLayout({ children, sidebar, appbar }: Create
   // Each read stands alone: a failed one is `null`, and the browser asks for that list itself.
   const [spaces, drafts] = await Promise.all([prefetchSpaces(), prefetchDrafts()])
   // The time the rows' "Edited …" is worded against in this HTML and in the hydration render.
-  const renderedAt = Date.now()
+  const renderedAt = renderTime()
 
   return (
     <HydrationBoundary state={spaces}>
