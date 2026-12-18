@@ -1,3 +1,5 @@
+import { runInNewContext } from 'node:vm'
+
 import { describe, expect, test } from 'vitest'
 
 import { USERNAME_MAX_LENGTH, USERNAME_PATTERN, isValidUsername } from './username'
@@ -35,11 +37,20 @@ describe('USERNAME_PATTERN', () => {
     expect(checked).toBe(137_256)
   })
 
-  test('rejects a near miss of 100,000 characters in one pass', () => {
-    // With the old pattern this never finishes: it splits the run of letters every possible way.
-    expect(USERNAME_PATTERN.test(`${'a'.repeat(100_000)}!`)).toBe(false)
-    expect(USERNAME_PATTERN.test(`${'a1.'.repeat(33_333)}!`)).toBe(false)
-  })
+  test.each([`${'a'.repeat(100_000)}!`, `${'a1.'.repeat(33_333)}!`])(
+    'rejects a near miss of 100,000 characters within a second (%#)',
+    (input) => {
+      // With the old pattern this never finishes: it splits the run of letters every possible way.
+      // A running regex ignores the test timeout, so the probe runs in a context whose timeout
+      // does interrupt it: a backtracking pattern fails here, by name, instead of hanging the run.
+      const result: unknown = runInNewContext(
+        'pattern.test(input)',
+        { pattern: USERNAME_PATTERN, input },
+        { timeout: 1_000 },
+      )
+      expect(result).toBe(false)
+    },
+  )
 })
 
 describe('isValidUsername', () => {
