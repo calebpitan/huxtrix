@@ -19,8 +19,17 @@ const STARTER_TAGS = [
  * use a script letter that NFKC keeps: OLD ITALIC LETTER A (U+10300). Two UTF-16 units. */
 const ASTRAL_LETTER = '\u{10300}'
 
-/** For the two tests that run the rule on every code point. */
-const CODE_POINT_TIMEOUT_MS = 30_000
+/**
+ * The two walks over every code point, U+0000 to U+10FFFF, run in pieces that are each their own
+ * test: the whole walk is about 0.8 s here and the CI runner is about 13 times slower. 17 pieces
+ * of 0x10000 code points (one plane each) stay near 50 ms here.
+ */
+const PLANES = Array.from({ length: 0x11 }, (_, plane) => {
+  const first = plane * 0x10000
+  return [plane, first, first + 0xffff] as const
+})
+
+const hex = (cp: number) => `U+${cp.toString(16).toUpperCase().padStart(4, '0')}`
 
 const codePoints = (value: string) => Array.from(value).length
 
@@ -149,14 +158,14 @@ describe('normalizeTag', () => {
     expect(normalizeTag('+'.repeat(TAG_MAX_LENGTH) + 'a')).toBe('')
   })
 
-  // Each of these runs the rule on all 1,114,112 code points, which is the proof: about 1 s on a
-  // quiet machine, pure CPU, so the time is set above what a busy machine needs.
-  test('is idempotent for every code point', { timeout: CODE_POINT_TIMEOUT_MS }, () => {
+  // Each of these runs the rule on all 1,114,112 code points, one plane a test, which is the
+  // proof.
+  test.each(PLANES)('is idempotent for every code point of plane %i', (_plane, first, last) => {
     const failures: string[] = []
-    for (let cp = 0; cp <= 0x10ffff; cp++) {
+    for (let cp = first; cp <= last; cp++) {
       const value = String.fromCodePoint(cp)
       const once = normalizeTag(value)
-      if (normalizeTag(once) !== once) failures.push(cp.toString(16))
+      if (normalizeTag(once) !== once) failures.push(hex(cp))
     }
     expect(failures).toEqual([])
   })
@@ -175,14 +184,17 @@ describe('normalizeTag', () => {
     expect(failures).toEqual([])
   })
 
-  test('its output for every code point is storable', { timeout: CODE_POINT_TIMEOUT_MS }, () => {
-    const failures: string[] = []
-    for (let cp = 0; cp <= 0x10ffff; cp++) {
-      const once = normalizeTag(`a${String.fromCodePoint(cp)}`)
-      if (!isStorableTagSlug(once)) failures.push(cp.toString(16))
-    }
-    expect(failures).toEqual([])
-  })
+  test.each(PLANES)(
+    'its output for every code point of plane %i is storable',
+    (_plane, first, last) => {
+      const failures: string[] = []
+      for (let cp = first; cp <= last; cp++) {
+        const once = normalizeTag(`a${String.fromCodePoint(cp)}`)
+        if (!isStorableTagSlug(once)) failures.push(hex(cp))
+      }
+      expect(failures).toEqual([])
+    },
+  )
 })
 
 describe('isStorableTagSlug', () => {
