@@ -234,6 +234,8 @@ export class DraftSaveQueue {
   private readonly listeners = new Set<() => void>()
   private waiters: FlushWaiter[] = []
   private disposed = false
+  /** `requestStored` was called: a first save goes even when the draft holds nothing */
+  private storeEvenEmpty = false
 
   constructor(options: DraftSaveQueueOptions) {
     this.options = options
@@ -276,6 +278,8 @@ export class DraftSaveQueue {
    */
   leaveRisk(): boolean {
     if (!this.hasUnsaved()) return false
+    // Offline before the queue has tried to send (its phase is still waiting): nothing can go.
+    if (!this.options.env.isOnline()) return true
     const { phase } = this.status
     if (phase === 'failed' || phase === 'offline' || phase === 'stopped') return true
 
@@ -293,6 +297,7 @@ export class DraftSaveQueue {
    */
   sendBlocked(): boolean {
     if (!this.hasUnsaved()) return false
+    if (!this.options.env.isOnline()) return true
     const { phase } = this.status
     if (phase === 'failed' || phase === 'offline' || phase === 'stopped') return true
     return this.leaveRequestBytes() === 'stop'
@@ -411,6 +416,43 @@ export class DraftSaveQueue {
       this.clearRetryTimer()
       this.sendRetry()
     }
+  }
+
+  /** The draft's id: the one it was given, or the one minted for a new draft. */
+  get id(): string | null {
+    return this.draftId
+  }
+
+  /**
+   * The draft must be stored now (an image is about to be uploaded for it): unless the server has
+   * confirmed a revision already, a first save is sent at once, without waiting for the delay and
+   * even when the draft holds no text. It carries what a first save carries. Offline, it waits for
+   * `online`; a request that got no answer is sent again at once. A stop that `retry()` lifts
+   * (signed out, too many drafts) is lifted; any other stop stays, and the caller reads it from the
+   * status.
+   */
+  requestStored(): void {
+    if (this.disposed || this.currentRevision > 0) return
+    this.storeEvenEmpty = true
+
+    if (this.stop) {
+      this.retry()
+      return
+    }
+    if (this.inFlight) return
+    if (this.retryRequest) {
+      this.clearRetryTimer()
+      this.sendRetry()
+      this.update()
+      return
+    }
+
+    const now = Date.now()
+    this.lastChangeAt = now
+    this.firstDirtyAt ??= now
+    this.dirty = true
+    this.sendNow()
+    this.update()
   }
 
   /** Gives a new draft its id. Changes held for it are sent at their due time. */
@@ -580,7 +622,8 @@ export class DraftSaveQueue {
     }
 
     if (first) {
-      if (!holdsContent(source.fields, body === undefined || isEmptyBody(body.value))) {
+      const empty = !holdsContent(source.fields, body === undefined || isEmptyBody(body.value))
+      if (empty && !this.storeEvenEmpty) {
         return { kind: 'nothing' }
       }
       const changes = allFieldsWithoutBody(source.fields)
@@ -655,7 +698,7 @@ export class DraftSaveQueue {
     const controller = new AbortController()
     const attempt = { built, controller }
     this.inFlight = attempt
-    this.options.record?.markUnsettled(built.request.id)
+    this.options.record?.markUnsettled(built.request.id, built.request.baseRevision)
 
     const timeout = setTimeout(() => {
       controller.abort()

@@ -24,8 +24,12 @@ export interface RecordStorage {
 
 export interface SavedRevisions {
   get(id: string): SavedRevision | undefined
-  /** A save of `id` was sent: its outcome is unknown until `settle` */
-  markUnsettled(id: string): void
+  /**
+   * A save of `id` built on `baseRevision` was sent: its outcome is unknown until `settle`. The
+   * base is kept as the revision the tab knows (when higher), so a later page waits for a copy
+   * newer than it even when the page that sent the save never recorded the draft's load.
+   */
+  markUnsettled(id: string, baseRevision?: number): void
   /** A save of `id` was answered: at `revision` when it was saved, or refused with none */
   settle(id: string, revision?: number): void
   /** The page loaded `id` at `revision` from the server: that is now what this tab knows */
@@ -124,8 +128,11 @@ export function createSavedRevisions(
       const entry = entries.get(id)
       return entry ? { ...entry } : undefined
     },
-    markUnsettled(id) {
-      write(id, { revision: entries.get(id)?.revision ?? 0, unsettled: true })
+    markUnsettled(id, baseRevision = 0) {
+      write(id, {
+        revision: Math.max(entries.get(id)?.revision ?? 0, baseRevision),
+        unsettled: true,
+      })
     },
     settle(id, revision) {
       const known = entries.get(id)?.revision ?? 0

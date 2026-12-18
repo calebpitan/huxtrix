@@ -22,6 +22,7 @@ export function createFakeSaving(options: { keepaliveMaxBytes?: number; online?:
   let ids = 0
   let saveIds = 0
   const online = { value: options.online ?? true }
+  const onlineListeners = new Set<() => void>()
   const record = createSavedRevisions(null)
   const onCreated = vi.fn<NonNullable<DraftSaving['onCreated']>>()
 
@@ -40,7 +41,10 @@ export function createFakeSaving(options: { keepaliveMaxBytes?: number; online?:
     },
     env: {
       isOnline: () => online.value,
-      onOnline: () => () => undefined,
+      onOnline: (listener) => {
+        onlineListeners.add(listener)
+        return () => onlineListeners.delete(listener)
+      },
       random: () => 0.5,
       newSaveId: () => `01JFSAVE${String(++saveIds).padStart(18, '0')}`,
     },
@@ -61,7 +65,14 @@ export function createFakeSaving(options: { keepaliveMaxBytes?: number; online?:
     created: request.baseRevision === 0,
   })
 
-  return { saving, calls, record, online, onCreated, applied }
+  /** The browser goes back online: `online` fires. */
+  const goOnline = async () => {
+    online.value = true
+    for (const listener of [...onlineListeners]) listener()
+    await settleTimers()
+  }
+
+  return { saving, calls, record, online, goOnline, onCreated, applied }
 }
 
 /** An editor body string with one paragraph of `text`, as the article editor writes it. */

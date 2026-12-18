@@ -15,6 +15,7 @@ import {
   type FlushResult,
   type QueueEnv,
   type SaveTransport,
+  type StopReason,
 } from './draft-save-queue'
 import { toSavedBody } from './saved-body'
 import {
@@ -202,6 +203,51 @@ function savedFieldsOf(draft: Draft): Omit<SavedFields, 'body'> {
   }
 }
 
+/**
+ * Whether the page can work on a draft: its stored body was opened. The one decision about it;
+ * `useDraftOpenable()` and every save path read it. A draft that is not openable gets no save
+ * queue, no save, no leave warning, and no save status.
+ */
+export function isDraftOpenable(snapshot: Pick<DraftSessionSnapshot, 'bodyIssue'>): boolean {
+  return snapshot.bodyIssue === null
+}
+
+/** Why `ensureStored` could not store the draft. */
+export type NotStoredReason =
+  | StopReason
+  /** The page cannot open the draft, so nothing saves it */
+  | 'not-openable'
+  /** Saving is not enabled: on the server, or after the create layout went */
+  | 'saving-off'
+
+/** `ensureStored` rejects with it when the draft will not be stored without the author. */
+export class DraftNotStoredError extends Error {
+  override readonly name = 'DraftNotStoredError'
+  readonly reason: NotStoredReason
+
+  constructor(reason: NotStoredReason) {
+    super(`The draft is not stored: ${reason}`)
+    this.reason = reason
+  }
+}
+
+function abortError(): DOMException {
+  return new DOMException('The wait for the draft to be stored was aborted', 'AbortError')
+}
+
+/**
+ * Sessions whose create layout went while they still had something unsaved, by draft id, for the
+ * next store of the same tab to take over (see `DraftStore.open`). The browser keeps one per tab
+ * (`draft-handover.ts`); a test passes its own.
+ */
+export type DraftHandover = Map<string, HandedOverSession>
+
+/** A session left to the next store, with the call that ends its own retry window. */
+export interface HandedOverSession {
+  session: DraftSession
+  cancel: () => void
+}
+
 /** What the store needs to save: given by `enableSaving`, in the browser. */
 export interface DraftSaving {
   transport: SaveTransport
@@ -244,9 +290,14 @@ export class DraftSession {
   /** The key the store holds the session under. */
   readonly key: DraftKey
 
-  private readonly host: SessionHost
+  private host: SessionHost
   private queue: DraftSaveQueue | null = null
   private unsubscribeQueue: (() => void) | undefined
+  /** The first save `ensureStored` waits on, shared by every caller; with its rejecter */
+  private storing: {
+    promise: Promise<{ id: string; revision: number }>
+    abort: () => void
+  } | null = null
 
   constructor(key: DraftKey, copy: DraftCopy | undefined, host: SessionHost = NO_HOST) {
     this.key = key
@@ -262,18 +313,112 @@ export class DraftSession {
    * here, so a `bodyIssue` session is never saved by any of them.
    */
   get saveQueue(): DraftSaveQueue | null {
-    if (this.snapshot.bodyIssue) return null
+    if (!isDraftOpenable(this.snapshot)) return null
     return this.queue
+  }
+
+  /** Moves the session to another store's host: see `DraftStore.open` on a handover. */
+  adoptHost(host: SessionHost) {
+    this.host = host
+  }
+
+  /**
+   * Resolves with the draft's id and revision once the server holds it: at once when it has
+   * confirmed a revision already; otherwise a first save is sent now, even with nothing in the
+   * draft (see `DraftSaveQueue.requestStored`). It waits through retries and offline. It rejects
+   * with a `DraftNotStoredError` carrying the reason when the queue stops first, or the draft
+   * cannot be saved at all, and with an `AbortError` when `signal` aborts or the queue is dropped.
+   * Calls made while one is waiting share its save; a call after a rejection asks again.
+   *
+   * To follow a draft that is not stored yet, read `getSnapshot()` (`draftId`, `null` until the
+   * first save is answered; `save`, the queue's status with its `phase` and stop `reason`, `null`
+   * until the session has a queue) and `subscribe`.
+   */
+  ensureStored(options: { signal?: AbortSignal } = {}): Promise<{ id: string; revision: number }> {
+    const { signal } = options
+    if (signal?.aborted) return Promise.reject(abortError())
+    // Before the stored check: an image added to a draft that is never saved would be lost.
+    if (!isDraftOpenable(this.snapshot)) {
+      return Promise.reject(new DraftNotStoredError('not-openable'))
+    }
+    const { draftId, revision } = this.snapshot
+    if (draftId !== null && revision >= 1) return Promise.resolve({ id: draftId, revision })
+
+    this.storing ??= this.startStoring()
+    const shared = this.storing.promise
+    if (!signal) return shared
+    return new Promise((resolve, reject) => {
+      const handleAbort = () => {
+        reject(abortError())
+      }
+      signal.addEventListener('abort', handleAbort, { once: true })
+      shared.then(
+        (stored) => {
+          signal.removeEventListener('abort', handleAbort)
+          resolve(stored)
+        },
+        (error: unknown) => {
+          signal.removeEventListener('abort', handleAbort)
+          reject(error instanceof Error ? error : new Error(String(error)))
+        },
+      )
+    })
+  }
+
+  private startStoring(): NonNullable<DraftSession['storing']> {
+    const settle: {
+      resolve: (stored: { id: string; revision: number }) => void
+      reject: (error: Error) => void
+    } = { resolve: () => undefined, reject: () => undefined }
+    const promise = new Promise<{ id: string; revision: number }>((resolve, reject) => {
+      settle.resolve = resolve
+      settle.reject = reject
+    })
+    // Callers that do not wait (none should) must not see an unhandled rejection.
+    promise.catch(() => undefined)
+
+    let unsubscribe: () => void = () => undefined
+    const finish = (outcome: { stored: { id: string; revision: number } } | { error: Error }) => {
+      unsubscribe()
+      this.storing = null
+      if ('stored' in outcome) settle.resolve(outcome.stored)
+      else settle.reject(outcome.error)
+    }
+    const check = () => {
+      const { draftId, revision, save } = this.snapshot
+      if (draftId !== null && revision >= 1) {
+        finish({ stored: { id: draftId, revision } })
+        return true
+      }
+      if (save?.phase === 'stopped' && save.reason) {
+        finish({ error: new DraftNotStoredError(save.reason) })
+        return true
+      }
+      return false
+    }
+
+    const storing = { promise, abort: () => finish({ error: abortError() }) }
+    const queue = this.ensureQueue()
+    if (!queue) {
+      finish({ error: new DraftNotStoredError('saving-off') })
+      return storing
+    }
+    unsubscribe = this.subscribe(() => {
+      check()
+    })
+    queue.requestStored()
+    this.handleQueueStatus()
+    check()
+    return storing
   }
 
   /**
    * Whether leaving now would lose a saved field's change: `close` when the tab goes away (see
    * `DraftSaveQueue.leaveRisk`), `navigate` when the author leaves the create routes and the page
-   * stays (see `DraftSaveQueue.sendBlocked`). A body the editor could not open is never saved, so
-   * any change to that draft is lost either way.
+   * stays (see `DraftSaveQueue.sendBlocked`). Never for a draft that is not openable: nothing of it
+   * is saved, so nothing is at risk.
    */
   leaveRisk(kind: LeaveKind): boolean {
-    if (this.snapshot.bodyIssue) return this.hasUnsavedChanges
     const queue = this.saveQueue
     if (!queue) return false
     return kind === 'close' ? queue.leaveRisk() : queue.sendBlocked()
@@ -285,19 +430,13 @@ export class DraftSession {
   }
 
   /** Sends what is unsaved now, if anything, and reports how that went. */
-  flush(
-    options: { timeoutMs?: number } = {},
-  ): Promise<FlushResult | { ok: false; reason: 'body-issue' }> {
-    if (this.snapshot.bodyIssue) {
-      return Promise.resolve(
-        this.hasUnsavedChanges ? { ok: false, reason: 'body-issue' } : { ok: true },
-      )
-    }
+  flush(options: { timeoutMs?: number } = {}): Promise<FlushResult> {
     return this.saveQueue?.flush(options) ?? Promise.resolve({ ok: true })
   }
 
   /** Drops the queue for good: see `DraftSaveQueue.dispose`. The next change makes a new one. */
   disposeQueue() {
+    this.storing?.abort()
     this.unsubscribeQueue?.()
     this.unsubscribeQueue = undefined
     this.queue?.dispose()
@@ -305,7 +444,7 @@ export class DraftSession {
   }
 
   private ensureQueue(): DraftSaveQueue | null {
-    if (this.snapshot.bodyIssue) return null
+    if (!isDraftOpenable(this.snapshot)) return null
     if (this.queue) return this.queue
     const saving = this.host.saving()
     if (!saving) return null
@@ -381,6 +520,7 @@ export class DraftSession {
    * queue answers while it exists; the cover and the gallery are not saved fields until #76.
    */
   get hasUnsavedChanges() {
+    if (!isDraftOpenable(this.snapshot)) return false
     const queue = this.saveQueue
     if (queue) return !queue.isSettled()
     const { draft, savedDraft } = this.snapshot
@@ -426,6 +566,7 @@ export class DraftSession {
   loadSilently(copy: DraftCopy) {
     // Only called while nothing is unsaved: the queue holds nothing, and the next change makes a
     // queue confirmed at the copy's revision.
+    this.storing?.abort()
     this.unsubscribeQueue?.()
     this.unsubscribeQueue = undefined
     this.queue?.dispose()
@@ -446,6 +587,33 @@ export class DraftSession {
  */
 export class DraftStore {
   private readonly sessions = new Map<DraftKey, DraftSession>()
+  private readonly handover: DraftHandover
+
+  /**
+   * `handover` holds the sessions an earlier store of this tab left with something unsaved (see
+   * `disableSaving`); `open` and `get` take one over. Without it, the store has its own, empty.
+   */
+  constructor(options: { handover?: DraftHandover } = {}) {
+    this.handover = options.handover ?? new Map<string, HandedOverSession>()
+  }
+
+  /**
+   * A session an earlier store left unsaved for `key`, taken over: its retry window is cancelled,
+   * it is held here with its queue, and it saves through this store. Its draft is what the author
+   * last typed, so it wins over any copy (the rule for a session with unsaved changes), and its
+   * queue stays the one queue of the draft in this tab: its pending save and the author's next
+   * edits go one after the other, on the revisions it confirms.
+   */
+  private takeOver(key: DraftKey): DraftSession | undefined {
+    if (key === null) return undefined
+    const left = this.handover.get(key)
+    if (!left) return undefined
+    this.handover.delete(key)
+    left.cancel()
+    left.session.adoptHost(this.host)
+    this.sessions.set(key, left.session)
+    return left.session
+  }
   private saving: DraftSaving | null = null
   private newDraftGeneration = 0
   private readonly newDraftListeners = new Set<() => void>()
@@ -477,10 +645,12 @@ export class DraftStore {
         session.disposeQueue()
         continue
       }
+      const id = session.getSnapshot().draftId
       // Called only after both consts below exist: by the listener or by the timer.
       const finish = () => {
         clearTimeout(deadline)
         unsubscribe()
+        if (id !== null && this.handover.get(id)?.session === session) this.handover.delete(id)
         session.disposeQueue()
       }
       const unsubscribe = queue.subscribe(() => {
@@ -488,6 +658,16 @@ export class DraftStore {
         if (!status.unsaved || status.phase === 'stopped') finish()
       })
       const deadline = setTimeout(finish, retryForMs)
+      // The next store of this tab takes it over if the author comes back to it meanwhile.
+      if (id !== null) {
+        this.handover.set(id, {
+          session,
+          cancel: () => {
+            clearTimeout(deadline)
+            unsubscribe()
+          },
+        })
+      }
       void queue.flush()
     }
   }
@@ -556,7 +736,7 @@ export class DraftStore {
    * is used.
    */
   open(key: DraftKey, source?: DraftCopySource): DraftSession {
-    const held = this.sessions.get(key)
+    const held = this.sessions.get(key) ?? this.takeOver(key)
     if (!held) {
       const session = new DraftSession(key, source && readSource(source), this.host)
       this.sessions.set(key, session)
@@ -572,6 +752,6 @@ export class DraftStore {
   }
 
   get(key: DraftKey): DraftSession | undefined {
-    return this.sessions.get(key)
+    return this.sessions.get(key) ?? this.takeOver(key)
   }
 }

@@ -920,7 +920,8 @@ describe('the tab record', () => {
     harness = savedDraft()
     harness.change('title', 'A')
     await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
-    expect(harness.record.get(ID)).toEqual({ revision: 0, unsettled: true })
+    // At the revision the request was built on: a copy no newer than it is read again.
+    expect(harness.record.get(ID)).toEqual({ revision: 1, unsettled: true })
 
     await harness.last().answer({ kind: 'retry' })
     expect(harness.record.get(ID)?.unsettled).toBe(true)
@@ -935,7 +936,7 @@ describe('the tab record', () => {
     harness.change('title', 'A')
     await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
     await harness.last().answer({ kind: 'refused', reason: 'draft-not-found' })
-    expect(harness.record.get(ID)).toEqual({ revision: 0, unsettled: false })
+    expect(harness.record.get(ID)).toEqual({ revision: 1, unsettled: false })
   })
 })
 

@@ -31,6 +31,17 @@ describe('the record', () => {
     expect(record.get('a')).toEqual({ revision: 3, unsettled: false })
   })
 
+  test('an unsettled save keeps its base revision, so a copy no newer than it is read again', () => {
+    const record = createSavedRevisions(null)
+    record.markUnsettled('a', 3)
+    expect(record.get('a')).toEqual({ revision: 3, unsettled: true })
+    expect(decideCopy(record.get('a'), 3, 0)).toMatchObject({ kind: 'read-again' })
+
+    record.reset('b', 5)
+    record.markUnsettled('b', 2)
+    expect(record.get('b')).toEqual({ revision: 5, unsettled: true })
+  })
+
   test('keeps the highest revision it has seen; a refusal settles without one', () => {
     const record = createSavedRevisions(null)
     record.settle('a', 5)
