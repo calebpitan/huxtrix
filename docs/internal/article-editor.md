@@ -148,7 +148,8 @@ list does not hold counts as no space. The posting row shows the space icon, nam
 string. Maths & Science (`maths-and-science`) omits the count. Joined is a static label. Guidelines
 render only after a space is chosen. Tech (`tech`) uses three fixed lines. Every other space uses
 one shared placeholder. The outline reads top-level `h1`, `h2`, and `h3` nodes from the article
-editor. Drafts is the heading and “No drafts yet”.
+editor. Drafts lists the author's three latest drafts other than the open one; see “Where drafts are
+listed” in [Drafts](drafts.md).
 
 [`draft-text.ts`](../../apps/www/src/compositions/editor/draft-text.ts) turns the title, subtitle,
 and Plate body into a word count and the status string. Preview passes `readOnly` to Plate, hides
@@ -329,11 +330,10 @@ are session blob URLs, not uploads. A single picture does not open the viewer. T
 moves only the first picture. Cell drag reorders within the group. The short-post gallery is
 unchanged. The slash menu still has no Image entry. Post does not show the format pill. The
 short-post composer is documented in [Short post](short-post.md). The publish step is documented in
-[Publish](publish.md). Drafts are not queried or listed. Space guidelines and Joined are not
-membership records. The panel is hidden below `xl`, and there is no bottom sheet. On `/create` the
-phone bar has Cancel and Next, or Cancel and Post, and leaves out the mode choice, the word count,
-Preview, and Save draft. On `/create/publish` it is Back and Publish. The format pill does not dock
-above the keyboard.
+[Publish](publish.md). Space guidelines and Joined are not membership records. The panel is hidden
+below `xl`, and there is no bottom sheet. On `/create` the phone bar has Cancel and Next, or Cancel
+and Post, and leaves out the mode choice, the word count, Preview, and Save draft. On
+`/create/publish` it is Back and Publish. The format pill does not dock above the keyboard.
 
 The sign-in check runs when a request loads the page or a navigation enters `/create` from outside
 it. Next does not render a layout again when the visitor moves between the routes under it, so a

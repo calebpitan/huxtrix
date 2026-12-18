@@ -535,6 +535,127 @@ its own and hands it to a `HydrationBoundary` around the create routes, so a loa
 shows in the first render. The root layout has already dehydrated the request's query client by
 then. When the read fails, nothing is sent and the browser asks for the list as before.
 
+### Where drafts are listed (#74)
+
+Two lists read the author's drafts, both from `draft.list`, through one TanStack Query key
+([`draft-list.ts`](../../apps/www/src/compositions/drafts/draft-list.ts), `useDraftList()`):
+
+- the side panel's Drafts
+  ([`article-context/drafts.tsx`](../../apps/www/src/app/create/article-context/drafts.tsx)): the
+  three most recently edited, not counting the draft that is open (the scope's key), and "View all";
+- `/create/drafts` ([`drafts/page.tsx`](../../apps/www/src/app/create/drafts/page.tsx)): every
+  draft, articles and short posts, newest first, each with a delete button. Up to `DRAFT_LIST_LIMIT`
+  (200) rows without paging: one read of about 50 KB at most (no bodies), 200 list items, and one
+  clock for all their times.
+
+A row is [`DraftRow`](../../apps/www/src/compositions/drafts/DraftRow.tsx), shared by both: a link
+to `/create/<id>` named by the title ("Untitled" for an article without one, "Short post" for a
+short post, which has no title) and the edited time, and, on the page, a delete button named after
+the draft. The title wraps anywhere, is clamped to two lines, and is `dir="auto"`.
+
+**The first read** is on the server: the create layout reads `draft.list` beside `space.list`
+([`drafts-prefetch.ts`](../../apps/www/src/app/create/drafts-prefetch.ts)) and dehydrates it under
+the key the browser reads, so neither list flashes an empty state. A failed read sends nothing and
+never fails the page; the browser then asks itself. The panel and the page show a busy placeholder
+while the list loads and "Couldn't load your drafts." with Try again when it fails: a failed read is
+never "No drafts yet". "No drafts yet" is an author with none; the panel says "No other drafts" when
+the only one is open.
+
+**Keeping it true without a reload:**
+
+| Event                              | What the list does                                                                               |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------ |
+| A first save created a row         | invalidated: read again where it is shown                                                        |
+| A later save                       | the row moves to the top with the saved title, type and `savedAt`; marked stale, not read now    |
+| A later save of a row it lacks     | invalidated: a patch never invents a row                                                         |
+| Any save with no list in the cache | nothing: whoever reads it next asks the server                                                   |
+| A delete answered done             | the row leaves at once, then the list is read again                                              |
+| A publish (#78)                    | `invalidateDraftList(queryClient, trpc)`                                                         |
+| The tab comes back into focus      | read again, whatever its age (`refetchOnWindowFocus: 'always'`): what another tab did shows then |
+
+The saves reach the list through `applySavedDraft`, fed by the store's saved signal once #71 lands
+(below). The layout's prefetch runs again on a full load, on entering `/create`, and on
+`router.refresh()`. Hydrating its answer never puts an older list over a newer one: TanStack Query
+hydrates an existing query only when the dehydrated `dataUpdatedAt` is newer than the cache's
+(`draft-list.test.tsx` pins it).
+
+**Opening a draft** from a row is a navigation within the create layout, which keeps every draft's
+session, so nothing typed is lost. The click starts the open draft's save at once (`saveNow`); it
+does not wait for it.
+
+**The drafts page's Back** returns to where the author came from in the create pages, never to a new
+draft behind their back: a link to the page (View all, the unreadable notice's) remembers the
+address it was followed from ([`drafts-return.ts`](../../apps/www/src/app/create/drafts-return.ts)),
+and Back is then `router.back()`, the entry before the page. With nothing remembered (the page was
+loaded or typed in) Back opens `/create`. The app bar and sidebar slots have pages of their own
+(`@appbar/drafts`, `@sidebar/drafts`) that read no draft; without them the app bar would fall back
+to the new draft's Cancel and Next.
+
+**Its addresses:** `/create/drafts` is a fixed segment beside `[draftId]`. `/create/drafts/publish`
+is routed by pattern to `[draftId]/publish` with `drafts` as the id, and `/create/Drafts` to
+`[draftId]`; neither is a ULID in any spelling, so both are the 404 page with no API call.
+`/create/drafts/` is Next's own 308 to `/create/drafts`. Signed out, the layout shows the 401 page.
+
+**Deleting** ([`use-delete-draft.ts`](../../apps/www/src/compositions/drafts/use-delete-draft.ts)):
+the dialog names the draft ("Delete “On engines”?", "This can't be undone."), keeps focus inside,
+and gives it back to the row's button. Then:
+
+1. `pauseSaving(id)`: this tab's saves of the draft stop, and the delete waits until none is in
+   flight. A first save still on the wire would otherwise insert the row again after the delete (a
+   deleted id is free; `race.test.ts` "limit: a first save of the id still in flight…").
+2. `draft.delete`.
+3. Done, or `draft-not-found` (done: the draft is not the caller's now): `drop()` the sessions, take
+   the row out, read the list again, remember the id for the tab
+   ([`deleted-drafts.ts`](../../apps/www/src/compositions/drafts/deleted-drafts.ts)),
+   `router.refresh()`, and move focus to the page's heading.
+4. Anything else: `resume()`, the row stays and says "Couldn't delete “On engines”. Try again."
+
+A save of the draft that was already waiting when the delete commits is an update, and an update
+never inserts: it answers `draft-not-found` and the draft stays gone (`race.test.ts` "a later save
+in flight when its draft is deleted…"). Another tab still holding the draft gets the same answer on
+its next save, and its queue stops as the save table says.
+
+`router.refresh()` "clears the Client Cache for the current route" only (the bundled Next docs,
+`use-router.md`), and a page's payload is reused on the browser's Back and Forward. So the deleted
+draft's own `/create/<id>` can come back from the client cache with its old copy. Its editor and
+publish step check the tab's deleted ids first
+([`deleted-draft-exit.ts`](../../apps/www/src/app/create/deleted-draft-exit.ts)) and leave for
+`/create/drafts`, showing nothing of it.
+
+**The edited time** ([`EditedTime`](../../apps/www/src/compositions/drafts/EditedTime.tsx),
+`formatEdited` in `@hux/content`) is a `<time>` with the instant as `dateTime` and the exact local
+time as its `title`, in one locale (`en-US`) on both sides:
+
+| Since the edit                               | Words                                     |
+| -------------------------------------------- | ----------------------------------------- |
+| under a minute, or ahead of the clock        | Edited just now                           |
+| 1 to 59 minutes                              | Edited 1 minute ago, Edited 5 minutes ago |
+| 1 to 23 hours                                | Edited 1 hour ago, Edited 2 hours ago     |
+| 24 hours or more, the day before in the zone | Edited yesterday                          |
+| 2 to 6 calendar days                         | Edited 3 days ago                         |
+| 7 days or more                               | Edited Dec 3, or Edited Dec 3, 2025       |
+
+The server's render time travels with the HTML: the create layout passes it to `RenderClock` as a
+prop, and `useEditedClock()` reads it as the server snapshot. The server's HTML and the browser's
+hydration render word every time against that instant in UTC, so they never differ, even across a
+minute boundary; right after, the browser's clock and zone take over. One clock serves every row
+([`clock.ts`](../../apps/www/src/compositions/drafts/clock.ts)): one interval of 15 s while anything
+reads it, and a fresh reading when the tab becomes visible.
+
+**Joins with autosave (#71).** The lists need three calls from its store, in
+[`draft-joins.ts`](../../apps/www/src/compositions/drafts/draft-joins.ts). Until #71 is merged they
+are stubs, since nothing saves a draft on its own yet:
+
+- `saveNow(key)`: start saving the draft held under `key` now (a row was clicked). #71's store
+  flushes on leaving the create routes, hiding the tab, and Save draft, not on a navigation between
+  drafts, so this is new.
+- `subscribeSaved(listener) → unsubscribe`: told after every confirmed save, with
+  `{ id, revision, created, title, type, savedAt }`. `savedAt` is `draft.save`'s answer, the row's
+  `updated_at`.
+- `pauseSaving(id) → Promise<{ resume, drop }>`: stops this tab's saves of the draft and resolves
+  once none is in flight; never rejects. `drop()` disposes everything that belongs to the draft's
+  sessions and removes them from the store; `resume()` lets them save again.
+
 ### What may leave the server
 
 Each entity's doc comment lists it. In short: a draft goes to its author only, without `lastSaveId`,
@@ -628,6 +749,13 @@ constraint's name.
   database; `schema/post/model.test.ts` records it. The publish procedure (#77) must trim Unicode
   whitespace before the write.
 - A first save costs one extra indexed read for the published-draft check.
+- A deleted draft comes back when another tab's first save (base 0) of its id is still unanswered as
+  the delete commits: that save is an insert, and the id is free again. This tab pauses its own
+  saves before it deletes, so only a second tab, holding a draft whose very first save has not been
+  answered yet, can do it. `race.test.ts` "limit: a first save of the id still in flight…" pins it.
+- The exact edited time is only in the row's `title`: a pointer shows it, touch has no way to it.
+- The drafts page's Back remembers where it was opened from for the tab, not per history entry. A
+  reload of the drafts page forgets it, and Back then opens `/create`.
 - Coming back to `/create/<id>` with the browser's Back button, after leaving `/create`, shows
   Next's cached payload from the first visit: the draft as it was then. Nothing saves yet, so that
   is the current draft; once autosave (#71) saves, it may be older than the server's, and #71

@@ -31,6 +31,7 @@ other technical work a person using the app never sees belong here.
 something that person can see or do. A technical development feature does not get a user doc.
 
 - [Article editor](user/article-editor.md)
+- [Drafts](user/drafts.md)
 - [Short post](user/short-post.md)
 - [Publish](user/publish.md)
 - [Reading a post](user/posts.md)
