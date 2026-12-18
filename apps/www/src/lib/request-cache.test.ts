@@ -5,23 +5,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 // stand-in below plays one render: it memoises each wrapped function until `newRender()`. That
 // tests what matters (the session and the request object are each read once per render, and a new
 // render reads them again) and fails if either module stops going through `cache`.
-const render = vi.hoisted(() => {
-  const memos = new Set<Map<string, unknown>>()
-  return {
-    newRender: () => {
-      for (const memo of memos) memo.clear()
-    },
-    cache: <F extends (...args: never[]) => unknown>(fn: F): F => {
-      const memo = new Map<string, unknown>()
-      memos.add(memo)
-      return ((...args: never[]) => {
-        const key = JSON.stringify(args)
-        if (!memo.has(key)) memo.set(key, fn(...args))
-        return memo.get(key)
-      }) as F
-    },
-  }
-})
+const render = await vi.hoisted(async () => (await import('../../test/render-cache')).renderCache())
 
 vi.mock('react', async (importActual) => ({
   ...(await importActual<typeof import('react')>()),

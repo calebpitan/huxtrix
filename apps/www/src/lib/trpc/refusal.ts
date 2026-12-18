@@ -2,14 +2,15 @@ import 'server-only'
 
 import { TRPCError } from '@trpc/server'
 
-import { notFound, unauthorized } from 'next/navigation'
+import { forbidden, notFound, unauthorized } from 'next/navigation'
 
 /** What a server-rendered route does with a refused in-process call. */
-export type Refusal = 'unauthorized' | 'not-found' | 'failed'
+export type Refusal = 'unauthorized' | 'forbidden' | 'not-found' | 'failed'
 
 export function classifyRefusal(error: unknown): Refusal {
   if (!(error instanceof TRPCError)) return 'failed'
   if (error.code === 'UNAUTHORIZED') return 'unauthorized'
+  if (error.code === 'FORBIDDEN') return 'forbidden'
   if (error.code === 'NOT_FOUND') return 'not-found'
   return 'failed'
 }
@@ -30,12 +31,14 @@ export class ServerCallError extends Error {
 }
 
 /**
- * Turns a refused in-process call into the route's answer: the 401 page, the 404 page, or a
+ * Turns a refused in-process call into the route's answer: the 401 page, the 403 page, the 404
+ * page, or a
  * `ServerCallError` for the error boundary.
  */
 export function routeRefusal(error: unknown): never {
   const refusal = classifyRefusal(error)
   if (refusal === 'unauthorized') unauthorized()
+  if (refusal === 'forbidden') forbidden()
   if (refusal === 'not-found') notFound()
   throw new ServerCallError(error instanceof TRPCError ? error.code : 'UNKNOWN')
 }

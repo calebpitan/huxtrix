@@ -1,9 +1,11 @@
 import { asc, eq } from 'drizzle-orm'
 
 import { PostTagModel } from '../schema/postTag/model'
+import { TagModel } from '../schema/tag/model'
 import { DatabaseSession } from '../type'
 
 const postTags = PostTagModel.table
+const tags = TagModel.table
 
 /** The tags a post carries, in the author's order. */
 export class PostTagRepository<S extends DatabaseSession> {
@@ -35,5 +37,17 @@ export class PostTagRepository<S extends DatabaseSession> {
       .orderBy(asc(postTags.position))
 
     return rows.map((row) => row.tagId)
+  }
+
+  /** The names of the post's tags, in the author's order. At most the tag limit, by its check. */
+  async tagNamesOf(postId: string): Promise<string[]> {
+    const rows = await this.#session
+      .select({ name: tags.name })
+      .from(postTags)
+      .innerJoin(tags, eq(tags.id, postTags.tagId))
+      .where(eq(postTags.postId, postId))
+      .orderBy(asc(postTags.position))
+
+    return rows.map((row) => row.name)
   }
 }

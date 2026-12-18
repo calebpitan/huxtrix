@@ -102,6 +102,16 @@ describe('draft.get', () => {
     const caller = await callerFor(tx, await insertUser(tx))
     await expect(caller.draft.get(input as never)).rejects.toMatchObject({ code: 'BAD_REQUEST' })
   })
+
+  test("refuses the author's own id spelled in lower case as BAD_REQUEST", async ({ tx }) => {
+    const user = await insertUser(tx)
+    const draft = await insertDraft(tx, user.id)
+    const caller = await callerFor(tx, user)
+
+    await expect(caller.draft.get({ id: draft.id.toLowerCase() })).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+    })
+  })
 })
 
 describe('draft.list', () => {

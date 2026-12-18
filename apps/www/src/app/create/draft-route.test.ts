@@ -62,6 +62,9 @@ vi.mock('next/navigation', async (importActual) => ({
   redirect: vi.fn((path: string) => {
     throw new Error(`redirect ${path}`)
   }),
+  permanentRedirect: vi.fn((path: string) => {
+    throw new Error(`permanent redirect ${path}`)
+  }),
 }))
 
 beforeEach(() => {
@@ -80,8 +83,30 @@ describe('an id the page refuses before any call', () => {
     '%j is the 404 page, and the API is never called',
     async (draftId) => {
       await expect(readDraftRoute(draftId)).resolves.toEqual({ kind: 'not-found' })
-      await expect(enterDraftRoute(draftId)).rejects.toThrow('404')
+      await expect(enterDraftRoute(draftId, 'edit')).rejects.toThrow('404')
       await expect(draftRouteMetadata(draftId, createMetadata)).resolves.toBe(notFoundMetadata)
+      expect(state.request).toBeUndefined()
+    },
+  )
+})
+
+describe('an id in another spelling', () => {
+  const id = '01JF0VA11DAT10N0000000D001'
+
+  plain.for([
+    ['lower case', id.toLowerCase()],
+    ['mixed case', '01jf0VA11DAT10N0000000d001'],
+  ] as const)(
+    'in %s goes, permanently, to the same step of the upper-case id, and the API is never called',
+    async ([, spelled]) => {
+      await expect(readDraftRoute(spelled)).resolves.toEqual({ kind: 'respelled', draftId: id })
+      await expect(enterDraftRoute(spelled, 'edit')).rejects.toThrow(
+        `permanent redirect /create/${id}`,
+      )
+      await expect(enterDraftRoute(spelled, 'publish')).rejects.toThrow(
+        `permanent redirect /create/${id}/publish`,
+      )
+      await expect(draftRouteMetadata(spelled, createMetadata)).resolves.toBe(createMetadata)
       expect(state.request).toBeUndefined()
     },
   )
@@ -105,7 +130,7 @@ describe('draft.get through the real router', () => {
       revision: 3,
     })
 
-    const route = await enterDraftRoute(draft.id)
+    const route = await enterDraftRoute(draft.id, 'edit')
 
     expect(route).toEqual({
       kind: 'draft',
@@ -132,7 +157,7 @@ describe('draft.get through the real router', () => {
     state.database = db
     state.session = testSession(await insertUser(db))
 
-    await expect(enterDraftRoute(ulid())).resolves.toEqual({ kind: 'new' })
+    await expect(enterDraftRoute(ulid(), 'edit')).resolves.toEqual({ kind: 'new' })
   })
 
   test.for(['a draft', 'a published post'] as const)(
@@ -146,7 +171,7 @@ describe('draft.get through the real router', () => {
           ? (await insertDraft(db, owner.id)).id
           : (await insertPost(db, owner.id)).draftId
 
-      await expect(enterDraftRoute(id)).rejects.toThrow('404')
+      await expect(enterDraftRoute(id, 'edit')).rejects.toThrow('404')
       await expect(draftRouteMetadata(id, createMetadata)).resolves.toBe(notFoundMetadata)
     },
   )
@@ -159,7 +184,7 @@ describe('draft.get through the real router', () => {
     const draftId = ulid()
     await insertArticle(db, author.id, space.id, { draftId, slug: 'my-hack' })
 
-    await expect(enterDraftRoute(draftId)).rejects.toThrow('redirect /ada/my-hack')
+    await expect(enterDraftRoute(draftId, 'edit')).rejects.toThrow('redirect /ada/my-hack')
   })
 
   test("the author's published short post sends them to the post, by its id", async ({ db }) => {
@@ -169,7 +194,7 @@ describe('draft.get through the real router', () => {
     const draftId = ulid()
     const post = await insertPost(db, author.id, { draftId, slug: null })
 
-    await expect(enterDraftRoute(draftId)).rejects.toThrow(`redirect /ada/${post.id}`)
+    await expect(enterDraftRoute(draftId, 'edit')).rejects.toThrow(`redirect /ada/${post.id}`)
   })
 
   test('a published draft whose author has no username is the 404 page', async ({ db }) => {
@@ -179,14 +204,14 @@ describe('draft.get through the real router', () => {
     const draftId = ulid()
     await insertPost(db, author.id, { draftId })
 
-    await expect(enterDraftRoute(draftId)).rejects.toThrow('404')
+    await expect(enterDraftRoute(draftId, 'edit')).rejects.toThrow('404')
   })
 
   test("signed out, it is the 401 page, with the 401's title", async ({ db }) => {
     state.database = db
     const id = ulid()
 
-    await expect(enterDraftRoute(id)).rejects.toThrow('401')
+    await expect(enterDraftRoute(id, 'edit')).rejects.toThrow('401')
     await expect(draftRouteMetadata(id, createMetadata)).resolves.toBe(unauthorizedMetadata)
   })
 })

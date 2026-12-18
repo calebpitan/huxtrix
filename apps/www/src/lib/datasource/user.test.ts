@@ -3,7 +3,7 @@ import { insertUser } from '@hux/datasource/testing'
 import type { RequestTRPC, TRPCSession } from '@hux/trpc'
 import { testSession } from '@hux/trpc/testing'
 
-import { beforeEach, expect, test as plain, vi } from 'vitest'
+import { beforeEach, describe, expect, test as plain, vi } from 'vitest'
 
 import { test } from '../../../test/database'
 import { ServerCallError } from '../trpc/refusal'
@@ -34,16 +34,18 @@ vi.mock('@/lib/auth/server', () => ({
 vi.mock('../trpc/server', async (importActual) => {
   const actual = await importActual<typeof import('../trpc/server')>()
   return {
-    getServerTRPC: () => {
+    // Counted: a name that is no username must not reach the caller.
+    getServerTRPC: vi.fn(() => {
       state.request ??= actual.getServerTRPC()
       return state.request
-    },
+    }),
   }
 })
 
 beforeEach(() => {
   state.session = null
   state.request = undefined
+  vi.mocked(getServerTRPC).mockClear()
 })
 
 // The caller is built once with the first database it reads, so every test here uses the
@@ -109,4 +111,28 @@ test("getUserByUsername leaves nothing in the request's query client, found or n
 
   // A query there would be dehydrated for the browser, and a rejected one logged by Next.
   expect(getServerTRPC().queryClient.getQueryCache().getAll()).toEqual([])
+})
+
+describe('getUserByUsername asks nothing for a name no account can hold (#77)', () => {
+  plain.each(['bookmarks', 'Settings', 'REWARDS', 'notifications', 'robots.txt'])(
+    'the reserved path %s is nobody, with no procedure call',
+    async (username) => {
+      expect(await getUserByUsername(username)).toBeNull()
+      expect(getServerTRPC).not.toHaveBeenCalled()
+    },
+  )
+
+  plain.each(['@ada', 'a'.repeat(5_000), 'ada\u0000'])(
+    'an impossible username is nobody, with no procedure call',
+    async (username) => {
+      expect(await getUserByUsername(username)).toBeNull()
+      expect(getServerTRPC).not.toHaveBeenCalled()
+    },
+  )
+
+  test('an unreserved unknown name is looked up once', async ({ db }) => {
+    state.database = db
+    expect(await getUserByUsername('nobodyhere')).toBeNull()
+    expect(getServerTRPC).toHaveBeenCalledTimes(1)
+  })
 })
