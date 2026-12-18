@@ -1,5 +1,7 @@
 import { BODY_FORMAT, DRAFT_BODY_MAX_DEPTH } from '@hux/content'
 
+import type { ImageListing } from '@/lib/uploads/images'
+
 import { type DraftBodyIssue, type DraftCopy, initialDraft } from './draft-store'
 import { serializePlateBody } from './draft-text'
 
@@ -22,7 +24,18 @@ export interface LoadedDraft {
   rewardsEnabled: boolean
   coverAssetId: string | null
   media: string[]
+  /**
+   * The draft's ready images as `asset.listForDraft` answered them when the page loaded, or `null`
+   * when they could not be read (no storage, a fault): every image is then unknown, never missing.
+   */
+  images: LoadedImages | null
 }
+
+/**
+ * The listing the session's images resolve stored ids against: `complete` is `false` when the
+ * server cut the list, so an id not in it may still be the draft's.
+ */
+export type LoadedImages = ImageListing
 
 export type LoadedBody = { body: string; issue: null } | { body: ''; issue: DraftBodyIssue }
 

@@ -177,11 +177,14 @@ What each failure leaves, and what clears it:
 | Killed after C6, before C7              | pending row with a key, and its images object     | the retry; otherwise the cleanup deletes both    |
 | Killed after C7, before C8              | ready row, and a private `u/` object              | the lifecycle rule                               |
 
-**`asset.listForDraft({ draftId })`**, a protected query: the author's ready images of the draft,
-oldest first, at most `LIST_FOR_DRAFT_LIMIT` (200), in the same shape `confirm` answers. Another
-author's draft and a draft with no row give the same empty list.
+**`asset.listForDraft({ draftId })`**, a protected query: `{ images, complete }`. `images` are the
+author's ready images of the draft, oldest first, at most `LIST_FOR_DRAFT_LIMIT` (200), in the same
+shape `confirm` answers. The query asks the database for one more row than the limit: `complete` is
+`true` when that row is absent, and `false` when the list was cut, so a client never takes an id
+past the limit for a deleted image. Another author's draft and a draft with no row give the same
+empty, complete list. (`complete` was added by #76.)
 
-**What a client sees.** `confirm` and `listForDraft` answer
+**What a client sees.** `confirm` and each image of `listForDraft` carry
 `{ id, url, contentType, byteSize, width, height, animated }`, with `url` on the image host. The
 object key, the owner, the draft, and the refusal never leave the server.
 
@@ -334,8 +337,15 @@ nothing is ever written into a document when an upload finishes.
 `savedRef(ref)` is what a save writes: `{ assetId }` for a stored or unknown image and for an upload
 once it is ready, nothing for the rest. `dropsOnPaste(ref)` is true for a foreign upload and a
 missing image. When an upload becomes ready, `onBodyChanged` is called: the body's saved form
-changed though no node did. The page's listing can be replaced with `setListing`. `dispose()` stops
-every upload of the session.
+changed though no node did. The page's listing can be replaced with `setListing`.
+
+**The images come with the draft.** `/create/<id>` reads a stored draft with `draft.get`, then calls
+`asset.listForDraft` in process for the same request, and hands `{ id, url, width, height }` of each
+image and `complete` to the editor as `LoadedDraft.images` (the listing the session's images take).
+When the list cannot be read (no storage, or a fault, which is logged; `storage-unavailable` is not)
+`images` is `null`, and the page still opens: the words come without their pictures, and every
+stored image is `unknown`, so a save keeps it. A new id (`{ kind: 'new' }`) has no listing to read.
+`dispose()` stops every upload of the session.
 
 **The draft gate.** An upload waits for its draft at a `DraftGate`.
 [`draft-gate.ts`](../../apps/www/src/lib/uploads/draft-gate.ts) builds one over #71's draft session

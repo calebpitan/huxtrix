@@ -77,6 +77,7 @@ describe('copyFromLoaded', () => {
     rewardsEnabled: false,
     coverAssetId: '01JF000000000000000000000C',
     media: ['01JF000000000000000000000M'],
+    images: null,
   }
 
   test('every field lands where the editor reads it; the asset ids are kept apart', () => {
