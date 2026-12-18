@@ -2,11 +2,12 @@ import { inspect } from 'node:util'
 
 import { type DatabaseSession, sql, ulid } from '@hux/datasource'
 import { insertDraft, insertUser } from '@hux/datasource/testing'
+import { getLogger } from '@hux/logger'
+import { captureLogs } from '@hux/testing/logs'
 
 import { describe, expect, onTestFinished } from 'vitest'
 
 import { test } from '../../../../test/database'
-import { captureLogs } from '../../../../test/logs'
 import {
   createTestCaller,
   draftSave,
@@ -56,7 +57,7 @@ describe('draft.save keeps an author’s words out of logs and answers', () => {
           `ALTER TABLE drafts ADD CONSTRAINT ck_test_marker CHECK (${column}::text NOT LIKE '%MARKER%')`,
         ),
       )
-      const logs = captureLogs()
+      const logs = captureLogs(getLogger())
 
       const error = await caller.draft.save(draftSave(ulid(), { changes: markedChanges })).then(
         () => undefined,
@@ -76,7 +77,7 @@ describe('draft.save keeps an author’s words out of logs and answers', () => {
   test('when the input is refused, the id is malformed, or the save is stale', async ({ tx }) => {
     const { user, caller } = await callerOf(tx)
     const draft = await insertDraft(tx, user.id, { revision: 3 })
-    const logs = captureLogs()
+    const logs = captureLogs(getLogger())
 
     // One after the other: the caller's saves share the test transaction's connection.
     const errors: unknown[] = []
@@ -105,7 +106,7 @@ describe('draft.save keeps an author’s words out of logs and answers', () => {
   test('over HTTP: an unknown space, refused input and a stale save', async ({ db }) => {
     const user = await insertUser(db)
     const draft = await insertDraft(db, user.id, { revision: 3 })
-    const logs = captureLogs()
+    const logs = captureLogs(getLogger())
 
     const read = await fetchTRPC(
       trpcBatchRequest([
@@ -145,7 +146,7 @@ describe('draft.save completes at debug', () => {
     tx,
   }) => {
     const { caller } = await callerOf(tx)
-    const logs = captureLogs()
+    const logs = captureLogs(getLogger())
 
     await caller.draft.save(draftSave(ulid(), { changes: markedChanges }))
 

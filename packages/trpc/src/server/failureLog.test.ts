@@ -4,7 +4,7 @@ import { TRPCError } from '@trpc/server'
 import { Cause } from 'effect'
 import { describe, expect, test } from 'vitest'
 
-import { describeFailure, framesOf, safeIssues } from './failureLog'
+import { describeFailure, safeIssues } from './failureLog'
 import { mapEffectError } from './mapEffectError'
 
 const SECRET = 'an author’s words'
@@ -46,17 +46,6 @@ describe('describeFailure', () => {
     expect(summary.failure[2]?.frames?.length).toBeGreaterThan(0)
   })
 
-  test.for([
-    ['ECONNREFUSED', 'ECONNREFUSED'],
-    ['40P01', '40P01'],
-    ['a sentence', undefined],
-    ['lower_case', undefined],
-    ['A'.repeat(41), undefined],
-  ] as const)('keeps the code %s only when it is a short code token', ([code, kept]) => {
-    const error = Object.assign(new Error('x'), { code })
-    expect(describeFailure(error, { frames: false }).failure[0]?.code).toBe(kept)
-  })
-
   test('reads the failures of an Effect cause a server fault was mapped from', () => {
     const fault = mapEffectError(
       Cause.combine(Cause.fail(new PostgresError(SECRET)), Cause.die(new RangeError(SECRET))),
@@ -69,17 +58,6 @@ describe('describeFailure', () => {
       ['PostgresError', 'fail'],
       ['RangeError', 'die'],
     ])
-  })
-
-  test('bounds the chain, even when it loops', () => {
-    let error = new Error('bottom')
-    for (let i = 0; i < 50; i++) error = new Error(`level ${i}`, { cause: error })
-    expect(describeFailure(error, { frames: false }).failure).toHaveLength(6)
-
-    const loop = new Error('a')
-    const other = new Error('b', { cause: loop })
-    loop.cause = other
-    expect(describeFailure(loop, { frames: false }).failure).toHaveLength(2)
   })
 
   test('logs at most ten issues, with the total, and no record key', () => {
@@ -122,22 +100,6 @@ describe('safeIssues', () => {
       true,
     )
     expect(issue).toEqual({ code: 'unrecognized_keys', path: [], message: 'Unrecognized key' })
-  })
-})
-
-describe('framesOf', () => {
-  test('gives the frames after a message that spans lines', () => {
-    const error = new Error(`first line\n    at ${SECRET}\nlast line`)
-    const frames = framesOf(error) ?? []
-    expect(frames.length).toBeGreaterThan(0)
-    expect(frames.join('\n')).not.toContain(SECRET)
-    expect(frames.length).toBeLessThanOrEqual(8)
-  })
-
-  test('gives no frames when the stack does not hold the message', () => {
-    const error = new Error('real')
-    error.stack = `Error: ${SECRET}\n    at somewhere`
-    expect(framesOf(error)).toBeUndefined()
   })
 })
 

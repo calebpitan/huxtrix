@@ -15,20 +15,24 @@
     }
   },
   "scripts": {
-    "dev": "yarn p:dev",
+    "dev": "yarn build:watch",
     "brl": "yarn p:brl",
-    "build": "yarn p:build",
-    "build:watch": "yarn p:build:watch",
+    "build": "yarn p:build -p tsconfig.build.json",
+    "build:watch": "yarn p:build:watch -p tsconfig.build.json",
     "lint": "yarn p:lint",
     "lint:fix": "yarn p:lint:fix",
+    "test": "yarn p:test",
     "typecheck": "yarn p:typecheck"
   },
   "dependencies": {
     "@auth/drizzle-adapter": "^1.11.3",
     "@hux/datasource": "workspace:^",
+    "@hux/logger": "workspace:^",
     "next-auth": "5.0.0-beta.32"
   },
   "devDependencies": {
-    "@hux/eslint": "workspace:^"
+    "@hux/eslint": "workspace:^",
+    "@hux/testing": "workspace:^",
+    "vitest": "^5.1.2"
   }
 }

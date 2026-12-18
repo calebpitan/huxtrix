@@ -283,7 +283,10 @@ call writes no line when it succeeds. Its failures are logged as any other.
 `publicProcedure` writes one log line per failed call: a warning for a client error, an error for a
 server fault. The handler's `onError` skips an error that line already recorded. The line is built
 by [`failureLog.ts`](../../packages/trpc/src/server/failureLog.ts) and holds what an author typed
-nowhere, whatever failed:
+nowhere, whatever failed. The walk down the cause chain is `describeChain` from
+`@hux/logger/failure`, shared with the sign-in lines (see [Logger](logger.md), Failure lines);
+`failureLog.ts` adds the tRPC code, the status, the reason, the failures of an Effect cause, and
+zod's issues:
 
 - It never holds a message, a failed query's statement or parameters, a Postgres `detail` or
   `where`, or a stack's header. Each of those can quote the input. The error object is never handed

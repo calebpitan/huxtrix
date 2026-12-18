@@ -17,7 +17,8 @@ run_barrelsby() {
 # Test files, shared test suites (`*.contract.ts`), and the testing helpers are never re-exported from a package's barrels
 TEST_EXCLUDES=(-e '\.(test|contract)\.tsx?$' -e '(^.*\/testing\/.*$)')
 
-run_barrelsby "$INIT_CWD/src" -D -l all -q -S -e '(^.*\/react\/.*$)' "${TEST_EXCLUDES[@]}"
+# A module under `internal/` is imported by its own package only, never re-exported
+run_barrelsby "$INIT_CWD/src" -D -l all -q -S -e '(^.*\/react\/.*$)' -e '(^.*\/internal\/.*$)' "${TEST_EXCLUDES[@]}"
 
 if [ -d "$INIT_CWD/src/react" ]; then
     run_barrelsby "$INIT_CWD/src/react" -D -l all -q -S "${TEST_EXCLUDES[@]}"
