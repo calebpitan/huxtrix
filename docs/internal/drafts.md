@@ -483,8 +483,8 @@ count, Preview, Save draft, Next or Post), the sidebar shows no panel, the app b
 Cancel or Back, the controller's `save` and `post` handlers do nothing, and `/create/<id>/publish`
 goes to `/create/<id>` (as a short post's does), with nothing beside it meanwhile. Each of those
 could otherwise write over a body the page never read. Autosave reads the same decision: such a
-session gets no save queue, no save, no leave warning and no save status (see "Autosave"). The copy lives in
-[`DraftBodyUnreadable.tsx`](../../apps/www/src/app/create/DraftBodyUnreadable.tsx).
+session gets no save queue, no save, no leave warning and no save status (see "Autosave"). The copy
+lives in [`DraftBodyUnreadable.tsx`](../../apps/www/src/app/create/DraftBodyUnreadable.tsx).
 
 The body crosses to the browser as the stored node array, not as a JSON string. Measured with a 500
 KB body: the array is 500,011 bytes in the payload, the string 566,681 (12% more, from the escaped
@@ -599,14 +599,15 @@ editor about to be replaced:
 when work would be lost, in any of the layout's drafts:
 
 - Closing or reloading the tab: the browser's own prompt when `store.leaveRisk('close')`: a
-  session's `leaveRisk()` (failed, offline, stopped, a change behind a request, or a request over
-  the budget), or every session's pending bytes together over the 64 KiB budget. Otherwise the
-  `pagehide` and `visibilitychange` flush sends what is unsaved, with keepalive.
+  session's `leaveRisk()` (offline now, even before the queue has tried to send; failed, offline,
+  stopped, a change behind a request, or a request over the budget), or every session's pending
+  bytes together over the 64 KiB budget. Otherwise the `pagehide` and `visibilitychange` flush sends
+  what is unsaved, with keepalive.
 - Leaving the create routes in the app: the dialog when `store.leaveRisk('navigate')`: a session
-  whose queue cannot send by itself (`sendBlocked()`: failed, offline, stopped, or a request that
-  would stop). The page stays alive, so the budget does not apply. Its "Try again" calls
-  `store.flushAll()` for every draft and lets the author go once all are saved; otherwise it says
-  "Still could not save." and stays. "Leave anyway" lets go.
+  whose queue cannot send by itself (`sendBlocked()`: offline now, failed, offline, stopped, or a
+  request that would stop). The page stays alive, so the budget does not apply. Its "Try again"
+  calls `store.flushAll()` for every draft and lets the author go once all are saved; otherwise it
+  says "Still could not save." and stays. "Leave anyway" lets go.
 - Otherwise the guard lets go and the layout unmounts. `store.disableSaving` then sends each unsaved
   draft at once, keeps its retries with the queue's backoff for at most `SAVE_AFTER_LEAVE_MS` (60
   s), and drops it; a settled queue is dropped at once. Nothing tells the author how those end: they
@@ -614,24 +615,74 @@ when work would be lost, in any of the layout's drafts:
 
 The header's Save draft button calls the same `store.flushAll()`.
 
-**A body the editor could not open** (`bodyIssue`) is never saved by any path: the session makes no
-queue (`saveQueue` is `null`), so autosave sends nothing, `flushAll` answers `body-issue`, and the
-flush on leave has nothing to send. An edit to such a draft is an unsaved change, so leaving asks.
+**How the flush on closing the tab ends.** Every save goes with keepalive first (see "Limits" for
+why), and the tab's record of saved revisions (`saved-revisions.ts`, in `sessionStorage`) is what
+the next visit of the tab reads, through `decideCopy`. A save marks the record unsettled at the
+revision it was built on, so a later page waits for a newer copy even when the page that sent it
+never recorded the draft's load.
+
+| The flush                                 | Asked first? | Left for the next visit                      | What the next visit does                                                                     |
+| ----------------------------------------- | ------------ | -------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| sent and answered                         | no           | nothing: the record holds the new revision   | loads the copy at once                                                                       |
+| sent, the page gone before the answer     | no           | the record, unsettled at the base revision   | reads again (up to three times, about 2 s) until a newer copy holds the save, then loads it  |
+| too large for keepalive (sent without it) | yes          | the same as above; the page going cancels it | reads again, then loads the stored copy and resets the record: the edit is lost (#73's case) |
+| offline                                   | yes          | nothing was sent; the record is as it was    | loads the stored copy at once: the edit is lost (#73's case)                                 |
+
+All four are pinned in `draft-store.saving.test.ts` ("how the flush on closing the tab ends"); the
+fallback without keepalive in `draft-save-transport.test.ts`.
+
+**Coming back to a draft within the 60 s.** A session left with something unsaved by `disableSaving`
+is filed in the tab's handover (`draft-handover.ts`) under its id while it retries. The next create
+layout's store takes it over when it opens that id (`DraftStore.open` and `get`): the retry window
+is cancelled, the session saves through the new store, and its draft wins over the server's copy, as
+any session with unsaved changes does. So the draft keeps one queue in the tab: an old save in
+flight is answered first, and the author's new edits go after it on the revision it confirmed. No
+second queue can send a save the first has made stale, and no edit is dropped. A session that
+settles in the window leaves the handover; a new draft that has no id yet is not handed over
+(`/create` starts a new draft anyway).
+
+**A draft the page cannot open** (`isDraftOpenable(snapshot)` is false: its `bodyIssue` is set) is
+inert for autosave too. `useDraftOpenable()` reads the same function, so there is one decision. The
+session makes no queue (`saveQueue` is `null`), so nothing saves it: not autosave, not `flushAll`,
+not the flush on leave. It has no unsaved changes, no leave warning, and no save status
+(`useSaveStatus()` is `null`), and `ensureStored` rejects with `not-openable`. Pinned at the store
+level in `draft-store.saving.test.ts`.
 
 **What the header says** comes from the queue only: `useSaveStatus()` reads the session's
 `snapshot.save`, which mirrors the queue's status, and `draft-save-copy.ts` words it. A draft with
-no queue yet is `saved` when the server holds it, `new` otherwise.
+no queue yet is `saved` when the server holds it, `new` otherwise. The editor's header shows the
+word before the counts (`SAVE_STATUS_WORDS`: Saving…, Saved, Could not save), the publish header
+shows it alone (`PUBLISH_STATUS_TEXT`). [`SaveAlert`](../../apps/www/src/app/create/SaveAlert.tsx),
+under both headers, says why saving stopped at every width, with Try again for a stop the author can
+lift, a Sign in link (new tab) when signed out, and, for a published draft, a link to the draft's
+address, which the server answers with the post. Below `lg`, where the header is hidden, it also
+says a failed or an offline save (hidden by CSS from `lg` up, so the server renders the same). The
+app bar, the primary button, Preview and Back to editing link to `useDraftPaths()`.
+
+**Storing a draft before an upload (#76).** `session.ensureStored({ signal })` resolves with
+`{ id, revision }` at once for a draft the server holds. Otherwise it asks the queue for a first
+save now (`requestStored`), without the delay and even with nothing in the draft, carrying what a
+first save carries (never `coverAssetId` or `media`). It waits through retries and offline. It
+rejects with a `DraftNotStoredError` whose `reason` is the stop reason when the queue stops, or
+`not-openable` / `saving-off`; with an `AbortError` when `signal` aborts or the queue is dropped
+(`disposeQueue`). Calls while one waits share it; a call after a rejection asks again (a stop that
+Try again lifts is lifted). To follow a draft that is not stored yet, a caller reads
+`session.getSnapshot()`: `draftId` (`null` until the first save is answered) and `save` (the queue's
+status: `phase`, and `reason` when stopped; `null` until the session has a queue), and listens with
+`session.subscribe`.
 
 **Stops before the conflict view.** A deleted draft (`draft-not-found`), a published one
 (`draft-published`), and a conflict stop the queue with the copy in `STOP_REASON_COPY`. The editor
 keeps the text, nothing is recreated, and leaving asks. The conflict view is #72's.
 
-**Tests.** `draft-store.saving.test.ts` (the queue per session, what a save carries, the three
-`bodyIssue` paths, leaving, starting over), `draft-save-queue.test.ts` (`sendBlocked`,
-`pendingBytes`, `dispose`), `draft-address.test.ts`, `DraftRouteScope.test.tsx`,
-`DraftAutosave.test.tsx`, `navigation-guard.test.tsx`, and `draft-save.real.test.ts`, which runs the
-store against the route handler and Postgres: a new draft created at its minted id, a draft with a
-cover and a gallery keeping both, and the stops for a deleted and a published draft.
+**Tests.** `draft-store.saving.test.ts` (the queue per session, what a save carries, a draft the
+page cannot open, leaving and how the close flush ends, starting over, `ensureStored`, coming back
+within the 60 s), `save-status.test.tsx` (the header words, the alert, the address of the routes),
+`draft-save-queue.test.ts` (`sendBlocked`, `pendingBytes`, `dispose`), `draft-address.test.ts`,
+`DraftRouteScope.test.tsx`, `DraftAutosave.test.tsx`, `navigation-guard.test.tsx`, and
+`draft-save.real.test.ts`, which runs the store against the route handler and Postgres: a new draft
+created at its minted id, a draft with a cover and a gallery keeping both, and the stops for a
+deleted and a published draft.
 
 ### What may leave the server
 
@@ -740,8 +791,9 @@ constraint's name.
   deletes them.
 - The schema keeps copies of the `@hux/content` limits; a test, not an import, keeps them equal.
 - Drafts held in memory last as long as the create layout. Leaving `/create` and coming back, or a
-  refresh, starts from the server's copies. The back button inside create shows a draft as the
-  author left it, from memory.
+  refresh, starts from the server's copies, except a draft left with something unsaved less than 60
+  s ago in the same tab, which is taken over as the author left it. The back button inside create
+  shows a draft as the author left it, from memory.
 - After the author leaves the create routes in the app, an unsaved draft is sent at once and retried
   with the queue's backoff for at most 60 s (`SAVE_AFTER_LEAVE_MS`), then dropped. Nobody is told
   how that ends: the author is on another page. A save that still fails is lost from the page; this
@@ -753,7 +805,12 @@ constraint's name.
   A body over about 60 KiB is the usual cause.
 - Every save is sent with keepalive first, also while the page stays (a request in flight when the
   tab closes then completes). A save over the budget goes again at once without keepalive, so the
-  budget never holds a save back while the page is open.
+  budget never holds a save back while the page is open. The plan sent only the flush on hide with
+  keepalive; that misses the common case, a save already in flight when the tab closes: the queue
+  sends one request at a time, so the flush has nothing new to send and the ordinary request would
+  be cancelled. The refusal over the budget comes from the link before anything is sent, so the
+  fallback costs no round trip.
 - Choosing Post on an article and typing in the composer replaces the article's body; it is not kept
   aside.
-- Edits to a draft whose body could not be opened are never saved. Leaving asks.
+- A draft whose body could not be opened is never saved, and the page offers no control that edits
+  it.

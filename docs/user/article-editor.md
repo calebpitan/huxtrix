@@ -62,7 +62,9 @@ On a wide window, a header sits at the top of that column.
   shows the title, the subtitle, and the writing as they read. The button changes to Edit. Save
   draft and Next stay.
 - Save draft has no fill until you point at it. It saves at once every draft you have open in
-  Create. The status line shows Saved, with a green dot, while what you see is what is stored.
+  Create. The status line shows Saving… while a save is on its way, Saved, with a green dot, while
+  what you see is what is stored, and Could not save when a save failed, you are offline, or saving
+  stopped.
 - Next is a filled button with an arrow after the word. It opens the publish page. Coming back still
   shows what you typed. That page is described in [Publish](publish.md).
 
@@ -96,18 +98,27 @@ to `/create/` and the draft's id, without reloading, and the cursor stays where 
 opens the draft again later. A title, a subtitle, a tag, or some writing is enough to save; a space
 or an option alone is not.
 
+When saving stops, a notice under the header says why: the draft is too long, it was changed
+elsewhere, it was deleted or published, or you were signed out. When you were signed out, Sign in
+opens a new tab; sign in there, then choose Try again. A published draft's notice links to the post.
+On a narrow window the notice also says when a save failed or you are offline.
+
 Leaving Create asks only when something could not be saved: the last save failed, you are offline,
 or the draft was refused. Try again saves every open draft and then leaves. Leave anyway leaves
 without the unsaved changes. Otherwise you leave at once and the changes are sent as you go. Closing
 or reloading the tab asks, with the browser's own question, only when a change might not reach the
 server in time. Moving between Create and the publish page keeps the draft and does not ask.
 
+Coming back to a draft within a minute of leaving it with changes still unsent shows it as you left
+it, and those changes are saved together with what you type next.
+
 Following the Create link again after a draft was saved starts a new, empty draft. The saved one
 stays at its own address.
 
 A saved draft whose text this page can’t read opens to a notice instead of the editor: “Your title
 can’t be opened here”, and that nothing has been changed. The page then offers only Cancel, so
-nothing you do there can change the draft. Its publish page takes you back to the notice.
+nothing you do there can change the draft. Its publish page takes you back to the notice. It shows
+no save status and leaving it never asks, since nothing there is saved.
 
 ## Decisions
 

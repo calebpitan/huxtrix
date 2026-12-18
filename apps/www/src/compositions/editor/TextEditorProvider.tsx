@@ -2,6 +2,7 @@
 
 import { type RefObject, createContext, use, useState, useSyncExternalStore } from 'react'
 
+import { getTabHandover } from './draft-handover'
 import type { DraftSaveStatus } from './draft-save-queue'
 import {
   type Draft,
@@ -13,6 +14,7 @@ import {
   type EditorMode,
   draftEditorId,
   initialDraft,
+  isDraftOpenable,
 } from './draft-store'
 
 export type { Draft, DraftKey, DraftType, DraftVisibility, EditorMode } from './draft-store'
@@ -29,11 +31,6 @@ export interface TextEditorContextType {
   draftRef: RefObject<Draft>
   /** The session itself, for the save status and the flush. */
   session: DraftSession
-  /**
-   * The server holds everything the editor holds: the save queue's phase is `saved`. Read from the
-   * queue, the one source; `useSaveStatus()` gives the whole status.
-   */
-  saved: boolean
   updateDraft: (partial: Partial<Draft>) => void
   setContent: (body: string) => void
   toggleMode: () => void
@@ -114,11 +111,13 @@ export function useTextEditor() {
 
 /**
  * The save status of the nearest scope's draft: the one source of what the header says about
- * saving. A draft with no queue yet is `saved` when the server holds it and `new` otherwise.
+ * saving. A draft with no queue yet is `saved` when the server holds it and `new` otherwise. `null`
+ * for a draft the page cannot open: it has no save status.
  */
-export function useSaveStatus(): DraftSaveStatus {
+export function useSaveStatus(): DraftSaveStatus | null {
   const { session } = useTextEditor()
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot)
+  if (!isDraftOpenable(snapshot)) return null
   if (snapshot.save) return snapshot.save
   return snapshot.revision > 0
     ? { phase: 'saved', revision: snapshot.revision, unsaved: false }
@@ -167,7 +166,7 @@ export function TextEditorProvider({ children }: TextEditorProviderProps) {
     const activeRef: ActiveSessionRef = { current: null }
     return {
       controller: new TextEditorController(),
-      store: new DraftStore(),
+      store: new DraftStore({ handover: getTabHandover() }),
       activeRef,
       activeDraftRef: {
         get current() {

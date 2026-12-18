@@ -145,6 +145,8 @@ export function saveAlertCopy(
 
 export const TRY_AGAIN_LABEL = 'Try again'
 export const SIGN_IN_LABEL = 'Sign in'
+/** The link beside a published draft's alert: the draft's address takes the author to the post. */
+export const OPEN_POST_LABEL = 'Open the post'
 
 /** The dialog shown when leaving the create routes would lose changes no save can send now. */
 export const LEAVE_DIALOG_COPY = {

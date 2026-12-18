@@ -88,9 +88,6 @@ function DraftScopeSession({ draftId, loaded, initial, page = false, children }:
       draft: snapshot.draft,
       draftRef: session.draftRef,
       session,
-      saved: snapshot.save
-        ? snapshot.save.phase === 'saved'
-        : snapshot.revision > 0 && !session.hasUnsavedChanges,
       updateDraft: session.updateDraft,
       setContent: session.setContent,
       toggleMode: session.toggleMode,
