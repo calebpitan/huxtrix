@@ -222,6 +222,77 @@ address the module did not make alone. ESLint's `no-restricted-properties` forbi
 `previews.test.tsx` scans every folder, the ones ESLint skips (`components/editor`, `components/ui`)
 included. The tests count both calls and expect as many revokes as previews.
 
+**The upload machine.** Plain TypeScript in
+[`apps/www/src/lib/uploads/session.ts`](../../apps/www/src/lib/uploads/session.ts), with no React
+and no editor: `createUploadSession({ transport, draft, network, queue, onReady })` answers
+`add(file)` (a per-load `uploadId`), `state(id)`, `retry(id)`, `cancel(id)`, `imageLoaded(id)`,
+`subscribe`, and `dispose()`, which another module can call when the session ends (#74 needs it).
+Every outside thing is injected (the three calls, the draft, the network, the clock), so the tests
+drive it with fake timers.
+
+An image goes through `checking`, `waiting-for-draft`, `queued`, `uploading` (with `progress`),
+`processing`, then `ready` (`assetId`, `src`, `width`, `height`), `failed` (`reason`, `message`,
+`retryable`), or `canceled`. `uploadActions(state)` gives its buttons: Remove always; Retry for a
+retryable failure, a canceled upload (an undo brings the node back canceled, and Retry starts it
+again), and the draft stops that the table below marks.
+
+- **Checks first.** The size against `MAX_UPLOAD_BYTES` and the type from the first `SNIFF_BYTES`,
+  both from `@hux/content`. The sniffed type is what `createUpload` declares. Nothing is sent for a
+  file that fails them.
+- **The draft first.** An upload waits for the draft's id (`DraftGate`, from #71's save queue) and
+  holds no slot while it waits.
+- **Three at once in a tab.** `tabUploadQueue()` in
+  [`queue.ts`](../../apps/www/src/lib/uploads/queue.ts), first come first served, shared by every
+  session. A slot is held from `createUpload` to the confirm's answer, and given back on cancel and
+  on `dispose()`.
+- **A budget of 3 `createUpload` calls per automatic run.** Retries after a failure (1 s, then 3 s),
+  new addresses after a refused PUT (403), and addresses that answer with under 15 s left all count;
+  past 3 the image fails with `network`. A refusal is not retried. A Retry by hand starts a new run
+  with a new budget, and reuses the open upload while its address has 15 s left: it sends the bytes
+  again, or only confirms again if they arrived.
+- **PUT.** At most 3 per run (1 s, then 3 s apart). A 403 opens a new address; another 4xx fails.
+- **Confirm.** Each call has 70 s; `createUpload` 15 s. `asset-busy` and failures on the way are
+  asked again after 2, 4, 8, 16, then every 30 s, each moved by up to 20% either way, for 180 s of
+  online time; then `confirm-timeout`. `asset-upload-missing` sends the bytes again. A refusal of
+  the image ends the run.
+- **Offline.** No call and no wait runs while the browser is offline; a wait resumes where it
+  stopped, and time offline does not count toward the confirm's 180 s. A clock that jumps is checked
+  at the next step: a PUT is never started on an address with under 15 s left, and a confirm that is
+  due is still sent once before the window is called over.
+- **Ready.** `onReady` is called once, so the session's owner marks the body changed. The preview
+  stays until `imageLoaded(id)`.
+- **The secret.** The signed address stays in the session's own variables. No state, message, or
+  error holds it; the tests serialize every state of a good run, a refused PUT, and a refused
+  confirm and look for it.
+
+What a failed image says ([`outcomes.ts`](../../apps/www/src/lib/uploads/outcomes.ts),
+`FAILURE_OUTCOMES`). The limits are named through `IMAGE_LIMIT_TEXT`; a test fails when a message
+types a number of its own.
+
+| Reason                                                                                                   | Retry |
+| -------------------------------------------------------------------------------------------------------- | ----- |
+| `not-an-image`, `too-large` (the browser's checks)                                                       | no    |
+| `asset-not-an-image`, `asset-type-mismatch`, `asset-too-large`, `asset-too-many-pixels`                  | no    |
+| `asset-too-wide-or-tall`, `asset-too-many-frames`, `asset-animation-too-large`, `asset-type-not-allowed` | no    |
+| `draft-not-found`                                                                                        | no    |
+| `asset-upload-expired`, `asset-not-found`, `asset-processing-timeout`, `storage-unavailable`             | yes   |
+| `upload-limit-reached`, `signed-out` (a 401)                                                             | yes   |
+| `network`, `confirm-timeout`, `server` (anything else)                                                   | yes   |
+
+What an image waiting for its draft says (`WAIT_OUTCOMES`). Remove is always offered; Retry asks for
+the first save again. The image goes on by itself as soon as the draft has an id.
+
+| The draft             | The image says                                                         | Retry |
+| --------------------- | ---------------------------------------------------------------------- | ----- |
+| saving                | Saving the draft first…                                                | no    |
+| retrying the save     | Couldn't save the draft yet. Trying again…                             | no    |
+| offline               | You're offline. The image uploads when you're back.                    | no    |
+| `draft-limit-reached` | You have too many drafts. Delete one, then retry to upload this image. | yes   |
+| `signed-out`          | Sign in again to upload this image.                                    | yes   |
+| `draft-too-large`     | The draft is too large to save. Shorten it and the image uploads.      | no    |
+| `draft-body-invalid`  | The draft can't be saved, so this image can't upload.                  | no    |
+| any other stop        | The draft couldn't be saved. Retry to upload this image.               | yes   |
+
 ### The cleanup
 
 `cleanupAssets` ([`usecases/asset/cleanup.ts`](../../packages/trpc/src/usecases/asset/cleanup.ts))
