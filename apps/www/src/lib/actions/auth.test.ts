@@ -49,6 +49,26 @@ function captureActionLogs() {
 }
 
 describe('emailSignInAction', () => {
+  test('refuses a value that is not an email without logging or answering it', async () => {
+    // What a visitor types into the email field by mistake, a password among it, is refused here.
+    vi.mocked(signIn).mockClear()
+    const data = new FormData()
+    data.set('email', `${MARKER} is not an email`)
+    data.set('redirectTo', `/${MARKER}`)
+    const logs = captureActionLogs()
+
+    const state = await emailSignInAction(initialState, data)
+
+    expect(signIn).not.toHaveBeenCalled()
+    expect(state.success).toBe(false)
+    expect(state.errors.email?.length).toBeGreaterThan(0)
+    expect(JSON.stringify(state)).not.toContain(MARKER)
+    expect(logs.text()).not.toContain(MARKER)
+    expect(logs.levels.warn.mock.calls.map(([message]) => message)).toEqual([
+      'email sign in validation failed',
+    ])
+  })
+
   test('answers and logs an error of its own without its message', async () => {
     vi.mocked(signIn).mockRejectedValueOnce(new TypeError(`cannot sign in ${EMAIL}`))
     const logs = captureActionLogs()
