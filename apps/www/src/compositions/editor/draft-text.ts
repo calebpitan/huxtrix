@@ -1,4 +1,5 @@
 import { readingMinutes } from '@hux/content'
+
 import { KEYS } from 'platejs'
 
 function isRecord(value: unknown): value is Record<string, unknown> {

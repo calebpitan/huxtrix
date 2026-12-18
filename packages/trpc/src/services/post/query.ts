@@ -14,7 +14,12 @@ import type { PostReadEntity, ReadableImageEntity } from '../../entities/post'
 import { UserReadEntityMapper } from '../../entities/user'
 import { PostMembersOnlyError } from '../../server/errors/post/members-only'
 import { PostNotFoundError } from '../../server/errors/post/not-found'
-import { AssetRepositoryDep, PostRepositoryDep, PostTagRepositoryDep, StorageDep } from '../injection'
+import {
+  AssetRepositoryDep,
+  PostRepositoryDep,
+  PostTagRepositoryDep,
+  StorageDep,
+} from '../injection'
 import { isStorageConfigured } from '../storage/unconfigured'
 import { findUserByUsername, userNotFoundByUsername } from '../user/query'
 

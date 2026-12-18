@@ -15,6 +15,7 @@ import { getLogger } from '@hux/logger'
 import { describe, expect, onTestFinished, vi } from 'vitest'
 
 import { test } from '../../../../test/database'
+import { type Storage, unconfiguredStorage } from '../../../services/storage'
 import {
   createTestCaller,
   fetchTRPC,
@@ -22,8 +23,6 @@ import {
   testSession,
   trpcQueryRequest,
 } from '../../../testing'
-import { type Storage, unconfiguredStorage } from '../../../services/storage'
-
 
 /** Every key a `post.get` answer may hold. */
 const POST_KEYS = [
