@@ -210,6 +210,18 @@ most 3 in flight), and retry `asset-busy` with backoff. In a batch, one slow con
 every answer of the batch, and a timeout would lose them all; the server refuses a batched confirm,
 so the mistake shows in development. #76 owns the client.
 
+### The editor's uploads
+
+**Previews.** A picked file is drawn from a `blob:` address until its upload is ready. Each one
+holds the file in memory until it is revoked, so one module makes and revokes them all:
+[`apps/www/src/components/images/previews.ts`](../../apps/www/src/components/images/previews.ts).
+`createPreview(file)` answers `{ url, release() }`; `release` revokes once however often it is
+called, and `releasePreview(url)` does the same for a caller that kept only the address, leaving any
+address the module did not make alone. ESLint's `no-restricted-properties` forbids
+`URL.createObjectURL` and `URL.revokeObjectURL` everywhere else in `apps/www/src`, and
+`previews.test.tsx` scans every folder, the ones ESLint skips (`components/editor`, `components/ui`)
+included. The tests count both calls and expect as many revokes as previews.
+
 ### The cleanup
 
 `cleanupAssets` ([`usecases/asset/cleanup.ts`](../../packages/trpc/src/usecases/asset/cleanup.ts))

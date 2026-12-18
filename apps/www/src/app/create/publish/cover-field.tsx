@@ -4,6 +4,7 @@ import { type ChangeEvent, type DragEvent, useRef, useState } from 'react'
 
 import { ImageIcon, X } from 'lucide-react'
 
+import { createPreview } from '@/components/images/previews'
 import { Button } from '@/components/ui/button'
 import { useTextEditor } from '@/compositions/editor'
 import { cn } from '@/lib/utils'
@@ -20,7 +21,7 @@ export function PublishCoverField() {
   function choose(file: File | undefined) {
     if (!file?.type.startsWith('image/')) return
     revokeBlob(coverUrl)
-    updateDraft({ coverUrl: URL.createObjectURL(file) })
+    updateDraft({ coverUrl: createPreview(file).url })
   }
 
   const handleRemoveCover = () => {

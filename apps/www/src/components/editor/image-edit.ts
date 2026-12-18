@@ -1,6 +1,8 @@
 import { KEYS, NodeApi, type Path, type TImageElement } from 'platejs'
 import type { PlateEditor } from 'platejs/react'
 
+import { createPreview, releasePreview } from '@/components/images/previews'
+
 function imageUrl(editor: PlateEditor, path: Path) {
   const node = NodeApi.get(editor, path)
   if (!node || !('url' in node) || typeof node.url !== 'string') return null
@@ -11,7 +13,7 @@ export function removeImage(editor: PlateEditor, path: Path) {
   const url = imageUrl(editor, path)
   if (url === null) return
   editor.tf.removeNodes({ at: path, voids: true })
-  if (url.startsWith('blob:')) URL.revokeObjectURL(url)
+  releasePreview(url)
 }
 
 export function insertImagesAfter(editor: PlateEditor, after: Path, files: File[]) {
@@ -25,7 +27,7 @@ export function insertImagesAfter(editor: PlateEditor, after: Path, files: File[
     images.forEach((file, offset) => {
       const node: TImageElement = {
         type: KEYS.img,
-        url: URL.createObjectURL(file),
+        url: createPreview(file).url,
         children: [{ text: '' }],
       }
       editor.tf.insertNodes(node, { at: [...parent, start + offset], select: false })

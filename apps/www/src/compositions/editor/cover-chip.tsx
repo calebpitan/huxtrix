@@ -4,14 +4,11 @@ import { type ChangeEvent, useRef } from 'react'
 
 import { ImageIcon, X } from 'lucide-react'
 
+import { createPreview, releasePreview } from '@/components/images/previews'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 import { useTextEditor } from './TextEditorProvider'
-
-function revokeBlob(url: string | null) {
-  if (url?.startsWith('blob:')) URL.revokeObjectURL(url)
-}
 
 export function CoverChip() {
   const inputRef = useRef<HTMLInputElement>(null)
@@ -20,8 +17,8 @@ export function CoverChip() {
 
   function choose(file: File | undefined) {
     if (!file?.type.startsWith('image/')) return
-    revokeBlob(coverUrl)
-    updateDraft({ coverUrl: URL.createObjectURL(file) })
+    releasePreview(coverUrl)
+    updateDraft({ coverUrl: createPreview(file).url })
   }
 
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -30,7 +27,7 @@ export function CoverChip() {
   }
 
   const handleRemoveCover = () => {
-    revokeBlob(coverUrl)
+    releasePreview(coverUrl)
     updateDraft({ coverUrl: null })
   }
 

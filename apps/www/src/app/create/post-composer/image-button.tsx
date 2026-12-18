@@ -4,6 +4,7 @@ import { type ChangeEvent, useRef } from 'react'
 
 import { ImageIcon } from 'lucide-react'
 
+import { createPreview } from '@/components/images/previews'
 import { Button } from '@/components/ui/button'
 import { useTextEditor } from '@/compositions/editor'
 
@@ -22,7 +23,7 @@ export function PostImageButton() {
     for (const file of files) {
       if (urls.length >= room) break
       if (!file.type.startsWith('image/')) continue
-      urls.push(URL.createObjectURL(file))
+      urls.push(createPreview(file).url)
     }
     if (urls.length === 0) return
     updateDraft({ media: [...draft.media, ...urls] })
