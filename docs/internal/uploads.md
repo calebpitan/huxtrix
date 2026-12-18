@@ -315,6 +315,37 @@ the first save again. The image goes on by itself as soon as the draft has an id
 | `draft-body-invalid`  | The draft can't be saved, so this image can't upload.                  | no    |
 | any other stop        | The draft couldn't be saved. Retry to upload this image.               | yes   |
 
+**The session's images.** [`images.ts`](../../apps/www/src/lib/uploads/images.ts),
+`createSessionImages`, is the one resolver of an editor session. A body node, a gallery tile, or the
+cover names its image by an `ImageRef` that never changes: `{ assetId }` for an image it came with
+from the server, `{ uploadId }` for a file added in this tab. No reference carries a URL, and
+nothing is ever written into a document when an upload finishes.
+
+`resolve(ref)` answers what to draw:
+
+| Phase     | When                                                                     | Drawn as                                          |
+| --------- | ------------------------------------------------------------------------ | ------------------------------------------------- |
+| `upload`  | an `uploadId` of this session                                            | its upload state (progress, failed, ready …)      |
+| `stored`  | an `assetId` in the page's listing, or confirmed in this session         | its image                                         |
+| `missing` | an `assetId` not in a listing the server said was complete               | gone: removed from the next save                  |
+| `unknown` | an `assetId` not in a cut listing, or with no listing at all             | "can't be shown right now", no Remove, kept saved |
+| `foreign` | an `uploadId` this session never made: another tab, an earlier page load | nothing: dropped                                  |
+
+`savedRef(ref)` is what a save writes: `{ assetId }` for a stored or unknown image and for an upload
+once it is ready, nothing for the rest. `dropsOnPaste(ref)` is true for a foreign upload and a
+missing image. When an upload becomes ready, `onBodyChanged` is called: the body's saved form
+changed though no node did. The page's listing can be replaced with `setListing`. `dispose()` stops
+every upload of the session.
+
+**The draft gate.** An upload waits for its draft at a `DraftGate`.
+[`draft-gate.ts`](../../apps/www/src/lib/uploads/draft-gate.ts) builds one over #71's draft session
+(`draftGateOf`): the id from `getSnapshot().draftId`, the wait from the save phase (`WAIT_BY_PHASE`)
+and the stop reason (`STOP_BY_REASON`), and `ensureStored` from the session's, whose
+`DraftNotStoredError` shows as its stop until the author retries. Both tables are typed over every
+phase and reason, the server's draft reasons included, so a new one fails the type check. #71's
+types are copied there from its branch until it lands; then they become imports.
+`storedDraftGate(id)` is the gate for a draft the server already holds.
+
 **The transport.** [`transport.ts`](../../apps/www/src/lib/uploads/transport.ts) makes the three
 calls. `createUpload` and `confirm` go through `createUploadClient()` from `@hux/trpc/react`
 ([`links.ts`](../../packages/trpc/src/react/links.ts)): an `httpLink`, one request per call and
