@@ -117,6 +117,15 @@ Plate's static renderer. Equations go through `katexHtml`
 - **The read is shared, not repeated.** React's `cache` keys it by the decoded segments, so the
   not-found file, which reads the path from a header, lands on the same entry as the page.
 - **Every budget is paid per view.** No cache in this release; see Limits.
+- **A refusal is drawn in the browser, and that stays.** A `notFound()` or `forbidden()` thrown
+  inside the page answers with the right status and `noindex`, but the HTML is Next's empty error
+  document (`<html id="__next_error__">`), and the browser draws the 404 or 403 page from the data
+  embedded in it. Only an address that matches no route gets its 404 body in the server's HTML.
+  Since `[username]/[segment]` matches `/<reserved>/<anything>`, an address such as `/settings/nope`
+  moved from the second kind to the first: it had a server-drawn body before this page and has none
+  now. That is accepted. Do not wrap the page, or anything above it, in `Suspense` or add a
+  `loading.tsx` to get the chrome into the HTML: the shell would be sent before the interrupt, and
+  the 404 or 403 would answer 200.
 
 ## Limits
 
@@ -151,9 +160,6 @@ draws it again. The budgets in `packages/content/src/body/limits.ts` bound that 
 
 ### Other limits
 
-- A 404 or 403 from the post page arrives as an empty document (Next's `__next_error__` shell) that
-  the browser then draws; only an address that matches no route is drawn on the server. The status
-  code is right either way. The profile 404 behaves the same on `main`.
 - An author's members-only article whose slug equals the lower-case id of their own public short
   post answers 403 at that address, since the slug wins; the upper-case id still reads the short
   post.
