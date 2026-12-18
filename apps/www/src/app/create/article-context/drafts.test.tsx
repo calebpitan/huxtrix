@@ -1,0 +1,125 @@
+import { fireEvent, render, screen, within } from '@testing-library/react'
+
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+
+import type { DraftListItem } from '@/compositions/drafts/draft-list'
+
+import { EditorTestProvider } from '../../../../test/editor'
+import { mockNextNavigation, setNavigation } from '../../../../test/next-navigation'
+import { draftsReturnPath, forgetDraftsReturn } from '../drafts-return'
+import { ArticleDrafts } from './drafts'
+
+vi.mock('next/navigation', () => mockNextNavigation())
+
+const list = vi.hoisted(() => ({
+  state: 'ready' as 'loading' | 'ready' | 'error',
+  drafts: [] as DraftListItem[],
+  retry: vi.fn(),
+}))
+vi.mock('@/compositions/drafts/draft-list', () => ({ useDraftList: () => list }))
+
+const joins = vi.hoisted(() => ({
+  saveNow: vi.fn(),
+  subscribeSaved: vi.fn(),
+  pauseSaving: vi.fn(),
+}))
+vi.mock('@/compositions/drafts/draft-joins', () => ({ useDraftListJoins: () => joins }))
+
+const id = (n: number) => `01JF00000000000000000000${String(n).padStart(2, '0')}`
+const row = (n: number, title = `Draft ${n}`): DraftListItem => ({
+  id: id(n),
+  type: 'article',
+  title,
+  updatedAt: new Date(Date.now() - n * 3_600_000),
+})
+
+beforeEach(() => {
+  list.state = 'ready'
+  list.drafts = []
+  forgetDraftsReturn()
+})
+
+afterEach(() => {
+  vi.clearAllMocks()
+})
+
+function renderPanel(openId: string | null = null) {
+  setNavigation({ pathname: openId ? `/create/${openId}` : '/create' })
+  render(
+    <EditorTestProvider draftId={openId}>
+      <ArticleDrafts />
+    </EditorTestProvider>,
+  )
+}
+
+function rowTitles() {
+  const items = within(screen.getByRole('list')).getAllByRole('listitem')
+  return items.map((item) => within(item).getByRole('link').firstChild?.textContent)
+}
+
+test('lists the three most recently edited drafts, newest first', () => {
+  list.drafts = [row(1), row(2), row(3), row(4)]
+  renderPanel()
+
+  expect(rowTitles()).toEqual(['Draft 1', 'Draft 2', 'Draft 3'])
+})
+
+test('never lists the open draft: the next three instead', () => {
+  list.drafts = [row(1), row(2), row(3), row(4)]
+  renderPanel(id(2))
+
+  expect(rowTitles()).toEqual(['Draft 1', 'Draft 3', 'Draft 4'])
+})
+
+test('with no drafts at all: "No drafts yet"', () => {
+  renderPanel()
+
+  expect(screen.getByText('No drafts yet')).toBeTruthy()
+  expect(screen.queryByRole('list')).toBeNull()
+})
+
+test('when the only draft is the open one: "No other drafts", not "No drafts yet"', () => {
+  list.drafts = [row(1)]
+  renderPanel(id(1))
+
+  expect(screen.getByText('No other drafts')).toBeTruthy()
+  expect(screen.queryByText('No drafts yet')).toBeNull()
+})
+
+test('while the list loads: a busy placeholder, and no "No drafts yet"', () => {
+  list.state = 'loading'
+  renderPanel()
+
+  expect(screen.getByLabelText('Loading your drafts').getAttribute('aria-busy')).toBe('true')
+  expect(screen.queryByText('No drafts yet')).toBeNull()
+})
+
+test('a failed read says so and offers to try again, never "No drafts yet"', () => {
+  list.state = 'error'
+  renderPanel()
+
+  expect(screen.getByText('Couldn’t load your drafts.')).toBeTruthy()
+  expect(screen.queryByText('No drafts yet')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  expect(list.retry).toHaveBeenCalledOnce()
+})
+
+test("a row's link opens the draft, and starts the open draft's save", () => {
+  list.drafts = [row(1), row(2)]
+  renderPanel(id(2))
+
+  const link = screen.getByRole('link', { name: /Draft 1/ })
+  expect(link.getAttribute('href')).toBe(`/create/${id(1)}`)
+  fireEvent.click(link)
+  expect(joins.saveNow).toHaveBeenCalledExactlyOnceWith(id(2))
+})
+
+test('"View all" opens /create/drafts and remembers where it was followed from', () => {
+  list.drafts = [row(1)]
+  renderPanel(id(7))
+
+  const viewAll = screen.getByRole('link', { name: 'View all' })
+  expect(viewAll.getAttribute('href')).toBe('/create/drafts')
+  fireEvent.click(viewAll)
+  expect(draftsReturnPath()).toBe(`/create/${id(7)}`)
+})
