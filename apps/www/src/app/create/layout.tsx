@@ -1,8 +1,10 @@
 import { HydrationBoundary } from '@tanstack/react-query'
 
+import { RenderClock } from '@/compositions/drafts/RenderClock'
 import { TextEditorProvider } from '@/compositions/editor'
 import { PageLayout } from '@/compositions/layout'
 
+import { prefetchDrafts } from './drafts-prefetch'
 import { CreateNavigationGuard } from './navigation-guard'
 import { CreatePlateController } from './plate-controller'
 import { PublishRequestProvider } from './publish/request'
@@ -19,28 +21,35 @@ export default async function CreateLayout({ children, sidebar, appbar }: Create
   // Runs on a full load and when a navigation enters /create, not on navigation between the routes
   // under it.
   await requireSignIn()
-  const spaces = await prefetchSpaces()
+  // Each read stands alone: a failed one is `null`, and the browser asks for that list itself.
+  const [spaces, drafts] = await Promise.all([prefetchSpaces(), prefetchDrafts()])
+  // The time the rows' "Edited …" is worded against in this HTML and in the hydration render.
+  const renderedAt = Date.now()
 
   return (
     <HydrationBoundary state={spaces}>
-      <TextEditorProvider>
-        <CreatePlateController>
-          <PublishRequestProvider>
-            <CreateNavigationGuard />
-            <PageLayout
-              className="h-[calc(100dvh_-_var(--topbar-height))] xl:h-auto"
-              contextClassName="[&>:first-child]:w-100"
-            >
-              <div className="-mx-4 mt-0 h-full sm:-mx-8 lg:-mx-0 lg:w-full">
-                {appbar}
-                {children}
-              </div>
+      <HydrationBoundary state={drafts}>
+        <RenderClock renderedAt={renderedAt}>
+          <TextEditorProvider>
+            <CreatePlateController>
+              <PublishRequestProvider>
+                <CreateNavigationGuard />
+                <PageLayout
+                  className="h-[calc(100dvh_-_var(--topbar-height))] xl:h-auto"
+                  contextClassName="[&>:first-child]:w-100"
+                >
+                  <div className="-mx-4 mt-0 h-full sm:-mx-8 lg:-mx-0 lg:w-full">
+                    {appbar}
+                    {children}
+                  </div>
 
-              <>{sidebar}</>
-            </PageLayout>
-          </PublishRequestProvider>
-        </CreatePlateController>
-      </TextEditorProvider>
+                  <>{sidebar}</>
+                </PageLayout>
+              </PublishRequestProvider>
+            </CreatePlateController>
+          </TextEditorProvider>
+        </RenderClock>
+      </HydrationBoundary>
     </HydrationBoundary>
   )
 }
