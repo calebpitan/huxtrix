@@ -110,7 +110,7 @@ sequenceDiagram
   participant U as Uploads bucket
   participant I as Images bucket
   B->>S: asset.createUpload({ draftId, contentType, byteSize })
-  S-->>B: { id, uploadUrl, headers, expiresAt }
+  S-->>B: { id, uploadUrl, headers, expiresAt, expiresInSeconds }
   B->>U: PUT u/<id> (signed: type, size, 5 minutes)
   B->>S: asset.confirm({ id }), on its own
   S->>U: HEAD, then GET u/<id>
@@ -135,7 +135,10 @@ transaction. Every statement is quick and nothing goes over the network.
    ones included. At `UPLOADS_PER_DAY` (200) the answer is `upload-limit-reached`. The lock makes
    one author's calls run one at a time, so the count is exact; other authors never wait.
 4. A pending row with no key, then a PUT signed for `u/<id>` that binds the content type, the byte
-   size, and an expiry of `UPLOAD_URL_TTL_SECONDS` (300).
+   size, and an expiry of `UPLOAD_URL_TTL_SECONDS` (300). The answer gives the expiry twice:
+   `expiresAt`, a time on the server's clock, and `expiresInSeconds`, the lifetime (added by #76). A
+   browser uses the lifetime and counts it on its own clock from when it sent the call, because its
+   clock and the server's can disagree by minutes.
 
 **`asset.confirm({ id })`**, a protected mutation with `meta({ transaction: 'none' })`: each
 statement commits on its own, and every write is conditional, so a retry, two confirms at once, and
@@ -250,17 +253,36 @@ again), and the draft stops that the table below marks.
   past 3 the image fails with `network`. A refusal is not retried. A Retry by hand starts a new run
   with a new budget, and reuses the open upload while its address has 15 s left: it sends the bytes
   again, or only confirms again if they arrived.
+- **One clock.** An address ends, by the session's clock, at the moment `createUpload` was sent plus
+  `expiresInSeconds`. The server's `expiresAt` is never compared with the browser's clock: a browser
+  5 minutes ahead would find every address dead, one behind would trust a dead one. Tests run the
+  session 10 minutes ahead and behind.
 - **PUT.** At most 3 per run (1 s, then 3 s apart). A 403 opens a new address; another 4xx fails.
+  The address is checked again after each wait, so no PUT starts with under 15 s left.
 - **Confirm.** Each call has 70 s; `createUpload` 15 s. `asset-busy` and failures on the way are
   asked again after 2, 4, 8, 16, then every 30 s, each moved by up to 20% either way, for 180 s of
   online time; then `confirm-timeout`. `asset-upload-missing` sends the bytes again. A refusal of
-  the image ends the run.
+  the image ends the run. What Retry does after each answer is one table, `CONFIRM_RETRY`:
+
+  | Answer                                                                                                                                                                  | Then                                        |
+  | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+  | `asset-busy`, `asset-upload-missing`                                                                                                                                    | handled by the run itself                   |
+  | `asset-not-an-image`, `asset-type-mismatch`, `asset-too-large`, `asset-too-many-pixels`, `asset-too-wide-or-tall`, `asset-too-many-frames`, `asset-animation-too-large` | no Retry: the same bytes fail again         |
+  | `asset-processing-timeout`, `asset-upload-expired`, `asset-not-found`, any reason the session does not know                                                             | Retry opens a new upload (one of the day's) |
+  | `storage-unavailable`, signed out (401), the window over (`confirm-timeout`)                                                                                            | Retry confirms the same upload              |
+
+  `asset-processing-timeout` is stored on the row as its refusal, so confirming the same id again
+  can only repeat it; Retry sends the bytes as a new upload. A reason is looked up as an own key, so
+  a reason like `constructor` off the wire is `server`.
+
 - **Offline.** No call and no wait runs while the browser is offline; a wait resumes where it
   stopped, and time offline does not count toward the confirm's 180 s. A clock that jumps is checked
   at the next step: a PUT is never started on an address with under 15 s left, and a confirm that is
   due is still sent once before the window is called over.
-- **Ready.** `onReady` is called once, so the session's owner marks the body changed. The preview
-  stays until `imageLoaded(id)`.
+- **Ready.** `onReady` is called once, so the session's owner marks the body changed. It runs after
+  the image is ready: if it throws, the error goes to the logger and the image stays ready. The
+  record drops its file and its signed address, which are never used again. The preview stays until
+  `imageLoaded(id)`, which revokes it.
 - **The secret.** The signed address stays in the session's own variables. No state, message, or
   error holds it; the tests serialize every state of a good run, a refused PUT, and a refused
   confirm and look for it.

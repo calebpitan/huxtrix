@@ -15,6 +15,7 @@ import {
 } from './outcomes'
 import { type UploadQueue, createUploadQueue } from './queue'
 import {
+  CONFIRM_RETRY,
   CONFIRM_WINDOW_MS,
   CREATE_UPLOAD_BUDGET,
   type CallFailure,
@@ -87,14 +88,20 @@ const fail = (failure: CallFailure) => Promise.reject(new UploadCallError(failur
 const refused = (reason: string | null, status = 400) => fail({ kind: 'refused', reason, status })
 
 let nextId = 0
+/**
+ * An address as the server opens it. `expiresAt` is on the server's clock, which in these tests is
+ * the fake system time; the session must count `lifetimeMs` on its own clock instead.
+ */
 function address(ttlMs = 5 * MINUTE): PendingUpload {
   nextId += 1
-  return {
+  const opened = {
     id: `asset-${nextId}`,
     uploadUrl: `${SECRET}&n=${nextId}`,
     headers: { 'content-type': 'image/jpeg' },
     expiresAt: Date.now() + ttlMs,
+    lifetimeMs: ttlMs,
   }
+  return opened
 }
 
 const image = (id: string): ConfirmedImage => ({
@@ -179,13 +186,19 @@ interface Harness {
 }
 
 function harness(
-  options: { draftId?: string | null; queue?: UploadQueue; network?: Harness['network'] } = {},
+  options: {
+    draftId?: string | null
+    queue?: UploadQueue
+    network?: Harness['network']
+    now?: () => number
+    onReady?: () => void
+  } = {},
 ): Harness {
   const fake = fakeTransport()
   const draft = fakeDraft(options.draftId === undefined ? 'draft-1' : options.draftId)
   const network = options.network ?? fakeNetwork()
   const queue = options.queue ?? createUploadQueue()
-  const ready = vi.fn()
+  const ready = vi.fn(options.onReady)
   const session = createUploadSession({
     transport: fake.transport,
     draft,
@@ -193,6 +206,7 @@ function harness(
     queue,
     onReady: ready,
     random: () => 0.5,
+    ...(options.now ? { now: options.now } : {}),
   })
   return { session, queue, draft, network, fake, ready }
 }
@@ -329,14 +343,14 @@ describe('the createUpload budget', () => {
     expect(h.fake.transport.put).toHaveBeenCalledTimes(4)
   })
 
-  test('Retry by hand after the address expired opens a new one, with a fresh budget', async () => {
+  test('Retry by hand after the bytes arrived confirms again without sending them', async () => {
     const h = harness()
-    h.fake.confirms.push(() => refused('asset-processing-timeout'))
+    h.fake.confirms.push(() => refused('storage-unavailable', 503))
     const id = h.session.add(imageFile())
     await tick()
     expect(h.session.state(id)).toMatchObject({
       phase: 'failed',
-      reason: 'asset-processing-timeout',
+      reason: 'storage-unavailable',
     })
 
     // The bytes arrived, so a retry confirms again without sending them.
@@ -741,6 +755,8 @@ describe('previews', () => {
     const loaded = h.session.add(imageFile())
     await tick()
     h.session.imageLoaded(loaded)
+    // Released when the ready image has drawn, not later at dispose
+    expect(revoked).toBe(1)
     expect(h.session.state(loaded)).toMatchObject({ phase: 'ready', preview: null })
 
     h.fake.puts.push(() => new Promise(() => undefined))
@@ -766,5 +782,169 @@ describe('previews', () => {
     expect(made).toBe(6)
     expect(revoked).toBe(made)
     expect(livePreviewCount()).toBe(0)
+  })
+})
+
+describe('one clock for the address', () => {
+  test.for([
+    ['ten minutes ahead of the server', 10 * MINUTE],
+    ['ten minutes behind the server', -10 * MINUTE],
+  ] as const)('a browser clock %s: one createUpload, one PUT, ready', async ([, skew]) => {
+    const h = harness({ now: () => Date.now() + skew })
+    const id = h.session.add(imageFile())
+    await tick()
+    expect(phase(h, id)).toBe('ready')
+    expect(h.fake.transport.createUpload).toHaveBeenCalledTimes(1)
+    expect(h.fake.transport.put).toHaveBeenCalledTimes(1)
+  })
+
+  test('a clock behind the server does not keep an address the server is about to end', async () => {
+    const h = harness({ now: () => Date.now() - 10 * MINUTE })
+    h.fake.creates.push(() => Promise.resolve(address(5_000)))
+    const id = h.session.add(imageFile())
+    await tick(10_000)
+    expect(phase(h, id)).toBe('ready')
+    expect(h.fake.transport.createUpload).toHaveBeenCalledTimes(2)
+    expect(h.fake.transport.put.mock.calls.map(([pending]) => pending.id)).toEqual([
+      'asset-' + nextId,
+    ])
+  })
+
+  test('the lifetime is counted from when createUpload was sent, not from its answer', async () => {
+    const h = harness()
+    // The answer takes 4 minutes 50 s: 10 s of the 5 minutes are left, too few to start a PUT.
+    h.fake.creates.push(
+      () => new Promise((resolve) => setTimeout(() => resolve(address(5 * MINUTE)), 14_000)),
+    )
+    const id = h.session.add(imageFile())
+    await tick()
+    vi.setSystemTime(Date.now() + 4 * MINUTE + 36_000)
+    await tick(14_000)
+    await tick(5_000)
+    expect(phase(h, id)).toBe('ready')
+    expect(h.fake.transport.createUpload).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('Retry after each answer of confirm', () => {
+  // What Retry does after a confirm answered this: confirm the same upload again, start a new
+  // upload, or nothing (Retry is not offered). Every answer confirm can give has a row.
+  const cases: [string, number, 'confirm-again' | 'new-upload' | 'none'][] = [
+    ['asset-not-an-image', 422, 'none'],
+    ['asset-type-mismatch', 422, 'none'],
+    ['asset-too-large', 413, 'none'],
+    ['asset-too-many-pixels', 422, 'none'],
+    ['asset-too-wide-or-tall', 422, 'none'],
+    ['asset-too-many-frames', 422, 'none'],
+    ['asset-animation-too-large', 422, 'none'],
+    ['asset-processing-timeout', 422, 'new-upload'],
+    ['asset-upload-expired', 412, 'new-upload'],
+    ['asset-not-found', 404, 'new-upload'],
+    ['storage-unavailable', 503, 'confirm-again'],
+    ['signed-out', 401, 'confirm-again'],
+    ['something-new', 400, 'new-upload'],
+  ]
+
+  test('the table covers every answer the session knows', () => {
+    expect(Object.keys(CONFIRM_RETRY).sort()).toEqual(
+      [
+        ...cases.map(([reason]) => reason).filter((r) => r !== 'something-new'),
+        'asset-busy',
+        'asset-upload-missing',
+        'server',
+      ].sort(),
+    )
+  })
+
+  test.for(cases)('after %s (%i), Retry: %s', async ([reason, status, next]) => {
+    const h = harness()
+    h.fake.confirms.push(() => refused(reason === 'signed-out' ? null : reason, status))
+    const id = h.session.add(imageFile())
+    await tick()
+    expect(phase(h, id)).toBe('failed')
+    const retry = uploadActions(h.session.state(id)!).retry
+    expect(retry).toBe(next !== 'none')
+    if (!retry) return
+
+    h.session.retry(id)
+    await tick()
+    expect(phase(h, id)).toBe('ready')
+    const confirmed = h.fake.transport.confirm.mock.calls.map(([assetId]) => assetId)
+    if (next === 'confirm-again') {
+      expect(h.fake.transport.createUpload).toHaveBeenCalledTimes(1)
+      expect(h.fake.transport.put).toHaveBeenCalledTimes(1)
+      expect(confirmed).toEqual([confirmed[0], confirmed[0]])
+    } else {
+      expect(h.fake.transport.createUpload).toHaveBeenCalledTimes(2)
+      expect(h.fake.transport.put).toHaveBeenCalledTimes(2)
+      expect(confirmed[1]).not.toBe(confirmed[0])
+    }
+  })
+
+  test('after the confirm window ends, Retry confirms the same upload again', async () => {
+    const h = harness()
+    h.fake.transport.confirm.mockImplementation(() => refused('asset-busy', 409))
+    const id = h.session.add(imageFile())
+    await tick(CONFIRM_WINDOW_MS + MINUTE)
+    expect(h.session.state(id)).toMatchObject({ phase: 'failed', reason: 'confirm-timeout' })
+    h.fake.transport.confirm.mockImplementation((assetId) => Promise.resolve(image(assetId)))
+    h.session.retry(id)
+    await tick()
+    expect(phase(h, id)).toBe('ready')
+    expect(h.fake.transport.createUpload).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a reason off the wire', () => {
+  test.for(['constructor', '__proto__', 'toString', 'hasOwnProperty'])(
+    'a refusal with reason %s is a server failure, with a message',
+    async (reason) => {
+      const h = harness()
+      h.fake.confirms.push(() => refused(reason, 400))
+      const id = h.session.add(imageFile())
+      await tick()
+      expect(h.session.state(id)).toMatchObject({
+        phase: 'failed',
+        reason: 'server',
+        message: FAILURE_OUTCOMES.server.message,
+        retryable: true,
+      })
+
+      const other = harness()
+      other.fake.creates.push(() => refused(reason, 400))
+      const created = other.session.add(imageFile())
+      await tick()
+      expect(other.session.state(created)).toMatchObject({ phase: 'failed', reason: 'server' })
+    },
+  )
+})
+
+describe('onReady', () => {
+  test('a callback that throws leaves the image ready', async () => {
+    const h = harness({
+      onReady: () => {
+        throw new Error('the editor refused')
+      },
+    })
+    const id = h.session.add(imageFile())
+    await tick()
+    expect(h.ready).toHaveBeenCalledTimes(1)
+    expect(phase(h, id)).toBe('ready')
+    expect(h.queue.held).toBe(0)
+  })
+})
+
+describe('the address left before a PUT', () => {
+  test('a PUT is not sent on an address the retry wait brought under 15 s', async () => {
+    const h = harness()
+    // 15.5 s: enough for the first PUT; after its failure and the 1 s wait, 14.5 s is not.
+    h.fake.creates.push(() => Promise.resolve(address(15_500)))
+    h.fake.puts.push(() => fail({ kind: 'network' }))
+    const id = h.session.add(imageFile())
+    await tick(10_000)
+    expect(phase(h, id)).toBe('ready')
+    const used = h.fake.transport.put.mock.calls.map(([pending]) => pending.id)
+    expect(used).toHaveLength(2)
+    expect(used[1]).not.toBe(used[0])
   })
 })

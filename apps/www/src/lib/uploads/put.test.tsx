@@ -70,6 +70,7 @@ const pending: PendingUpload = {
   uploadUrl: SECRET,
   headers: { 'content-type': 'image/png' },
   expiresAt: Date.now() + 300_000,
+  lifetimeMs: 300_000,
 }
 
 const file = new Blob([new Uint8Array(1_000)], { type: 'image/jpeg' })

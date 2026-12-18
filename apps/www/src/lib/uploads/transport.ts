@@ -48,7 +48,8 @@ export function createUploadTransport(
           id: opened.id,
           uploadUrl: opened.uploadUrl,
           headers: opened.headers,
-          expiresAt: opened.expiresAt.getTime(),
+          // A duration: the server's `expiresAt` is on its clock, not the browser's.
+          lifetimeMs: opened.expiresInSeconds * 1000,
         }
       }),
     put: (pending, file, options) => put(pending, file, { ...putOptions, ...options }),

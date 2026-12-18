@@ -48,6 +48,7 @@ describe('asset.createUpload', () => {
     const ttl = UPLOAD_URL_TTL_SECONDS * 1000
     expect(created.expiresAt.getTime()).toBeGreaterThanOrEqual(before + ttl)
     expect(created.expiresAt.getTime()).toBeLessThanOrEqual(Date.now() + ttl)
+    expect(created.expiresInSeconds).toBe(UPLOAD_URL_TTL_SECONDS)
     expect(await new AssetRepository(tx).findOwned(created.id, user.id)).toMatchObject({
       status: 'pending',
       key: null,

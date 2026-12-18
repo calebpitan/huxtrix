@@ -55,11 +55,13 @@ test('createUpload, the PUT, and confirm, one request each, unbatched', async ({
   })
   const signal = new AbortController().signal
 
-  const pending = await transport.createUpload(
+  const opened = await transport.createUpload(
     { draftId: draft.id, contentType: 'image/png', byteSize: PNG.byteLength },
     signal,
   )
-  expect(pending.expiresAt).toBeGreaterThan(Date.now())
+  // A duration, not the server's clock time
+  expect(opened.lifetimeMs).toBe(300_000)
+  const pending = { ...opened, expiresAt: Date.now() + opened.lifetimeMs }
   await transport.put(pending, new Blob([PNG]), { signal, onProgress: () => undefined })
   const image = await transport.confirm(pending.id, signal)
 

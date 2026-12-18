@@ -1,4 +1,5 @@
 import { type ImageType, MAX_UPLOAD_BYTES, SNIFF_BYTES, sniffImageType } from '@hux/content'
+import { getLogger } from '@hux/logger'
 
 import { type Preview, createPreview } from '@/components/images/previews'
 
@@ -9,13 +10,25 @@ import { type SlotRequest, type UploadQueue, tabUploadQueue } from './queue'
 // What the session needs from outside. Each is injected, so the machine runs in a test with fake
 // timers, a fake network, and a fake draft.
 
-/** An upload the server has opened: where to send the bytes, until when */
-export interface PendingUpload {
+/** An upload the server has opened: where to send the bytes, and for how long */
+export interface OpenedUpload {
   readonly id: string
   /** The signed address. A secret: it never leaves the session's own variables. */
   readonly uploadUrl: string
   readonly headers: Readonly<Record<string, string>>
-  /** When the address expires, in milliseconds since the epoch */
+  /**
+   * How long the address lives from when the server signed it. A duration, never a time: the
+   * browser's clock and the server's may disagree by minutes.
+   */
+  readonly lifetimeMs: number
+}
+
+/** An opened upload, with its end on the session's own clock */
+export interface PendingUpload extends OpenedUpload {
+  /**
+   * When the address ends, by the session's clock: the moment `createUpload` was sent plus the
+   * lifetime. Counted from the send, the time the answer took is spent, never gained.
+   */
   readonly expiresAt: number
 }
 
@@ -53,7 +66,7 @@ export interface UploadTransport {
   createUpload(
     input: { draftId: string; contentType: ImageType; byteSize: number },
     signal: AbortSignal,
-  ): Promise<PendingUpload>
+  ): Promise<OpenedUpload>
   put(
     pending: PendingUpload,
     file: Blob,
@@ -70,6 +83,7 @@ export interface DraftGate {
   readonly wait: DraftWait
   /** Asks for the first save, or for it again after it stopped */
   ensureStored(): void
+  /** May call `listener` during the call itself; the session copes either way. */
   subscribe(listener: () => void): () => void
 }
 
@@ -83,7 +97,11 @@ export interface UploadSessionOptions {
   draft: DraftGate
   network?: Network
   queue?: UploadQueue
-  /** Called once when an upload becomes ready, so the session's owner marks the body changed */
+  /**
+   * Called once when an upload becomes ready, so the session's owner marks the body changed. It
+   * runs after the image is ready and cannot change that: if it throws, the error is logged and the
+   * image stays ready.
+   */
   onReady?: (uploadId: string, image: ConfirmedImage) => void
   now?: () => number
   random?: () => number
@@ -109,6 +127,46 @@ export const CONFIRM_DELAYS_MS = [2_000, 4_000, 8_000, 16_000, 30_000] as const
 export const CONFIRM_JITTER = 0.2
 /** Online time a run keeps confirming before it gives up */
 export const CONFIRM_WINDOW_MS = 180_000
+
+/**
+ * What happens after each answer of `asset.confirm`:
+ * - `automatic`: the run handles it itself (asks again later, or sends the bytes again);
+ * - `confirm-again`: the run stops, and Retry confirms the same upload, still pending;
+ * - `new-upload`: the server is done with this upload (refused and stored, expired, or gone), so
+ *   Retry opens a new one, which counts toward the day's uploads;
+ * - `none`: the image itself is refused, and Retry is not offered.
+ * `server` is any refusal the session does not know: a new upload, since nothing says the old one
+ * can still succeed.
+ */
+export const CONFIRM_RETRY = {
+  'asset-not-an-image': 'none',
+  'asset-type-mismatch': 'none',
+  'asset-too-large': 'none',
+  'asset-too-many-pixels': 'none',
+  'asset-too-wide-or-tall': 'none',
+  'asset-too-many-frames': 'none',
+  'asset-animation-too-large': 'none',
+  'asset-processing-timeout': 'new-upload',
+  'asset-upload-expired': 'new-upload',
+  'asset-not-found': 'new-upload',
+  'asset-busy': 'automatic',
+  'asset-upload-missing': 'automatic',
+  'storage-unavailable': 'confirm-again',
+  'signed-out': 'confirm-again',
+  server: 'new-upload',
+} as const satisfies Record<string, 'automatic' | 'confirm-again' | 'new-upload' | 'none'>
+
+type ConfirmAnswer = keyof typeof CONFIRM_RETRY
+
+const own = (table: object, key: string) => Object.prototype.hasOwnProperty.call(table, key)
+
+/** Which row of `CONFIRM_RETRY` a refused confirm is */
+function confirmAnswerOf(failure: CallFailure & { kind: 'refused' }): ConfirmAnswer {
+  if (failure.status === 401) return 'signed-out'
+  const reason = failure.reason
+  if (reason !== null && own(CONFIRM_RETRY, reason)) return reason as ConfirmAnswer
+  return 'server'
+}
 
 // ---------------------------------------------------------------------------------------------
 // What the image shows
@@ -205,7 +263,8 @@ interface Run {
 
 interface UploadRecord {
   readonly id: string
-  readonly file: File
+  /** Dropped once the image is ready: it is never sent again */
+  file: File | null
   type: ImageType | null
   preview: Preview | null
   state: UploadState
@@ -227,6 +286,12 @@ function newUploadId() {
   return `up-${random}-${sequence}`
 }
 
+/** The file of a record that is not ready. A ready record has dropped it and never runs again. */
+function fileOf(record: UploadRecord): File {
+  if (!record.file) throw new Stop('server')
+  return record.file
+}
+
 function failureOf(error: unknown): CallFailure {
   return error instanceof UploadCallError ? error.failure : { kind: 'server' }
 }
@@ -238,7 +303,8 @@ function refusalOf(failure: CallFailure): UploadFailure {
   if (failure.kind !== 'refused') return 'server'
   if (failure.status === 401) return 'signed-out'
   const reason = failure.reason
-  if (reason && reason in FAILURE_OUTCOMES) return reason as UploadFailure
+  // A reason is a string off the wire: `constructor` or `__proto__` must not find a row.
+  if (reason !== null && own(FAILURE_OUTCOMES, reason)) return reason as UploadFailure
   return 'server'
 }
 
@@ -375,8 +441,9 @@ export function createUploadSession(options: UploadSessionOptions): UploadSessio
 
   const check = async (record: UploadRecord) => {
     if (record.type) return record.type
-    if (record.file.size > MAX_UPLOAD_BYTES) throw new Stop('too-large')
-    const head = new Uint8Array(await record.file.slice(0, SNIFF_BYTES).arrayBuffer())
+    const file = fileOf(record)
+    if (file.size > MAX_UPLOAD_BYTES) throw new Stop('too-large')
+    const head = new Uint8Array(await file.slice(0, SNIFF_BYTES).arrayBuffer())
     const type = sniffImageType(head)
     if (!type) throw new Stop('not-an-image')
     record.type = type
@@ -387,9 +454,14 @@ export function createUploadSession(options: UploadSessionOptions): UploadSessio
     abortable(
       run,
       new Promise<string>((resolve) => {
+        // The gate may call `look` during `subscribe`, before `stop` is known.
+        let stop: (() => void) | null = null
+        let found = false
         const look = () => {
+          if (found) return
           if (draft.draftId !== null) {
-            stop()
+            found = true
+            stop?.()
             resolve(draft.draftId)
             return
           }
@@ -401,8 +473,13 @@ export function createUploadSession(options: UploadSessionOptions): UploadSessio
             message: waitOutcome(wait).message,
           })
         }
-        const stop = draft.subscribe(look)
-        run.signal.addEventListener('abort', stop, { once: true })
+        const unsubscribe = draft.subscribe(look)
+        stop = unsubscribe
+        if (found) {
+          unsubscribe()
+          return
+        }
+        run.signal.addEventListener('abort', unsubscribe, { once: true })
         if (draft.draftId === null) draft.ensureStored()
         look()
       }),
@@ -416,12 +493,12 @@ export function createUploadSession(options: UploadSessionOptions): UploadSessio
       if (delay !== undefined) await sleep(run, delay)
       run.creates += 1
       try {
-        const pending = await call(run, CREATE_UPLOAD_TIMEOUT_MS, (signal) =>
-          transport.createUpload(
-            { draftId, contentType: type, byteSize: record.file.size },
-            signal,
-          ),
+        const byteSize = fileOf(record).size
+        const sentAt = now()
+        const opened = await call(run, CREATE_UPLOAD_TIMEOUT_MS, (signal) =>
+          transport.createUpload({ draftId, contentType: type, byteSize }, signal),
         )
+        const pending: PendingUpload = { ...opened, expiresAt: sentAt + opened.lifetimeMs }
         record.pending = pending
         record.sent = false
         if (pending.expiresAt - now() >= MIN_ADDRESS_LEFT_MS) return pending
@@ -450,7 +527,7 @@ export function createUploadSession(options: UploadSessionOptions): UploadSessio
         await untilOnline(run)
         await abortable(
           run,
-          transport.put(pending, record.file, {
+          transport.put(pending, fileOf(record), {
             signal: run.signal,
             onProgress: (sentBytes, total) => {
               if (record.state.phase !== 'uploading' || total <= 0) return
@@ -492,12 +569,15 @@ export function createUploadSession(options: UploadSessionOptions): UploadSessio
         if (error instanceof Aborted) throw error
         const failure = failureOf(error)
         if (failure.kind === 'refused') {
-          if (failure.reason === 'asset-upload-missing') return null
-          if (failure.reason === 'asset-upload-expired') {
+          const answer = confirmAnswerOf(failure)
+          if (answer === 'asset-upload-missing') return null
+          const next = CONFIRM_RETRY[answer]
+          if (next === 'new-upload') {
+            // The server is done with this upload: Retry must not confirm it again.
             record.pending = null
             record.sent = false
           }
-          if (failure.reason !== 'asset-busy') throw new Stop(refusalOf(failure))
+          if (next !== 'automatic') throw new Stop(refusalOf(failure))
         }
         if (spent() >= CONFIRM_WINDOW_MS) throw new Stop('confirm-timeout')
         const base = CONFIRM_DELAYS_MS[Math.min(attempt, CONFIRM_DELAYS_MS.length - 1)] ?? 30_000
@@ -517,7 +597,7 @@ export function createUploadSession(options: UploadSessionOptions): UploadSessio
       slot: null,
     }
     record.run = run
-    record.preview ??= createPreview(record.file)
+    record.preview ??= createPreview(fileOf(record))
     set(record, { phase: 'checking', preview: previewUrl(record) })
 
     const go = async () => {
@@ -539,6 +619,10 @@ export function createUploadSession(options: UploadSessionOptions): UploadSessio
           run.slot?.cancel()
           run.slot = null
           if (record.run === run) record.run = null
+          // Never sent again: let the file and the signed address go.
+          record.file = null
+          record.pending = null
+          record.sent = false
           set(record, {
             phase: 'ready',
             preview: previewUrl(record),
@@ -547,7 +631,7 @@ export function createUploadSession(options: UploadSessionOptions): UploadSessio
             width: image.width,
             height: image.height,
           })
-          options.onReady?.(record.id, image)
+          tellReady(record.id, image)
           return
         }
       } catch (error) {
@@ -572,6 +656,15 @@ export function createUploadSession(options: UploadSessionOptions): UploadSessio
       }
     }
     void go()
+  }
+
+  /** Tells the owner, where its failure cannot reach the upload's state */
+  const tellReady = (uploadId: string, image: ConfirmedImage) => {
+    try {
+      options.onReady?.(uploadId, image)
+    } catch (error) {
+      getLogger().error('An upload is ready, but its onReady callback threw', error, { uploadId })
+    }
   }
 
   const stopRun = (record: UploadRecord) => {
