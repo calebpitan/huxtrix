@@ -41,12 +41,14 @@ Nothing else has to be started by hand. When no engine can be reached, the run s
   is named `*.test.tsx`.
 - Helpers for one workspace's tests go in that workspace's `test/` folder, outside `src`.
 - The package builds use `tsconfig.build.json`, which leaves test files out of `dist`. The barrels
-  (`yarn brl`) skip `*.test.ts` and `testing/` folders. `tsconfig.json` includes the tests, so
-  `yarn typecheck` and `yarn lint` cover them.
+  (`yarn brl`) skip `*.test.ts`, `testing/` folders, and `internal/` folders. `tsconfig.json`
+  includes the tests, so `yarn typecheck` and `yarn lint` cover them.
 
 | Workspace         | Config                                  | Projects                                                                             |
 | ----------------- | --------------------------------------- | ------------------------------------------------------------------------------------ |
 | `@hux/testing`    | `packages/testing/vitest.config.ts`     | one, node, with the database                                                         |
+| `@hux/logger`     | `packages/logger/vitest.config.ts`      | one, node, no database                                                               |
+| `@hux/auth`       | `packages/auth/vitest.config.mts`       | one, node, with the database                                                         |
 | `@hux/datasource` | `packages/datasource/vitest.config.mts` | one, node, with the database                                                         |
 | `@hux/trpc`       | `packages/trpc/vitest.config.mts`       | one, node, with the database                                                         |
 | `@hux/www`        | `apps/www/vitest.config.ts`             | `node` (`*.test.ts`, with the database) and `dom` (`*.test.tsx`, jsdom, no database) |
@@ -59,6 +61,11 @@ Each config calls `defineHuxProject` from `@hux/testing/vitest`. It gives every 
 - `LOG_LEVEL=fatal`, unless `LOG_LEVEL` is set where the tests are run;
 - the guard `DATABASE_URL`;
 - the container `globalSetup` when `database: true`.
+
+`@hux/auth`'s tests call `initAuth`'s own handlers, so its config adds two things with
+`mergeConfig`. `next-auth` imports `next/server` with no extension, which only Next's bundler
+resolves. The config inlines `next-auth` (`server.deps.inline`), so that Vite resolves its imports,
+and aliases `next/server`, `next/headers` and `next/navigation` to their `.js` files.
 
 ### How the database is started
 
@@ -275,12 +282,19 @@ confirm, as `confirm.test.ts` does for a row deleted between the image write and
 
 ### Reading what was logged
 
-In `packages/trpc`, `captureLogs()` from `test/logs.ts` spies on the logger's `debug`, `info`,
-`warn` and `error`, and on console writes, until the test ends. `levels` holds the four logger
-spies, `count()` the number of calls and writes, and `text()` every argument of every call,
-inspected with hidden fields shown, so a test can check that a marker it sent appears nowhere. See
-`packages/trpc/src/server/leak.test.ts` and
-`packages/trpc/src/server/routers/draft/logging.test.ts`.
+`captureLogs(log)` from `@hux/testing/logs` spies on the `debug`, `info`, `warn` and `error` of the
+logger it is given, and on console writes, which it swallows, until the test ends. Pass
+`getLogger()` from `@hux/logger`; the helper takes the logger as an argument so that `@hux/testing`
+depends on no `@hux/*` package, and `@hux/logger` can test itself through it. `levels` holds the
+four logger spies, `console` the three console spies (`error`, `warn`, `log`), `count()` the number
+of calls and writes, and `text()` every argument of every call, inspected with hidden fields shown,
+so a test can check that a marker it sent appears nowhere. See
+`packages/trpc/src/server/leak.test.ts`, `packages/auth/src/auth.test.ts` and
+`apps/www/src/lib/actions/auth.test.ts`.
+
+Code that logs inside `withLogContext` writes through a child logger, which the spies on
+`getLogger()` do not see. Make the child the same logger first, as the action test does:
+`vi.spyOn(log, 'child').mockReturnValue(log)`.
 
 ### A request test
 
@@ -491,7 +505,7 @@ assert on a log line, spy on the logger with `vi.spyOn`.
 
 ### Adding tests to a workspace that has none
 
-`packages/auth` and `packages/logger` have no tests yet. For a package like them:
+Every package has tests now. For a new package:
 
 1. **Dependencies.** Add `"@hux/testing": "workspace:^"` to `devDependencies` and run
    `yarn install`.
@@ -518,9 +532,9 @@ assert on a log line, spy on the logger with `vi.spyOn`.
    - `build` becomes `yarn p:build -p tsconfig.build.json`, `build:watch` becomes
      `yarn p:build:watch -p tsconfig.build.json`, and `dev` becomes `yarn build:watch`. A `dev` or
      `build:watch` left on the bare `tsc` reads `tsconfig.json` and emits nothing.
-6. **Barrels.** Nothing to change: `scripts/brl.sh` already skips `*.test.ts(x)` and `testing/`
-   folders. Put test helpers the package exports for others in `src/testing/`, with a `./testing`
-   entry in `exports` that lists `@hux/source` first, as `@hux/datasource` does.
+6. **Barrels.** Nothing to change: `scripts/brl.sh` already skips `*.test.ts(x)`, `testing/` and
+   `internal/` folders. Put test helpers the package exports for others in `src/testing/`, with a
+   `./testing` entry in `exports` that lists `@hux/source` first, as `@hux/datasource` does.
 7. **Check.** Run `yarn build` and confirm `dist` has no `src`, `test`, or `*.test.js`.
 
 ## Decisions
