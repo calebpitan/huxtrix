@@ -205,10 +205,10 @@ and `uploadDelete`, the same for a failed delete of the upload. It holds only va
 code: never an id, a key, a URL, a message, or an error object. A test spies on every log level
 across a confirm and a refusal and finds none of them.
 
-**Sending `asset.confirm`.** Send it through a `splitLink` that skips batching, a few at a time (at
-most 3 in flight), and retry `asset-busy` with backoff. In a batch, one slow confirm would hold
-every answer of the batch, and a timeout would lose them all; the server refuses a batched confirm,
-so the mistake shows in development. #76 owns the client.
+**Sending `asset.confirm`.** Send it unbatched, a few at a time (at most 3 in flight), and retry
+`asset-busy` with backoff; the editor's upload client does (below). In a batch, one slow confirm
+would hold every answer of the batch, and a timeout would lose them all; the server refuses a
+batched confirm, so the mistake shows in development. #76 owns the client.
 
 ### The editor's uploads
 
@@ -292,6 +292,50 @@ the first save again. The image goes on by itself as soon as the draft has an id
 | `draft-too-large`     | The draft is too large to save. Shorten it and the image uploads.      | no    |
 | `draft-body-invalid`  | The draft can't be saved, so this image can't upload.                  | no    |
 | any other stop        | The draft couldn't be saved. Retry to upload this image.               | yes   |
+
+**The transport.** [`transport.ts`](../../apps/www/src/lib/uploads/transport.ts) makes the three
+calls. `createUpload` and `confirm` go through `createUploadClient()` from `@hux/trpc/react`
+([`links.ts`](../../packages/trpc/src/react/links.ts)): an `httpLink`, one request per call and
+never a batch, built from `apiLinkOptions()`, the same address, transformer, and headers the main
+client uses. Once #71's `splitLink` lands it can become a second condition there. A failed call
+reaches the machine as an `UploadCallError` holding only `{ kind, reason, status }`: a call with no
+answer is `network`, a refusal keeps `error.data.reason` and the HTTP status, and nothing keeps the
+message.
+
+The PUT ([`put.ts`](../../apps/www/src/lib/uploads/put.ts)) uses `XMLHttpRequest`, the one browser
+call that reports upload progress. It sends exactly the headers `createUpload` signed (the sniffed
+`content-type`) and no other, stops on the session's abort, and gives up after 30 s with no progress
+while online (`stalled`); time offline does not count. A 403 is a refusal the machine answers with a
+new address, a 5xx is the server, an error event is the network.
+
+`transport.test.ts` sends the three calls through the real upload client and transport to the
+route's handler with a memory store, and checks there is no batch.
+
+**The uploads bucket's CORS rule.** The browser PUTs across origins, so the uploads bucket needs:
+
+```xml
+<CORSConfiguration>
+  <CORSRule>
+    <AllowedOrigin>https://<the production origin></AllowedOrigin>
+    <AllowedOrigin>http://localhost:3000</AllowedOrigin>
+    <AllowedMethod>PUT</AllowedMethod>
+    <AllowedHeader>content-type</AllowedHeader>
+    <MaxAgeSeconds>3000</MaxAgeSeconds>
+  </CORSRule>
+</CORSConfiguration>
+```
+
+Preview origins: to decide with the account. The images bucket needs no rule: an `<img>` reads it
+without CORS. `r2.test.ts` checks the rule against the S3 gateway: the app's origin passes the
+preflight and its signed PUT answers with the origin allowed; another origin gets 403. On the
+owner's list for the real bucket: the rule itself, and whether R2 checks a signed PUT's expiry when
+the PUT starts or when it ends (the machine assumes the start, and leaves 15 s).
+
+**Trying uploads locally.** `node scripts/local-storage.mjs [--origin http://localhost:3000]` starts
+the gateway the storage tests use, pinned by digest, on 127.0.0.1 only, with keys made for the run;
+creates `hux-uploads` with the CORS rule for the origin and `hux-images` readable by anyone; and
+prints the variables to give the app (`R2_ENDPOINT` and the rest). It refuses an `R2_ENDPOINT` or an
+origin that is not this machine. Ctrl-C removes the container. Nothing in CI needs it.
 
 ### The cleanup
 

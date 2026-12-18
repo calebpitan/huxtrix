@@ -8,22 +8,14 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { createTRPCClient, httpBatchLink, loggerLink } from '@trpc/client'
 import { createTRPCContext } from '@trpc/tanstack-react-query'
 
-import superjson from 'superjson'
-
 import { TRPC_MAX_BATCH_SIZE } from '../limits'
 import type { AppRouter } from '../server/routers/app'
+import { apiLinkOptions } from './links'
 import { makeQueryClient } from './query-client'
 
 export const { TRPCProvider, useTRPC } = createTRPCContext<AppRouter>()
 
 let browserQueryClient: QueryClient
-
-/**
- * Where the browser sends API calls: a path on the page's own origin, never a host. The server
- * mounts the API at the same path, in two other places: the route folder `app/api/trpc/[trpc]` and
- * its `endpoint` in `apps/www/src/app/api/trpc/[trpc]/route.ts`.
- */
-const TRPC_PATH = '/api/trpc'
 
 function getQueryClient() {
   if (typeof window === 'undefined') {
@@ -72,8 +64,7 @@ export function TRPCReactProvider({ children }: TRPCReactProviderProps) {
           },
         }),
         httpBatchLink({
-          transformer: superjson,
-          url: TRPC_PATH,
+          ...apiLinkOptions(),
           // The server refuses a larger batch; the link splits one instead.
           maxItems: TRPC_MAX_BATCH_SIZE,
         }),
