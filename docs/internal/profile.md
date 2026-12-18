@@ -55,6 +55,21 @@ beside that account's posts.
 - **A user id is public.** `user.getByUsername` returns it, and `user.getByID` stays open because
   server components call tRPC without a session. Nothing may authorize a request by an id the client
   sends.
+- **One username rule, read one way only.** `isValidUsername` in
+  [`packages/content/src/username.ts`](../../packages/content/src/username.ts) is the rule for the
+  profile setup form, the profile editor, and `user.updateUsername`: at most 30 characters
+  (`USERNAME_MAX_LENGTH`, checked first), then `USERNAME_PATTERN`, a letter followed by letters and
+  digits in runs joined by single `_` or `.`. Each part of the pattern can match a character in only
+  one way, so a near miss is refused in one pass. The pattern it replaced,
+  `^[A-Za-z]+(?:[_.]?[A-Za-z0-9]+)*$`, accepted the same usernames but could split a run of letters
+  in exponentially many ways: 28 letters and a `!` took 1.7 s through `user.updateUsername` (#85).
+  `username.test.ts` checks that both patterns agree on every string of up to six characters over a
+  small alphabet.
+- **A reserved path is not a username.** The same three places refuse a name `isReservedPath`
+  (`packages/content/src/reserved.ts`) accepts, in any case, with "That username is not available."
+  (`USERNAME_NOT_AVAILABLE`). The author lookup never sends a reserved name to the database, so an
+  account holding one could not be found at `/<username>`. The list holds the app's own pages, ones
+  it will need, and the files a site serves at its root.
 - **There is no `user.me` query yet.** Nothing in the app reads the email address. An account
   settings screen that shows it, or the linked sign-in methods, will need a query on
   `protectedProcedure`, and a server component can call that only once its tRPC calls carry the
@@ -67,6 +82,9 @@ beside that account's posts.
   pending queries included, whether or not a client component reads them. A server-side fetch must
   therefore use that visitor's identity, never a more privileged one, and must return nothing that
   visitor may not see.
+- The username rule, the reserved names and the 30-character maximum are enforced in code only, not
+  by a database check, and an account saved before them may break them. That is fine while the app
+  is not live.
 - `/<username>/edit` does not read the username from the URL. It renders the profile editor whatever
   username is in the path.
 - The posts on the profile page are placeholder data from `compositions/data/latest-hacks`.

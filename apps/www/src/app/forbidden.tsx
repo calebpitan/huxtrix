@@ -1,23 +1,12 @@
-import { Fragment } from 'react'
-
-import { LogIn } from 'lucide-react'
-import { Metadata } from 'next'
-import { headers } from 'next/headers'
-import Link from 'next/link'
-
-import { HomeIcon } from '@/components/icons/HomeIcon'
 import { VelvetRope } from '@/components/illustrations/VelvetRope'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { Button } from '@/components/ui/button'
 import { getNavAvatar } from '@/compositions/data/nav-items'
 import { ErrorPageLayout, ErrorState } from '@/compositions/error'
+import { ForbiddenActions } from '@/compositions/error/ForbiddenActions'
+import { forbiddenMetadata } from '@/compositions/error/metadata'
 import { getSessionUser } from '@/lib/datasource/user'
-import { Links } from '@/lib/links'
-import { getServerUrl } from '@/lib/server'
 
-export const metadata: Metadata = {
-  title: 'Private — Huxtrix',
-}
+export const metadata = forbiddenMetadata
 
 interface SignedInAsProps {
   username: string
@@ -41,9 +30,7 @@ function SignedInAs({ username, image, initials }: SignedInAsProps) {
 }
 
 export default async function Forbidden() {
-  const [headersList, user] = await Promise.all([headers(), getSessionUser()])
-  const url = getServerUrl(headersList, (v) => new URL(v))
-  const callbackUrl = url ? url.pathname + url.search : undefined
+  const user = await getSessionUser()
   const avatar = getNavAvatar(user)
 
   return (
@@ -56,22 +43,7 @@ export default async function Forbidden() {
         status={
           user?.username && avatar ? <SignedInAs username={user.username} {...avatar} /> : null
         }
-        actions={
-          <Fragment>
-            <Button asChild size="lg" className="rounded-full">
-              <Link href="/">
-                <HomeIcon className="size-[18px]" />
-                Take me home
-              </Link>
-            </Button>
-            <Button asChild variant="outline" size="lg" className="rounded-full">
-              <Link href={Links.signin(callbackUrl)}>
-                <LogIn className="size-[18px]" aria-hidden="true" />
-                Switch account
-              </Link>
-            </Button>
-          </Fragment>
-        }
+        actions={<ForbiddenActions signedIn={user !== null} />}
       />
     </ErrorPageLayout>
   )

@@ -1,6 +1,6 @@
 import { TRPCError } from '@trpc/server'
 
-import { notFound, unauthorized } from 'next/navigation'
+import { forbidden, notFound, unauthorized } from 'next/navigation'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { ServerCallError, classifyRefusal, routeRefusal } from './refusal'
@@ -14,17 +14,22 @@ vi.mock('next/navigation', async (importActual) => ({
   notFound: vi.fn(() => {
     throw new Error('notFound')
   }),
+  forbidden: vi.fn(() => {
+    throw new Error('forbidden')
+  }),
 }))
 
 beforeEach(() => {
   vi.mocked(unauthorized).mockClear()
   vi.mocked(notFound).mockClear()
+  vi.mocked(forbidden).mockClear()
 })
 
 describe('classifyRefusal', () => {
   test.for([
     [new TRPCError({ code: 'UNAUTHORIZED' }), 'unauthorized'],
     [new TRPCError({ code: 'NOT_FOUND' }), 'not-found'],
+    [new TRPCError({ code: 'FORBIDDEN' }), 'forbidden'],
     [new TRPCError({ code: 'BAD_REQUEST' }), 'failed'],
     [new TRPCError({ code: 'INTERNAL_SERVER_ERROR' }), 'failed'],
     [new Error('NOT_FOUND'), 'failed'],
@@ -38,6 +43,12 @@ describe('routeRefusal', () => {
   test('UNAUTHORIZED shows the 401 page', () => {
     expect(() => routeRefusal(new TRPCError({ code: 'UNAUTHORIZED' }))).toThrow('unauthorized')
     expect(unauthorized).toHaveBeenCalledOnce()
+    expect(notFound).not.toHaveBeenCalled()
+  })
+
+  test('FORBIDDEN shows the 403 page', () => {
+    expect(() => routeRefusal(new TRPCError({ code: 'FORBIDDEN' }))).toThrow('forbidden')
+    expect(forbidden).toHaveBeenCalledOnce()
     expect(notFound).not.toHaveBeenCalled()
   })
 
