@@ -1,14 +1,21 @@
+import { createElement, isValidElement } from 'react'
+
 import type { Database } from '@hux/datasource'
 import { insertArticle, insertPost, insertSpace, insertUser } from '@hux/datasource/testing'
 import type { RequestTRPC, TRPCSession } from '@hux/trpc'
 import { testSession } from '@hux/trpc/testing'
+import { TRPCError } from '@trpc/server'
 
 import { forbidden, notFound, permanentRedirect } from 'next/navigation'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, test as plain, vi } from 'vitest'
 
+import { PageNotFoundState, PostNotFoundState, ProfileNotFoundState } from '@/compositions/error'
+import { ServerCallError } from '@/lib/trpc/refusal'
 import { getServerTRPC } from '@/lib/trpc/server'
 
 import { test } from '../../../../test/database'
+import PostNotFound from './not-found'
 import PostPage from './page'
 import { postMetadata } from './post-metadata'
 import { readDecodedPostRoute, readPostRoute } from './post-route'
@@ -19,6 +26,8 @@ const state = vi.hoisted(() => ({
   session: null as TRPCSession | null,
   request: undefined as RequestTRPC | undefined,
   memo: new Map<string, unknown>(),
+  /** The `x-pathname` header the not-found file reads, or null for none */
+  pathname: null as string | null,
 }))
 
 vi.mock('@/lib/datasource', () => ({
@@ -78,12 +87,18 @@ vi.mock('next/navigation', async (importActual) => ({
 
 vi.mock('@/compositions/post/katex-styles', () => ({}))
 
+vi.mock('next/headers', () => ({
+  headers: () =>
+    Promise.resolve(new Headers(state.pathname === null ? {} : { 'x-pathname': state.pathname })),
+}))
+
 const calls = () => vi.mocked(getServerTRPC).mock.calls.length
 
 beforeEach(() => {
   state.session = null
   state.request = undefined
   state.memo.clear()
+  state.pathname = null
   vi.mocked(getServerTRPC).mockClear()
 })
 
@@ -280,5 +295,100 @@ describe('the page answers before it renders', () => {
     expect(forbidden).toHaveBeenCalledTimes(1)
     expect(notFound).toHaveBeenCalledTimes(3)
     expect(permanentRedirect).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('an empty segment is no post, with no call', () => {
+  // A malformed escape decodes to ''. Next answers such a path with a 500 before the route runs
+  // today, so this guards the route for the day it does not.
+  plain('a malformed segment escape', async () => {
+    expect(await readPostRoute('ada', '%E0%A4%A')).toEqual({ kind: 'no-post', username: 'ada' })
+    expect(await readDecodedPostRoute('ada', '')).toEqual({ kind: 'no-post', username: 'ada' })
+    expect(calls()).toBe(0)
+  })
+})
+
+describe('a failure that is not a refusal leaves as a ServerCallError with only its code', () => {
+  const SECRET = 'duplicate key value violates "uq" (ada@example.test)'
+
+  plain.for([
+    [
+      'a TRPCError',
+      new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: SECRET }),
+      'INTERNAL_SERVER_ERROR',
+    ],
+    ['a plain Error', new Error(SECRET), 'UNKNOWN'],
+  ] as const)('%s', async ([, error, code]) => {
+    vi.mocked(getServerTRPC).mockReturnValueOnce({
+      caller: { post: { get: () => Promise.reject(error) } },
+    } as unknown as RequestTRPC)
+
+    const thrown: unknown = await readPostRoute('ada', 'any').catch((reason: unknown) => reason)
+
+    expect(thrown).toBeInstanceOf(ServerCallError)
+    expect(thrown).toMatchObject({ code, message: `API call failed: ${code}` })
+    expect((thrown as Error).cause).toBeUndefined()
+    expect(JSON.stringify(thrown)).not.toContain('ada@example.test')
+    expect(String((thrown as Error).stack)).not.toContain('ada@example.test')
+  })
+})
+
+describe('not-found.tsx picks the page for what was not found', () => {
+  /**
+   * The one state the file draws inside its layout, and that state's HTML. The page 404 holds a
+   * client button that needs the app router, so it is checked by its type alone.
+   */
+  async function drawn() {
+    const page: unknown = await PostNotFound()
+    if (!isValidElement<{ children: unknown }>(page)) throw new Error('expected an element')
+    const state = page.props.children
+    if (!isValidElement(state)) throw new Error('expected one state')
+    return {
+      type: state.type,
+      html: () => renderToStaticMarkup(createElement(state.type, state.props)),
+    }
+  }
+
+  plain('a reserved first segment: the page 404, with no call', async () => {
+    state.pathname = '/settings/anything'
+    expect((await drawn()).type).toBe(PageNotFoundState)
+    expect(calls()).toBe(0)
+  })
+
+  test('a missing author: the profile 404 naming the handle', async ({ db }) => {
+    state.database = db
+    state.pathname = '/nobodyhere/x'
+    const { type, html } = await drawn()
+    expect(type).toBe(ProfileNotFoundState)
+    expect(html()).toContain('@nobodyhere')
+  })
+
+  plain('an invalid author: the profile 404, the handle as text, with no call', async () => {
+    state.pathname = '/%3Cb%3Eada/x'
+    const { type, html } = await drawn()
+    expect(type).toBe(ProfileNotFoundState)
+    expect(html()).toContain('@&lt;b&gt;ada')
+    expect(html()).not.toContain('<b>')
+    expect(calls()).toBe(0)
+  })
+
+  test("a missing post: the post 404, with a link to the author's profile", async ({ db }) => {
+    state.database = db
+    await insertUser(db, { username: 'ada' })
+    state.pathname = '/ada/nothing-here'
+    const { type, html } = await drawn()
+    expect(type).toBe(PostNotFoundState)
+    expect(html()).toContain('href="/ada"')
+  })
+
+  plain.for([
+    ['no header', null],
+    ['a malformed header', '/%E0%A4%A/x'],
+  ] as const)('%s: the profile 404 with no name, and no call', async ([, pathname]) => {
+    state.pathname = pathname
+    const { type, html } = await drawn()
+    expect(type).toBe(ProfileNotFoundState)
+    expect(html()).toContain('Nobody here goes by that name')
+    expect(calls()).toBe(0)
   })
 })
