@@ -1,4 +1,4 @@
-import { type Database, sql } from '@hux/datasource'
+import { sql } from '@hux/datasource'
 import { getLogger } from '@hux/logger'
 import { type CapturedLogs, captureLogs } from '@hux/testing/logs'
 
@@ -24,7 +24,7 @@ beforeEach(() => {
   // The email provider sends with fetch; the stub keeps every test off the network.
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => new Response('{}', { status: 200 })),
+    vi.fn(() => Promise.resolve(new Response('{}', { status: 200 }))),
   )
   return () => {
     vi.unstubAllEnvs()
@@ -37,8 +37,8 @@ function authOptions(overrides: Partial<InitAuthOptions> = {}): InitAuthOptions 
     debug: false,
     email: { serverAddress: 'auth@example.test' },
     sessionStrategy: 'jwt',
-    getIntent: async () => 'signup',
-    getBaseUrl: async () => ORIGIN,
+    getIntent: () => Promise.resolve('signup'),
+    getBaseUrl: () => Promise.resolve(ORIGIN),
     ...overrides,
   }
 }
@@ -86,10 +86,7 @@ describe('a failed adapter query', () => {
   test('under database sessions, writes no session token', async ({ tx }) => {
     // The session token is the cookie: the statement's only parameter.
     await tx.execute(sql`ALTER TABLE sessions RENAME TO sessions_gone`)
-    const { handlers } = initAuth(
-      tx as unknown as Database,
-      authOptions({ sessionStrategy: 'database' }),
-    )
+    const { handlers } = initAuth(tx, authOptions({ sessionStrategy: 'database' }))
     const logs = captureLogs(getLogger())
 
     const response = await handlers.GET(
@@ -123,7 +120,7 @@ describe('a failed adapter query', () => {
       CREATE TRIGGER refuse_token_87 BEFORE INSERT ON verification_tokens
       FOR EACH ROW EXECUTE FUNCTION refuse_token_87()
     `)
-    const { handlers } = initAuth(tx as unknown as Database, authOptions())
+    const { handlers } = initAuth(tx, authOptions())
     const logs = captureLogs(getLogger())
 
     const response = await signInWithEmail(handlers)
@@ -157,8 +154,8 @@ describe('the signIn callback’s own query', () => {
       },
     })
     const { handlers } = initAuth(
-      session as unknown as Database,
-      authOptions({ getIntent: async () => 'signin' }),
+      session,
+      authOptions({ getIntent: () => Promise.resolve('signin') }),
     )
     const logs = captureLogs(getLogger())
 
@@ -179,11 +176,9 @@ describe('the signIn callback’s own query', () => {
 
   test('throwing an error of its own writes none of its message', async ({ tx }) => {
     const { handlers } = initAuth(
-      tx as unknown as Database,
+      tx,
       authOptions({
-        getIntent: async () => {
-          throw new TypeError(`no intent for ${EMAIL}`)
-        },
+        getIntent: () => Promise.reject(new TypeError(`no intent for ${EMAIL}`)),
       }),
     )
     const logs = captureLogs(getLogger())
@@ -200,7 +195,7 @@ describe('the signIn callback’s own query', () => {
 describe('debug', () => {
   test('names each step and none of its data', async ({ tx }) => {
     await tx.execute(sql`ALTER TABLE verification_tokens RENAME TO verification_tokens_gone`)
-    const { handlers } = initAuth(tx as unknown as Database, authOptions({ debug: true }))
+    const { handlers } = initAuth(tx, authOptions({ debug: true }))
     const logs = captureLogs(getLogger())
 
     await signInWithEmail(handlers)
@@ -220,7 +215,7 @@ describe('debug', () => {
 
   test('off, writes no debug line, whatever the log level', async ({ tx }) => {
     await tx.execute(sql`ALTER TABLE verification_tokens RENAME TO verification_tokens_gone`)
-    const { handlers } = initAuth(tx as unknown as Database, authOptions({ debug: false }))
+    const { handlers } = initAuth(tx, authOptions({ debug: false }))
     const logs = captureLogs(getLogger())
 
     await signInWithEmail(handlers)
