@@ -22,12 +22,28 @@ import { createTRPCRouter, publicProcedure } from './trpc'
 
 let runs = 0
 
+const NODE_CAP = 1_000
+
 const guardRouter = createTRPCRouter({
   guard: createTRPCRouter({
     // Walks its whole input, as output serialisation or a body cleaner would.
     size: publicProcedure.input(z.unknown()).mutation(({ input }) => {
       runs++
       return JSON.stringify(input).length
+    }),
+    // Counts the objects in its input as a walk by path meets them, as JSON would, and stops
+    // counting past NODE_CAP: a graph that doubles at every level is answered with NODE_CAP + 1.
+    nodes: publicProcedure.input(z.unknown()).mutation(({ input }) => {
+      runs++
+      let count = 0
+      const stack: unknown[] = [input]
+      while (stack.length > 0 && count <= NODE_CAP) {
+        const value = stack.pop()
+        if (typeof value !== 'object' || value === null) continue
+        count++
+        stack.push(...Object.values(value as Record<string, unknown>))
+      }
+      return count
     }),
     ping: publicProcedure.query(() => {
       runs++
@@ -101,7 +117,9 @@ describe('the input transformer, over HTTP', () => {
     await expectHandlerStillServes(handler)
   })
 
-  test('never builds a graph that doubles at every level, and answers at once', async ({ db }) => {
+  // The test's own timeout is what bounds it in time; the node count is what shows the graph was
+  // never built.
+  test('never builds a graph that doubles at every level', async ({ db }) => {
     const handler = handlerFor(db)
     // 40 levels of { l, r }; each level's `r` would point at its `l`, so 2^40 paths applied.
     let json: unknown = null
@@ -112,13 +130,12 @@ describe('the input transformer, over HTTP', () => {
       equalities[[...at, 'l'].join('.')] = [[...at, 'r'].join('.')]
     }
 
-    const started = performance.now()
     const read = await readTRPCResponse(
-      await handler(rawCall('guard.size', { json, meta: { referentialEqualities: equalities } })),
+      await handler(rawCall('guard.nodes', { json, meta: { referentialEqualities: equalities } })),
     )
 
-    expect(read.results).toEqual([{ ok: true, data: JSON.stringify(json).length }])
-    expect(performance.now() - started).toBeLessThan(500)
+    // The 40 objects sent, each once: applied, the equalities would make it 2^40 paths.
+    expect(read.results).toEqual([{ ok: true, data: 40 }])
     await expectHandlerStillServes(handler)
   })
 

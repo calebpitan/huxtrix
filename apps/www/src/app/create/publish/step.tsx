@@ -4,8 +4,9 @@ import { useLayoutEffect } from 'react'
 
 import { useRouter } from 'next/navigation'
 
-import { useTextEditor } from '@/compositions/editor'
+import { useTextEditor } from '@/compositions/editor/TextEditorProvider'
 
+import { useDraftOpenable } from '../DraftBodyUnreadable'
 import { createPaths } from '../paths'
 import { PublishSpaceField } from './PublishSpaceField'
 import { PublishChecklist } from './checklist'
@@ -20,12 +21,16 @@ import { PublishVisibilityField } from './visibility-field'
 export function PublishStep() {
   const router = useRouter()
   const { draft, scopeKey } = useTextEditor()
+  const openable = useDraftOpenable()
+  // A short post has no publish step, and a draft the page cannot open must not be published from
+  // here: both go back to their editor, which shows the post or the notice.
+  const leave = draft.type === 'post' || !openable
 
   useLayoutEffect(() => {
-    if (draft.type === 'post') router.replace(createPaths(scopeKey).edit)
-  }, [draft.type, router, scopeKey])
+    if (leave) router.replace(createPaths(scopeKey).edit)
+  }, [leave, router, scopeKey])
 
-  if (draft.type === 'post') return null
+  if (leave) return null
 
   return (
     <div className="mx-auto flex h-full min-h-0 w-full max-w-4xl flex-col overflow-y-auto xl:h-auto xl:overflow-visible">

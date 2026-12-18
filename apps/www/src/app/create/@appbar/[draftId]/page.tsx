@@ -1,6 +1,4 @@
-import { CreatorAppBar } from '../../CreatorAppBar'
-import { DraftRouteScope } from '../../DraftRouteScope'
-import { enterDraftRoute, loadedOf } from '../../draft-route'
+import { DraftAppBarSlot } from '../../DraftAppBarSlot'
 
 export interface CreateDraftAppBarPageProps {
   params: Promise<{ draftId: string }>
@@ -8,11 +6,5 @@ export interface CreateDraftAppBarPageProps {
 
 export default async function CreateDraftAppBarPage({ params }: CreateDraftAppBarPageProps) {
   const { draftId } = await params
-  const route = await enterDraftRoute(draftId)
-
-  return (
-    <DraftRouteScope draftId={draftId} loaded={loadedOf(route)}>
-      <CreatorAppBar />
-    </DraftRouteScope>
-  )
+  return <DraftAppBarSlot draftId={draftId} step="edit" />
 }

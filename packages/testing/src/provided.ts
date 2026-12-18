@@ -31,3 +31,17 @@ export function postgresUrl(target: HuxPostgres, database: string): string {
   url.pathname = `/${database}`
   return url.toString()
 }
+
+/**
+ * The longest any statement of a test run waits for a lock, in milliseconds (`lock_timeout`). A
+ * backstop: the fixtures end a timed-out test's transaction themselves. The tests that wait for a
+ * lock on purpose (the race tests) wait well under a second, inside a 15 s test timeout.
+ */
+export const POSTGRES_LOCK_TIMEOUT_MS = 60_000
+
+/**
+ * The longest a session may sit idle inside a transaction before the server ends it, in
+ * milliseconds (`idle_in_transaction_session_timeout`). A backstop, like the lock timeout: the
+ * longest a test keeps a transaction idle on purpose is its own timeout, 15 s at most.
+ */
+export const POSTGRES_IDLE_IN_TRANSACTION_TIMEOUT_MS = 60_000

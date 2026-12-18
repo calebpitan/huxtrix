@@ -8,7 +8,7 @@ export interface CreateDraftSidebarPageProps {
 
 export default async function CreateDraftSidebarPage({ params }: CreateDraftSidebarPageProps) {
   const { draftId } = await params
-  const route = await enterDraftRoute(draftId)
+  const route = await enterDraftRoute(draftId, 'edit')
 
   return (
     <DraftRouteScope draftId={draftId} loaded={loadedOf(route)}>

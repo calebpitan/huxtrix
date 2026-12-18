@@ -13,7 +13,7 @@ export async function generateMetadata({ params }: CreateDraftPublishPageProps) 
 /** A stored draft's publish step: the same answers as its editor, `/create/<id>`. */
 export default async function CreateDraftPublishPage({ params }: CreateDraftPublishPageProps) {
   const { draftId } = await params
-  const route = await enterDraftRoute(draftId)
+  const route = await enterDraftRoute(draftId, 'publish')
 
   return (
     <DraftRouteScope draftId={draftId} loaded={loadedOf(route)} page>

@@ -8,9 +8,10 @@ import CreateDraftAppBarPage from './@appbar/[draftId]/page'
 import CreateDraftPublishAppBarPage from './@appbar/[draftId]/publish/page'
 import CreateDraftSidebarPage from './@sidebar/[draftId]/page'
 import CreateDraftPublishSidebarPage from './@sidebar/[draftId]/publish/page'
+import { DraftAppBarSlot } from './DraftAppBarSlot'
 import CreateDraftPage from './[draftId]/page'
 import CreateDraftPublishPage from './[draftId]/publish/page'
-import type { OpenDraftRoute } from './draft-route'
+import { type OpenDraftRoute, enterDraftRoute } from './draft-route'
 
 const state = vi.hoisted(() => {
   const freeId = (): OpenDraftRoute => ({ kind: 'new' })
@@ -44,25 +45,36 @@ const id = '01JF000000000000000000000A'
 const loaded = { id, revision: 2 } as LoadedDraft
 
 const files = [
-  ['the page', CreateDraftPage, true],
-  ['the app bar', CreateDraftAppBarPage, false],
-  ['the sidebar', CreateDraftSidebarPage, false],
-  ['the publish page', CreateDraftPublishPage, true],
-  ['the publish app bar', CreateDraftPublishAppBarPage, false],
-  ['the publish sidebar', CreateDraftPublishSidebarPage, false],
+  ['the page', CreateDraftPage, 'edit', true],
+  ['the app bar', CreateDraftAppBarPage, 'edit', false],
+  ['the sidebar', CreateDraftSidebarPage, 'edit', false],
+  ['the publish page', CreateDraftPublishPage, 'publish', true],
+  ['the publish app bar', CreateDraftPublishAppBarPage, 'publish', false],
+  ['the publish sidebar', CreateDraftPublishSidebarPage, 'publish', false],
 ] as const
 
+/** The props of the scope a file renders, through `DraftAppBarSlot` for the app bar pages. */
 async function scopeProps(file: (typeof files)[number][1]) {
-  const element: unknown = await file({ params: Promise.resolve({ draftId: id }) })
+  let element: unknown = await file({ params: Promise.resolve({ draftId: id }) })
+  if (isValidElement<Parameters<typeof DraftAppBarSlot>[0]>(element)) {
+    if (element.type === DraftAppBarSlot) element = await DraftAppBarSlot(element.props)
+  }
   if (!isValidElement<Record<string, unknown>>(element)) throw new Error('expected an element')
   return element.props
 }
 
 beforeEach(() => {
   state.route = { kind: 'new' }
+  vi.mocked(enterDraftRoute).mockClear()
 })
 
-describe.for(files)('%s', ([, file, page]) => {
+describe.for(files)('%s', ([, file, step, page]) => {
+  test(`reads the route for the ${step} step, so its interrupts match the page's`, async () => {
+    await scopeProps(file)
+
+    expect(enterDraftRoute).toHaveBeenCalledExactlyOnceWith(id, step)
+  })
+
   test('opens the stored draft with its copy', async () => {
     state.route = { kind: 'draft', loaded }
 

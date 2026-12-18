@@ -10,7 +10,7 @@ export default async function CreateDraftPublishSidebarPage({
   params,
 }: CreateDraftPublishSidebarPageProps) {
   const { draftId } = await params
-  const route = await enterDraftRoute(draftId)
+  const route = await enterDraftRoute(draftId, 'publish')
 
   return (
     <DraftRouteScope draftId={draftId} loaded={loadedOf(route)}>
