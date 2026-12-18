@@ -7,7 +7,7 @@ const dsn = new URL(process.env.DATABASE_URL!)
 
 export default defineConfig({
   dialect: 'postgresql',
-  schema: './packages/datasource/src/schema/*',
+  schema: './packages/datasource/src/schema/index.ts',
   casing: 'snake_case',
   strict: true,
   out: './drizzle',

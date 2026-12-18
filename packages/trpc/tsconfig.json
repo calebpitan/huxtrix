@@ -6,6 +6,8 @@
     "moduleResolution": "bundler",
     "module": "ESNext",
     "outDir": "dist",
-    "jsx": "react"
-  }
+    "jsx": "react",
+    "noEmit": true
+  },
+  "include": ["src", "test", "vitest.config.mts"]
 }

@@ -14,8 +14,11 @@ run_barrelsby() {
     fi
 }
 
-run_barrelsby "$INIT_CWD/src" -D -l all -q -S -e '(^.*\/react\/.*$)'
+# Test files, shared test suites (`*.contract.ts`), and the testing helpers are never re-exported from a package's barrels
+TEST_EXCLUDES=(-e '\.(test|contract)\.tsx?$' -e '(^.*\/testing\/.*$)')
+
+run_barrelsby "$INIT_CWD/src" -D -l all -q -S -e '(^.*\/react\/.*$)' "${TEST_EXCLUDES[@]}"
 
 if [ -d "$INIT_CWD/src/react" ]; then
-    run_barrelsby "$INIT_CWD/src/react" -D -l all -q -S
+    run_barrelsby "$INIT_CWD/src/react" -D -l all -q -S "${TEST_EXCLUDES[@]}"
 fi

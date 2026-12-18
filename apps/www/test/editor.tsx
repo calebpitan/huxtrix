@@ -1,0 +1,71 @@
+import type { ReactNode } from 'react'
+
+import { DraftScope } from '@/compositions/editor/DraftScope'
+import {
+  type Draft,
+  TextEditorProvider,
+  useTextEditor,
+} from '@/compositions/editor/TextEditorProvider'
+import {
+  type DraftBodyIssue,
+  type DraftCopy,
+  initialDraft,
+} from '@/compositions/editor/draft-store'
+
+/** Shows the draft as JSON in `data-testid="draft"`, for assertions on what a control wrote. */
+export function DraftProbe() {
+  const { draft } = useTextEditor()
+  return <output data-testid="draft">{JSON.stringify(draft)}</output>
+}
+
+/** Reads the draft that {@link DraftProbe} renders. */
+export function readDraft(element: HTMLElement): Draft {
+  return JSON.parse(element.textContent ?? '{}') as Draft
+}
+
+/**
+ * A server copy of `draft`, applied over the default draft, as a scope's `initial`. `bodyIssue`
+ * makes it a draft whose stored body could not be opened.
+ */
+export function draftCopy(
+  draft: Partial<Draft>,
+  revision = 1,
+  bodyIssue: DraftBodyIssue | null = null,
+): DraftCopy {
+  return {
+    draft: { ...initialDraft, ...draft },
+    revision,
+    stored: { coverAssetId: null, media: [] },
+    bodyIssue,
+  }
+}
+
+interface EditorTestProviderProps {
+  draft?: Partial<Draft>
+  /** The scope's draft id. `null`, the default, is the new draft of `/create`. */
+  draftId?: string | null
+  /** Set to load the draft as one whose stored body could not be opened. */
+  bodyIssue?: DraftBodyIssue
+  children: ReactNode
+}
+
+/**
+ * The real `TextEditorProvider` with one `DraftScope`, whose draft starts as the default draft
+ * with `draft` applied, given as the scope's `initial` copy.
+ */
+export function EditorTestProvider({
+  draft,
+  draftId = null,
+  bodyIssue,
+  children,
+}: EditorTestProviderProps) {
+  const initial = draft || bodyIssue ? draftCopy(draft ?? {}, 1, bodyIssue ?? null) : undefined
+  return (
+    <TextEditorProvider>
+      <DraftScope draftId={draftId} initial={initial} page>
+        {children}
+        <DraftProbe />
+      </DraftScope>
+    </TextEditorProvider>
+  )
+}

@@ -1,30 +1,27 @@
 'use client'
 
-import { type RefObject, createContext, use, useEffect, useMemo, useRef, useState } from 'react'
+import { type RefObject, createContext, use, useState } from 'react'
 
-export type DraftType = 'post' | 'article'
-export type DraftVisibility = 'everyone' | 'channel'
-export type EditorMode = 'edit' | 'preview'
+import {
+  type Draft,
+  type DraftBodyIssue,
+  type DraftEditorKind,
+  type DraftKey,
+  type DraftSession,
+  DraftStore,
+  type EditorMode,
+  draftEditorId,
+  initialDraft,
+} from './draft-store'
 
-export interface Draft {
-  type: DraftType
-  title: string
-  subtitle: string
-  body: string
-  channelId: string | null
-  tags: string[]
-  media: string[]
-  coverUrl: string | null
-  visibility: DraftVisibility
-  rewardsEnabled: boolean
-  scheduledAt: string | null
-}
+export type { Draft, DraftKey, DraftType, DraftVisibility, EditorMode } from './draft-store'
 
 interface EditorState {
   mode: EditorMode
 }
 
-interface TextEditorContextType {
+/** What `useTextEditor()` returns: the draft of the nearest `DraftScope`, and its writers. */
+export interface TextEditorContextType {
   controller: TextEditorController
   state: EditorState
   draft: Draft
@@ -34,6 +31,17 @@ interface TextEditorContextType {
   setContent: (body: string) => void
   markSaved: () => void
   toggleMode: () => void
+  /** The stored draft's id, or `null` for a draft the server does not hold yet. */
+  draftId: string | null
+  /** The stored row's revision; 0 when the server holds no row. */
+  revision: number
+  /**
+   * Set when the stored body could not be opened: the editor shows a notice in its place, and the
+   * body must never be saved over (it is not what the server holds).
+   */
+  bodyIssue: DraftBodyIssue | null
+  /** The key the scope was opened with. Editor ids are built from it, never from `draftId`. */
+  scopeKey: DraftKey
 }
 
 type Events = keyof EventHandlerMap
@@ -43,9 +51,7 @@ interface EventHandlerMap {
   post: []
 }
 
-const TextEditorContext = createContext<TextEditorContextType | null>(null)
-
-class TextEditorController {
+export class TextEditorController {
   private readonly registry = new Map<Events, CallableFunction>()
 
   handle<E extends Events>(event: E, handler: Handler<EventHandlerMap[E]>) {
@@ -61,95 +67,91 @@ class TextEditorController {
   }
 }
 
-function snapshotDraft(draft: Draft): Draft {
-  return { ...draft, tags: [...draft.tags], media: [...draft.media] }
+/**
+ * The session of the route's page: set by the `DraftScope` marked `page` while it is mounted, `null`
+ * otherwise. App bar and sidebar scopes never write it. For readers above every scope.
+ */
+export interface ActiveSessionRef {
+  current: DraftSession | null
 }
 
-function draftsEqual(a: Draft, b: Draft) {
-  return (
-    a.type === b.type &&
-    a.title === b.title &&
-    a.subtitle === b.subtitle &&
-    a.body === b.body &&
-    a.channelId === b.channelId &&
-    a.coverUrl === b.coverUrl &&
-    a.visibility === b.visibility &&
-    a.rewardsEnabled === b.rewardsEnabled &&
-    a.scheduledAt === b.scheduledAt &&
-    a.tags.length === b.tags.length &&
-    a.tags.every((tag, index) => tag === b.tags[index]) &&
-    a.media.length === b.media.length &&
-    a.media.every((url, index) => url === b.media[index])
-  )
+interface TextEditorProviderContextType {
+  controller: TextEditorController
+  store: DraftStore
+  activeRef: ActiveSessionRef
+  activeDraftRef: { readonly current: Draft }
 }
 
-const initialDraft: Draft = {
-  type: 'article',
-  title: '',
-  subtitle: '',
-  body: '',
-  channelId: null,
-  tags: [],
-  media: [],
-  coverUrl: null,
-  visibility: 'everyone',
-  rewardsEnabled: true,
-  scheduledAt: null,
+const TextEditorProviderContext = createContext<TextEditorProviderContextType | null>(null)
+
+/** The scope's value. `DraftScope` provides it. */
+export const TextEditorContext = createContext<TextEditorContextType | null>(null)
+
+export function useTextEditorProvider() {
+  const context = use(TextEditorProviderContext)
+  if (!context) {
+    throw new Error('A draft reader must be used within a <TextEditorProvider />')
+  }
+  return context
 }
 
+/** The draft of the nearest `DraftScope`. */
 export function useTextEditor() {
   const context = use(TextEditorContext)
   if (!context) {
-    throw new Error('useTextEditor must be used within a <TextEditorProvider />')
+    throw new Error(
+      'useTextEditor must be used within a <DraftScope /> in a <TextEditorProvider />',
+    )
   }
   return context
+}
+
+/** The Plate editor id of the nearest scope's draft, for `kind`'s editor. */
+export function useDraftEditorId(kind: DraftEditorKind) {
+  return draftEditorId(kind, useTextEditor().scopeKey)
+}
+
+/** The controller, for readers above every scope (the layout's dialogs). */
+export function useEditorController() {
+  return useTextEditorProvider().controller
+}
+
+/**
+ * The draft the page's scope shows, for handlers above every scope. Read `current` in a handler,
+ * never in render: it does not re-render the reader. Holds the empty draft while no page scope is
+ * mounted.
+ */
+export function useActiveDraftRef(): { readonly current: Draft } {
+  return useTextEditorProvider().activeDraftRef
+}
+
+/** The session the page's scope shows, read in a handler like `useActiveDraftRef`. */
+export function useActiveSessionRef(): ActiveSessionRef {
+  return useTextEditorProvider().activeRef
 }
 
 interface TextEditorProviderProps {
   children: React.ReactNode
 }
 
+/**
+ * Holds every draft the create routes open while the create layout stays mounted, and the
+ * controller. A route reads a draft through `DraftScope`.
+ */
 export function TextEditorProvider({ children }: TextEditorProviderProps) {
-  const [controller] = useState(() => new TextEditorController())
-  const [draft, setDraft] = useState<Draft>(initialDraft)
-  const [mode, setMode] = useState<EditorMode>('edit')
-  const [savedDraft, setSavedDraft] = useState<Draft | null>(null)
-  const draftRef = useRef(draft)
-  const saved = savedDraft !== null && draftsEqual(draft, savedDraft)
-
-  // `updateDraft` writes the next draft to the ref as it computes it, so a handler that runs before
-  // the next render reads it. This keeps the ref on the committed draft after every render.
-  useEffect(() => {
-    draftRef.current = draft
-  }, [draft])
-
-  const contextValue = useMemo<TextEditorContextType>(() => {
-    const updateDraft = (partial: Partial<Draft>) => {
-      setDraft((current) => {
-        const next = { ...current, ...partial }
-        draftRef.current = next
-        return next
-      })
-    }
-
+  const [value] = useState<TextEditorProviderContextType>(() => {
+    const activeRef: ActiveSessionRef = { current: null }
     return {
-      controller,
-      state: { mode },
-      draft,
-      draftRef,
-      saved,
-      updateDraft,
-      setContent(body) {
-        updateDraft({ body })
-      },
-      markSaved() {
-        setSavedDraft(snapshotDraft(draftRef.current))
-      },
-      toggleMode() {
-        setMode((current) => (current === 'edit' ? 'preview' : 'edit'))
+      controller: new TextEditorController(),
+      store: new DraftStore(),
+      activeRef,
+      activeDraftRef: {
+        get current() {
+          return activeRef.current?.draftRef.current ?? initialDraft
+        },
       },
     }
-  }, [controller, draft, mode, saved])
+  })
 
-  return <TextEditorContext value={contextValue}>{children}</TextEditorContext>
+  return <TextEditorProviderContext value={value}>{children}</TextEditorProviderContext>
 }

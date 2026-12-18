@@ -1,4 +1,3 @@
-import { getQueryClient } from '@hux/trpc'
 import { TRPCReactProvider } from '@hux/trpc/react'
 import { HydrationBoundary, dehydrate } from '@tanstack/react-query'
 
@@ -9,9 +8,9 @@ import { AppBarPassthrough, AppBarProvider, AppBarSlot } from '@/compositions/ap
 import { ProfileSetup } from '@/compositions/profile'
 import { ThemeProvider } from '@/compositions/providers'
 import { SessionProvider } from '@/lib/auth/client'
-import { auth } from '@/lib/auth/server'
-import { getUrl } from '@/lib/trpc/server'
-import { trpc } from '@/lib/trpc/server'
+import { getSession } from '@/lib/auth/server'
+import { getSessionUser } from '@/lib/datasource/user'
+import { getServerTRPC } from '@/lib/trpc/server'
 import { evaluate } from '@/lib/utils'
 
 interface RootLayoutProps {
@@ -20,14 +19,12 @@ interface RootLayoutProps {
 }
 
 export async function RootLayout({ children }: RootLayoutProps) {
-  const queryClient = getQueryClient()
-  const session = await auth()
+  const { queryClient } = getServerTRPC()
+  const session = await getSession()
   const { shouldForceUserUpdate, user } = await evaluate(async () => {
-    if (session) {
-      const user = await queryClient.fetchQuery(
-        trpc.user.getByID.queryOptions({ id: session.user.id }),
-      )
-
+    // Into the request's query client, which is dehydrated below for the browser's `user.getByID`.
+    const user = await getSessionUser()
+    if (user) {
       return {
         shouldForceUserUpdate: user.username === null,
         user: {
@@ -46,7 +43,7 @@ export async function RootLayout({ children }: RootLayoutProps) {
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
       <NavigationGuardProvider>
         <SessionProvider session={session}>
-          <TRPCReactProvider url={getUrl()}>
+          <TRPCReactProvider>
             <HydrationBoundary state={dehydrate(queryClient)}>
               <AppBarProvider>
                 <div data-component="root-layout" className="relative flex min-h-dvh flex-col">

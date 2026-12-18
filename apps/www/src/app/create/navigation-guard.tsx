@@ -6,7 +6,7 @@ import { useNavigationGuard } from 'next-navigation-guard'
 
 import * as AppDialog from '@/components/dialog/app-dialog'
 import { Button } from '@/components/ui/button'
-import { useTextEditor } from '@/compositions/editor'
+import { useActiveDraftRef, useEditorController } from '@/compositions/editor/TextEditorProvider'
 import { useCurrentBreakpoint } from '@/hooks/use-breakpoint'
 import { useMounted } from '@/hooks/use-mounted'
 import { cn } from '@/lib/utils'
@@ -21,10 +21,11 @@ function staysInCreate(to: string) {
 }
 
 export function CreateNavigationGuard() {
-  const editor = useTextEditor()
+  const activeDraft = useActiveDraftRef()
+  const controller = useEditorController()
   const guard = useNavigationGuard({
     enabled: ({ to, type }) =>
-      type !== 'beforeunload' && editor.draftRef.current.body.length > 0 && !staysInCreate(to),
+      type !== 'beforeunload' && activeDraft.current.body.length > 0 && !staysInCreate(to),
   })
 
   const [isPresented, setIsPresented] = useState(() => guard.active)
@@ -43,7 +44,7 @@ export function CreateNavigationGuard() {
   }
 
   const handleSaveDraft = () => {
-    editor.controller.save()
+    controller.save()
     setIsPresented(false)
     guard.accept()
   }

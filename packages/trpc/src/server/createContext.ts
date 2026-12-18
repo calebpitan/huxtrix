@@ -2,8 +2,8 @@ import { FetchCreateContextFnOptions } from '@trpc/server/adapters/fetch'
 
 import { Effect } from 'effect'
 
-import { AuthMiddlewareDep, DatabaseSessionDep } from '../services/injection'
-import { createTRPCRuntime } from './createRuntime'
+import { AuthMiddlewareDep } from '../services/injection'
+import type { TRPCRuntime } from './createRuntime'
 
 export interface TRPCUser {
   id: string
@@ -20,12 +20,12 @@ export interface TRPCSession {
 export type TRPCSessionFn = () => Promise<TRPCSession | null>
 
 export interface CreateTRPCContextOptions extends FetchCreateContextFnOptions {
-  runtime: ReturnType<typeof createTRPCRuntime>
+  runtime: TRPCRuntime
 }
 
 export interface CreateInnerTRPCContextOptions extends Partial<CreateTRPCContextOptions> {
   session: TRPCSession | null
-  runtime: ReturnType<typeof createTRPCRuntime>
+  runtime: TRPCRuntime
 }
 
 export type ContextOuter = Awaited<ReturnType<Effect.Success<typeof createContext>>>
@@ -50,12 +50,9 @@ export const createContext = Effect.gen(function* () {
   }
 })
 
-export const createContextInner = Effect.gen(function* () {
-  const database = yield* DatabaseSessionDep
-
+export const createContextInner = Effect.sync(() => {
   return async function createInnerContext(opts: CreateInnerTRPCContextOptions) {
     return Promise.resolve({
-      db: database,
       info: opts.info,
       req: opts.req,
       res: { headers: opts.resHeaders },

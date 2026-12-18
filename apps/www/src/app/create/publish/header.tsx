@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { useTextEditor } from '@/compositions/editor'
 
+import { createPaths } from '../paths'
 import { SaveDraftButton } from '../save-draft-button'
 import { usePublishRequest } from './request'
 
@@ -21,7 +22,7 @@ export function PublishHeader() {
           type="button"
           variant="ghost"
           className="rounded-full font-bold"
-          onClick={() => router.push('/create')}
+          onClick={() => router.push(createPaths(editor.scopeKey).edit)}
         >
           <ArrowLeft aria-hidden />
           Back to editing

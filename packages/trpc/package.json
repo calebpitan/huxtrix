@@ -4,33 +4,44 @@
   "packageManager": "yarn@4.6.0",
   "exports": {
     ".": {
+      "@hux/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
     "./react": {
+      "@hux/source": "./src/react/index.ts",
       "types": "./dist/react/index.d.ts",
       "default": "./dist/react/index.js"
+    },
+    "./testing": {
+      "@hux/source": "./src/testing/index.ts",
+      "types": "./dist/testing/index.d.ts",
+      "default": "./dist/testing/index.js"
     }
   },
   "scripts": {
-    "dev": "yarn p:dev",
+    "dev": "yarn build:watch",
     "brl": "yarn p:brl",
-    "build": "yarn p:build",
-    "build:watch": "yarn p:build:watch",
+    "build": "yarn p:build -p tsconfig.build.json",
+    "build:watch": "yarn p:build:watch -p tsconfig.build.json",
     "lint": "yarn p:lint",
     "lint:fix": "yarn p:lint:fix",
+    "test": "yarn p:test",
     "typecheck": "yarn p:typecheck"
   },
   "dependencies": {
+    "@hux/content": "workspace:^",
     "@hux/datasource": "workspace:^",
     "@hux/logger": "workspace:^",
     "@tanstack/react-query": "^5.108.7",
     "@trpc/client": "^11.36.8",
     "@trpc/server": "^11.36.8",
     "@trpc/tanstack-react-query": "^11.36.8",
+    "aws4fetch": "^1.0.20",
     "client-only": "^0.0.1",
     "effect": "^4.2.1",
     "server-only": "^0.0.1",
+    "sharp": "^0.35.6",
     "superjson": "^2.2.2",
     "zod": "^4.6.7"
   },
@@ -39,6 +50,7 @@
     "react": "^19"
   },
   "devDependencies": {
-    "@hux/eslint": "workspace:^"
+    "@hux/eslint": "workspace:^",
+    "@hux/testing": "workspace:^"
   }
 }

@@ -6,15 +6,18 @@
   "exports": {
     ".": {
       "browser": {
+        "@hux/source": "./src/browser.ts",
         "types": "./dist/browser.d.ts",
         "default": "./dist/browser.js"
       },
       "default": {
+        "@hux/source": "./src/node.ts",
         "types": "./dist/node.d.ts",
         "default": "./dist/node.js"
       }
     },
     "./effect": {
+      "@hux/source": "./src/effect.ts",
       "types": "./dist/effect.d.ts",
       "default": "./dist/effect.js"
     }

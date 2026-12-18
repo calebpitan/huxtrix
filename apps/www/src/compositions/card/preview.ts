@@ -53,7 +53,7 @@ export function previewAuthorInitials(user?: Record<Names, string | null> | null
   return single.slice(0, 2).toUpperCase()
 }
 
-export function previewChannelLabel(channelId: string | null): string | null {
-  if (channelId === null) return null
-  return channelId
+/** The space line on a feed card: the chosen space's name, or nothing. */
+export function previewSpaceLabel(space: { name: string } | undefined): string | null {
+  return space?.name ?? null
 }

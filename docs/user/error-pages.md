@@ -11,8 +11,11 @@ When Huxtrix can't show you a page, it tells you why and gives you a way to keep
   instead.
 - **Profile not found.** No account has that username. It may be misspelled, renamed or closed. You
   can look the person up by name, or go home.
-- **Private.** The page belongs to its author, or to members of a channel you haven't joined. If
-  you're signed in, the page shows which account you're using, and you can switch to another one.
+- **Private.** The page belongs to its author, or to members of a space you haven't joined. If
+  you're signed in, the page shows which account you're using, and you can switch to another one. If
+  you're not, you can sign in; either way you come back to the same page.
+- **Post not found.** The author exists, but this post doesn't: it may have been unpublished, or the
+  link mistyped. You can open the author's profile, or go home.
 - **Sign in needed.** The page is for members. You can sign in or create an account.
 - **Something went wrong.** The fault is on our side. "Try again" usually fixes it. If it doesn't,
   the page shows a code you can copy and send us.

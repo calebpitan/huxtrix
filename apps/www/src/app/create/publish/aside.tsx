@@ -1,9 +1,11 @@
 'use client'
 
 import { FeedPreviewCard } from '@/compositions/card/FeedPreview'
-import { draftExcerpt, previewChannelLabel } from '@/compositions/card/preview'
-import { useTextEditor } from '@/compositions/editor'
+import { draftExcerpt, previewSpaceLabel } from '@/compositions/card/preview'
+import { useTextEditor } from '@/compositions/editor/TextEditorProvider'
+import { useChosenSpace } from '@/compositions/editor/use-spaces'
 
+import { useDraftOpenable } from '../DraftBodyUnreadable'
 import { useSignedInAuthor } from '../signed-in-author'
 import { PublishPreviewButton } from './PublishPreviewButton'
 import { PublishChecklist } from './checklist'
@@ -12,6 +14,11 @@ import { PublishFeedNote } from './feed-note'
 export function PublishAside() {
   const { draft } = useTextEditor()
   const author = useSignedInAuthor()
+  const chosen = useChosenSpace()
+  const openable = useDraftOpenable()
+
+  // The step itself leaves for the editor; nothing beside it acts on the draft meanwhile.
+  if (!openable) return null
 
   return (
     <div className="sticky top-0 flex w-full flex-col">
@@ -24,7 +31,7 @@ export function PublishAside() {
           author={{ name: author.name, initials: author.initials, avatarUrl: author.avatarUrl }}
           title={draft.title}
           summary={draftExcerpt(draft)}
-          channel={previewChannelLabel(draft.channelId)}
+          space={previewSpaceLabel(chosen.kind === 'chosen' ? chosen.space : undefined)}
           coverUrl={draft.coverUrl}
         />
         <PublishFeedNote />

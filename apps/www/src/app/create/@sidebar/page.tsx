@@ -1,13 +1,11 @@
-'use client'
+import { DraftScope } from '@/compositions/editor'
 
-import { useTextEditor } from '@/compositions/editor'
+import { CreatorSidebar } from '../CreatorSidebar'
 
-import { ArticleContextPanel } from '../article-context/panel'
-import { PostContextPanel } from '../post-context/panel'
-
-export default function PostCreatorSidebar() {
-  const { draft } = useTextEditor()
-  if (draft.type === 'article') return <ArticleContextPanel />
-  if (draft.type === 'post') return <PostContextPanel />
-  return null
+export default function CreateSidebarPage() {
+  return (
+    <DraftScope draftId={null}>
+      <CreatorSidebar />
+    </DraftScope>
+  )
 }

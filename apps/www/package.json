@@ -9,6 +9,7 @@
     "start": "next start",
     "lint": "yarn p:lint",
     "lint:fix": "yarn p:lint:fix",
+    "test": "yarn p:test",
     "format": "prettier --write .",
     "typecheck": "next typegen && yarn p:typecheck"
   },
@@ -17,6 +18,7 @@
     "@emoji-mart/data": "1.2.1",
     "@hookform/resolvers": "^7.0.12",
     "@hux/auth": "workspace:^",
+    "@hux/content": "workspace:^",
     "@hux/datasource": "workspace:^",
     "@hux/logger": "workspace:^",
     "@hux/trpc": "workspace:^",
@@ -65,6 +67,7 @@
     "date-fns": "^4.1.0",
     "effect": "^4.2.1",
     "is-hotkey": "^0.2.0",
+    "katex": "0.19.1",
     "lowlight": "^3.3.0",
     "lucide-react": "^1.89.0",
     "motion": "^12.12.1",
@@ -87,7 +90,11 @@
   },
   "devDependencies": {
     "@hux/eslint": "workspace:^",
+    "@hux/testing": "workspace:^",
     "@hux/tsconfig": "workspace:^",
-    "@types/is-hotkey": "^0"
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@types/is-hotkey": "^0",
+    "jsdom": "^31.3.0"
   }
 }

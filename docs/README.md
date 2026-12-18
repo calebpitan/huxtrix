@@ -9,15 +9,21 @@ records how the feature is implemented and the decisions behind that implementat
 other technical work a person using the app never sees belong here.
 
 - [Logger](internal/logger.md)
+- [API layer](internal/api.md)
 - [Article editor](internal/article-editor.md)
 - [Feed preview](internal/feed-preview.md)
 - [Short post](internal/short-post.md)
 - [Publish](internal/publish.md)
+- [Spaces and tags](internal/spaces-and-tags.md)
+- [Drafts, posts, and assets](internal/drafts.md)
+- [Posts](internal/posts.md)
 - [Profile](internal/profile.md)
 - [Navigation](internal/navigation.md)
 - [Error pages](internal/error-pages.md)
 - [Issue tracking](internal/issue-tracking.md)
 - [CI](internal/ci.md)
+- [Testing](internal/testing.md)
+- [Image uploads](internal/uploads.md)
 
 ## User
 
@@ -27,6 +33,7 @@ something that person can see or do. A technical development feature does not ge
 - [Article editor](user/article-editor.md)
 - [Short post](user/short-post.md)
 - [Publish](user/publish.md)
+- [Reading a post](user/posts.md)
 - [Profile](user/profile.md)
 - [Navigation](user/navigation.md)
 - [Error pages](user/error-pages.md)

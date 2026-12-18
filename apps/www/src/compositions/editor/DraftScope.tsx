@@ -1,0 +1,97 @@
+'use client'
+
+import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+
+import {
+  TextEditorContext,
+  type TextEditorContextType,
+  useTextEditorProvider,
+} from './TextEditorProvider'
+import { type DraftCopy, type DraftCopySource, draftsEqual } from './draft-store'
+import { type LoadedDraft, copyFromLoaded } from './loaded-draft'
+
+export interface DraftScopeProps {
+  /** The stored draft's id, or `null` for the new draft of `/create`. */
+  draftId: string | null
+  /** The draft as the server sent it (`draft.get`), when it holds the draft. */
+  loaded?: LoadedDraft
+  /** A copy already in the editor's form, for tests and stories. `loaded` wins when both are set. */
+  initial?: DraftCopy
+  /**
+   * This scope wraps the route's page. Its draft is the one the layout's readers act on (the
+   * navigation guard, the publish request, the Post dialog). Set it on the page's scope only: an
+   * app bar or sidebar scope mounts and unmounts on its own and must not move it.
+   */
+  page?: boolean
+  children: ReactNode
+}
+
+/**
+ * Opens a draft's session for the subtree: the page, the app bar or the sidebar of one route.
+ * Each of a route's subtrees renders its own scope for the same id, and all of them read the one
+ * session the provider holds. A different id is a different scope, mounted fresh.
+ */
+export function DraftScope({ draftId, loaded, initial, page, children }: DraftScopeProps) {
+  return (
+    <DraftScopeSession
+      key={draftId ?? 'new'}
+      draftId={draftId}
+      loaded={loaded}
+      initial={initial}
+      page={page}
+    >
+      {children}
+    </DraftScopeSession>
+  )
+}
+
+function sourceOf({ loaded, initial }: Pick<DraftScopeProps, 'loaded' | 'initial'>) {
+  if (loaded) {
+    // Read only if the store uses it: the body is turned into the editor's string once.
+    return {
+      revision: loaded.revision,
+      read: () => copyFromLoaded(loaded),
+    } satisfies DraftCopySource
+  }
+  return initial
+}
+
+function DraftScopeSession({ draftId, loaded, initial, page = false, children }: DraftScopeProps) {
+  const { controller, store, activeRef } = useTextEditorProvider()
+  // Get-or-create, in render: the store notifies no one when it opens a session, so this is safe
+  // to run twice (strict mode) or in a render React drops.
+  const [session] = useState(() => store.open(draftId, sourceOf({ loaded, initial })))
+  const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot)
+
+  useEffect(() => session.mountScope(), [session])
+
+  useEffect(() => {
+    if (!page) return
+    activeRef.current = session
+    return () => {
+      // Another page's scope may have mounted first (two pages mounted at once); keep its draft.
+      if (activeRef.current === session) activeRef.current = null
+    }
+  }, [activeRef, page, session])
+
+  const value = useMemo<TextEditorContextType>(
+    () => ({
+      controller,
+      state: { mode: snapshot.mode },
+      draft: snapshot.draft,
+      draftRef: session.draftRef,
+      saved: snapshot.savedDraft !== null && draftsEqual(snapshot.draft, snapshot.savedDraft),
+      updateDraft: session.updateDraft,
+      setContent: session.setContent,
+      markSaved: session.markSaved,
+      toggleMode: session.toggleMode,
+      draftId: snapshot.draftId,
+      revision: snapshot.revision,
+      bodyIssue: snapshot.bodyIssue,
+      scopeKey: draftId,
+    }),
+    [controller, draftId, session, snapshot],
+  )
+
+  return <TextEditorContext value={value}>{children}</TextEditorContext>
+}

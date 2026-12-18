@@ -1,3 +1,7 @@
+import { readingMinutes } from '@hux/content'
+
+import { KEYS } from 'platejs'
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
@@ -24,6 +28,21 @@ export function plainTextFromPlateBody(body: string): string {
   }
 }
 
+/** Whether a Plate value holds an image node anywhere. */
+export function containsImage(node: unknown): boolean {
+  if (Array.isArray(node)) return node.some(containsImage)
+  if (!isRecord(node)) return false
+  if (node.type === KEYS.img) return true
+  if (Array.isArray(node.children)) return containsImage(node.children)
+  return false
+}
+
+/** The article editor's body as the draft holds it: `''` for no text and no image. */
+export function serializePlateBody(value: unknown): string {
+  if (platePlainText(value).trim().length === 0 && !containsImage(value)) return ''
+  return JSON.stringify(value)
+}
+
 export const POST_GRAPHEME_LIMIT = 280
 
 export function graphemeCount(text: string): number {
@@ -47,10 +66,8 @@ export function draftStatusLabel(saved: boolean, words: number): string {
   if (saved) parts.push('Saved')
   parts.push(words === 1 ? '1 word' : `${words} words`)
 
-  if (words > 0) {
-    const minutes = Math.max(1, Math.round(words / 200))
-    parts.push(`${minutes} min read`)
-  }
+  const minutes = readingMinutes(words)
+  if (minutes !== null) parts.push(`${minutes} min read`)
 
   return parts.join(' · ')
 }

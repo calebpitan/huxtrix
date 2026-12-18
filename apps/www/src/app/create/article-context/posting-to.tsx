@@ -3,20 +3,21 @@
 import { Check } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
-import { ChannelMenu, channelChoice } from '@/compositions/editor/channel-menu'
-import { useTextEditor } from '@/compositions/editor'
+import { SpaceMenu } from '@/compositions/editor/SpaceMenu'
+import { showsMembersInPanel } from '@/compositions/editor/space-presentation'
+import { useChosenSpace } from '@/compositions/editor/use-spaces'
 
 export function PostingTo() {
-  const { draft } = useTextEditor()
-  const selected = channelChoice(draft.channelId)
+  const chosen = useChosenSpace()
+  const selected = chosen.kind === 'chosen' ? chosen.space : undefined
   const Icon = selected?.icon
-  const members = selected && selected.id !== 'Maths & Science' ? selected.members : undefined
+  const members = selected && showsMembersInPanel(selected.slug) ? selected.members : undefined
 
   return (
     <section className="flex flex-col gap-4 py-2">
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-sm font-semibold">Posting to</h2>
-        <ChannelMenu align="end">
+        <SpaceMenu align="end">
           <Button
             type="button"
             variant="link"
@@ -25,7 +26,7 @@ export function PostingTo() {
           >
             Change
           </Button>
-        </ChannelMenu>
+        </SpaceMenu>
       </div>
 
       {selected ? (

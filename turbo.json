@@ -1,6 +1,23 @@
 {
   "$schema": "https://turborepo.com/schema.json",
-  "globalEnv": ["NODE_ENV", "LOG_LEVEL", "LOG_SERVICE", "DATABASE_URL", "SERVER_EMAIL_ADDRESS", "BASE_URL", "VERCEL", "VERCEL_URL"],
+  "globalEnv": [
+    "NODE_ENV",
+    "LOG_LEVEL",
+    "LOG_SERVICE",
+    "DATABASE_URL",
+    "SERVER_EMAIL_ADDRESS",
+    "BASE_URL",
+    "VERCEL",
+    "VERCEL_URL",
+    "R2_ACCOUNT_ID",
+    "R2_ACCESS_KEY_ID",
+    "R2_SECRET_ACCESS_KEY",
+    "R2_UPLOADS_BUCKET",
+    "R2_IMAGES_BUCKET",
+    "R2_ENDPOINT",
+    "IMAGES_BASE_URL",
+    "CRON_SECRET"
+  ],
   "ui": "tui",
   "tasks": {
     "build": {
@@ -30,6 +47,10 @@
     "lint:fix": {
       "dependsOn": ["^lint:fix"],
       "cache": false
+    },
+    "test": {
+      "cache": false,
+      "passThroughEnv": ["DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "TESTCONTAINERS_*"]
     },
     "typecheck": {
       "dependsOn": ["^typecheck"],

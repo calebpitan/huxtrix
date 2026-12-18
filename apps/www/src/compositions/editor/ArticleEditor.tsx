@@ -2,7 +2,9 @@
 
 import { ChangeEvent, ComponentProps, useCallback, useEffect, useMemo, useRef } from 'react'
 
-import { KEYS, TrailingBlockPlugin, Value } from 'platejs'
+import { SUBTITLE_MAX_LENGTH, TITLE_MAX_LENGTH } from '@hux/content'
+
+import { TrailingBlockPlugin, Value } from 'platejs'
 import { Plate, TPlateEditor, usePlateEditor } from 'platejs/react'
 
 import { AutoformatKit } from '@/components/editor/plugins/autoformat-classic-kit'
@@ -23,12 +25,12 @@ import { useBreakpoint } from '@/hooks/use-breakpoint'
 import { cn } from '@/lib/utils'
 
 import { PlainEditor, PlainEditorToolbar } from './PlainEditor'
-import { useTextEditor } from './TextEditorProvider'
+import { SpaceChip } from './SpaceChip'
+import { useDraftEditorId, useTextEditor } from './TextEditorProvider'
 import { TitleEditor } from './TitleEditor'
 import { ArticlePreviewHeading } from './article-preview-heading'
-import { ChannelChip } from './channel-chip'
 import { CoverChip } from './cover-chip'
-import { platePlainText } from './draft-text'
+import { serializePlateBody } from './draft-text'
 
 export interface ArticleEditorProps extends Omit<ComponentProps<'div'>, 'onChange'> {
   onChange?: (value: string) => void
@@ -47,19 +49,6 @@ function plateValueFromBody(body: string): Value {
     return EMPTY_PLATE_VALUE
   }
   return EMPTY_PLATE_VALUE
-}
-
-function containsImage(node: unknown): boolean {
-  if (Array.isArray(node)) return node.some(containsImage)
-  if (typeof node !== 'object' || node === null) return false
-  if ('type' in node && node.type === KEYS.img) return true
-  if ('children' in node && Array.isArray(node.children)) return containsImage(node.children)
-  return false
-}
-
-function serializePlateBody(value: Value): string {
-  if (platePlainText(value).trim().length === 0 && !containsImage(value)) return ''
-  return JSON.stringify(value)
 }
 
 export const ArticleEditorKit = [
@@ -89,7 +78,9 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
   const showToolbar = ctx.draft.type === 'article' && ctx.state.mode !== 'preview'
   const value = useMemo<Value>(() => plateValueFromBody(ctx.draft.body), [ctx.draft.body])
 
+  const editorId = useDraftEditorId('article')
   const editor: ArticleEditor = usePlateEditor({
+    id: editorId,
     value,
     plugins: ArticleEditorKit,
   })
@@ -140,7 +131,7 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
             <div className="flex flex-col gap-6 ps-6 lg:ps-0">
               {previewing ? null : (
                 <div className="flex items-center gap-2">
-                  <ChannelChip />
+                  <SpaceChip />
                   <CoverChip />
                 </div>
               )}
@@ -153,7 +144,7 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
                       id="title-editor"
                       className="py-2 text-5xl font-extrabold tracking-tighter"
                       placeholder="Title"
-                      maxLength={192}
+                      maxLength={TITLE_MAX_LENGTH}
                       value={ctx.draft.title}
                       onChange={handleTitleChange}
                     />
@@ -161,7 +152,7 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
                       id="subtitle-editor"
                       className="text-foreground/70 py-1 text-lg font-medium"
                       placeholder="Subtitle if you like..."
-                      maxLength={128}
+                      maxLength={SUBTITLE_MAX_LENGTH}
                       value={ctx.draft.subtitle}
                       onChange={handleSubtitleChange}
                     />

@@ -1,12 +1,17 @@
-import { Metadata } from 'next'
+import { DraftScope } from '@/compositions/editor'
 
+import { createMetadata } from './draft-route'
 import { CreatorMain } from './main'
+import { signedInMetadata } from './sign-in'
 
-export const metadata: Metadata = {
-  title: 'Create — Huxtrix',
-  description: 'Get creative: share a useful hack or trick',
+export function generateMetadata() {
+  return signedInMetadata(createMetadata)
 }
 
 export default function CreatorPage() {
-  return <CreatorMain />
+  return (
+    <DraftScope draftId={null} page>
+      <CreatorMain />
+    </DraftScope>
+  )
 }
