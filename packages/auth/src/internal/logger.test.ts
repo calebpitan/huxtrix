@@ -56,7 +56,7 @@ describe('error', () => {
 
   test('keeps a type or kind only when it is a short token', () => {
     class OddError extends AuthError {
-      static override type = `odd ${MARKER}@example.test`
+      static type = `odd ${MARKER}@example.test`
       static kind = `kind ${MARKER}`
     }
     const logs = captureLogs(getLogger())
