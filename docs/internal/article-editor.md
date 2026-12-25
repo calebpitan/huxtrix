@@ -148,8 +148,13 @@ text. A quote is left as it is: a block inserted in a quoted paragraph goes afte
 quote. Each choice is one undo step. Both toolbar menus focus the editor in the content's
 `onCloseAutoFocus`, once the menu has gone: focusing it in `onSelect` lost focus when the closing
 menu shrank from under the pointer, because Radix then focused the menu content just before it
-unmounted. The insert menu skips that for an entry with `focusEditor: false` (Equation and Inline
-Equation), whose own input keeps focus.
+unmounted. An insert entry with `focusEditor: false` (Equation, Inline Equation, and Link) opens an
+input of its own, so it runs only then, after the editor has focus: the equation popover or the link
+box opens with its input focused. Run from `onSelect`, the closing menu took focus from that input,
+which closed the equation popover and left typing in the paragraph under the link box.
+[`toolbar-menus-focus.test.tsx`](../../apps/www/src/compositions/editor/toolbar-menus-focus.test.tsx)
+holds the closing menu on screen as a browser does while it animates, focuses its content as the
+pointer leave does, and checks where focus is once it has gone.
 [`editor-menus.test.tsx`](../../apps/www/src/compositions/editor/editor-menus.test.tsx) runs every
 entry of the three exported lists in an editor built from `ArticleEditorKit`: none may throw, open
 `prompt`, `alert` or `confirm`, or leave an element type the editor has no plugin for. It reads the
