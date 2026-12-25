@@ -19,7 +19,11 @@ import {
   keepBothOffer,
 } from '@/compositions/editor/conflict-copy'
 import { draftBodyNodes } from '@/compositions/editor/draft-body'
-import { CONFLICT_COPY, CONFLICT_FIELD_LABELS } from '@/compositions/editor/draft-save-copy'
+import {
+  CONFLICT_COPY,
+  CONFLICT_FIELD_LABELS,
+  STOP_REASON_COPY,
+} from '@/compositions/editor/draft-save-copy'
 import { type ConflictChoiceResult, savedFieldsOf } from '@/compositions/editor/draft-store'
 import { copyFromLoaded } from '@/compositions/editor/loaded-draft'
 import { useCurrentBreakpoint } from '@/hooks/use-breakpoint'
@@ -48,6 +52,8 @@ type Choice = 'keep' | 'use-saved' | 'keep-both'
 const TITLE_SELECTOR = '[data-component="conflict-title"]'
 
 function failureText(result: Exclude<ConflictChoiceResult, { ok: true }>): string {
+  // A refusal says what the save alert would: its own reason, and only the way out it has.
+  if (result.reason === 'stopped') return STOP_REASON_COPY[result.stop].message
   if (result.reason === 'offline') return CONFLICT_COPY.failed.offline
   if (result.reason === 'failed' || result.reason === 'timeout') return CONFLICT_COPY.failed.failed
   if (result.reason === 'publishing') return CONFLICT_COPY.failed.publishing

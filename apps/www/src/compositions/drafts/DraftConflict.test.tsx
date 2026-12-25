@@ -239,6 +239,17 @@ describe('the choices', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'The editor' }))
   })
 
+  test('the line a choice leaves clears at the next edit', async () => {
+    const { meet, session } = renderConflict()
+    const dialog = await meet(savedCopy(ID, { title: 'Saved title', body: words('Saved text') }))
+    fireEvent.click(button(dialog, CONFLICT_COPY.useSaved.label))
+    await waitFor(() => expect(status()).toBe(CONFLICT_COPY.done.useSaved))
+
+    act(() => session().updateDraft({ title: 'Saved title, edited' }))
+
+    expect(status()).toBe('')
+  })
+
   test('Use the saved copy shows it here, with no request', async () => {
     const { fake, meet } = renderConflict()
     const dialog = await meet(savedCopy(ID, { title: 'Saved title', body: words('Saved text') }))
@@ -272,6 +283,19 @@ describe('the choices', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
     expect(status()).toBe(CONFLICT_COPY.done.keepBoth)
     expect(readDraft(screen.getByTestId('draft')).title).toBe('Mine, edited')
+  })
+
+  test('a refused Keep both says the refusal’s own reason, with no generic try again', async () => {
+    const { fake, meet } = renderConflict()
+    const dialog = await meet(savedCopy(ID, { title: 'Saved title' }))
+
+    fireEvent.click(button(dialog, CONFLICT_COPY.keepBoth.label))
+    await waitFor(() => expect(fake.calls).toHaveLength(2))
+    await act(() => fake.calls[1]?.answer({ kind: 'refused', reason: 'draft-limit-reached' }))
+
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(
+      STOP_REASON_COPY['draft-limit-reached'].message,
+    )
   })
 
   test('a save that fails keeps the dialog open, says why, and can be tried again', async () => {

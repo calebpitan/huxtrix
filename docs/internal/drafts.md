@@ -1042,16 +1042,18 @@ Each button has one visible line under it saying what it does, tied with `aria-d
 this tab publishes the draft (`useDraftPublishing()`), every button is disabled with a line saying
 why, and the session methods refuse too (`{ ok: false, reason: 'publishing' }`): the choices call
 the session and the store directly, past the scope's lock check. A choice that fails keeps the
-dialog open with a role `alert` line (offline, could not save, publishing, other); pressing it again
-sends the same request. A choice that meets a newer copy replaces the one shown, says "The saved
-copy changed again", and moves focus to the title.
+dialog open with a role `alert` line (offline, could not save, publishing, other); a refusal says
+what the save alert would, `STOP_REASON_COPY[stop].message`, so no line offers a "Try again" that
+cannot work. Pressing it again sends the same request. A choice that meets a newer copy replaces the
+one shown, says "The saved copy changed again", and moves focus to the title.
 
 After a choice the dialog closes, one polite `status` line says what was done ("Kept this version."
-/ "Now showing the saved copy." / "The saved copy is now a separate draft."), and focus goes into
-the editor's editable on the editor page, or to the "Ready to publish?" heading on the publish step.
-In the short post the caret goes after the text: the page sends `focusComposerEnd()`
-(`post-composer/focus-end.ts`, a window event), and the composer's field answers it with
-`editor.tf.focus({ edge: 'end' })`. The article's editor starts at its top.
+/ "Now showing the saved copy." / "The saved copy is now a separate draft."; it clears at the next
+edit or the next save), and focus goes into the editor's editable on the editor page, or to the
+"Ready to publish?" heading on the publish step. In the short post the caret goes after the text:
+the page sends `focusComposerEnd()` (`post-composer/focus-end.ts`, a window event), and the
+composer's field answers it with `editor.tf.focus({ edge: 'end' })`. The article's editor starts at
+its top.
 
 **The choices**, in `draft-store.ts`:
 

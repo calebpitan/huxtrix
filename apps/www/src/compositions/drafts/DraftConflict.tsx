@@ -3,7 +3,7 @@
 import { type ComponentType, useCallback, useEffect, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
-import { useSaveStatus } from '@/compositions/editor/TextEditorProvider'
+import { useSaveStatus, useTextEditor } from '@/compositions/editor/TextEditorProvider'
 import { type SavedCopy, readSavedCopy } from '@/compositions/editor/conflict-copy'
 import { STOP_REASON_COPY, TRY_AGAIN_LABEL } from '@/compositions/editor/draft-save-copy'
 
@@ -27,6 +27,7 @@ export interface DraftConflictProps {
  * place, with a way to load it again.
  */
 export function DraftConflict({ focusPage }: DraftConflictProps) {
+  const { session } = useTextEditor()
   const status = useSaveStatus()
   const raw =
     status?.phase === 'stopped' && status.reason === 'conflict' ? status.conflict : undefined
@@ -38,6 +39,9 @@ export function DraftConflict({ focusPage }: DraftConflictProps) {
   const [changedAgain, setChangedAgain] = useState(false)
   const [unreadable, setUnreadable] = useState(false)
   const [done, setDone] = useState('')
+  // The revision the draft was at when the line was set: a later save, or an edit, clears it.
+  const [doneAt, setDoneAt] = useState(0)
+  if (done && status && (status.unsaved || status.revision > doneAt)) setDone('')
   // A new conflict copy, read once: it opens the dialog, or replaces the one it shows.
   if (raw !== seen) {
     setSeen(raw)
@@ -75,6 +79,9 @@ export function DraftConflict({ focusPage }: DraftConflictProps) {
     setActive(null)
     setChangedAgain(false)
     setDone(message)
+    // Read from the session, not this render's status: the choice's save may have landed since.
+    const snapshot = session.getSnapshot()
+    setDoneAt(snapshot.save?.revision ?? snapshot.revision)
   }
   const handleCloseAutoFocus = (event: Event) => {
     event.preventDefault()

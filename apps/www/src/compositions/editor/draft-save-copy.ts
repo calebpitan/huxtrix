@@ -206,7 +206,8 @@ export const CONFLICT_COPY = {
     offline: 'You’re offline, so nothing was saved. Try again once you’re back online.',
     failed: 'Couldn’t save. Check your connection and try again.',
     publishing: 'This draft is being published, so nothing was changed. Try again in a moment.',
-    other: 'That didn’t work, and nothing was changed. Try again.',
+    /** Saving is paused or the draft was closed: pressing again cannot help */
+    other: 'That didn’t work, and nothing was changed.',
   },
   done: {
     keep: 'Kept this version.',
