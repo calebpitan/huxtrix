@@ -161,8 +161,9 @@ title and subtitle as text.
 header and the phone bar both open before `controller.post()`.
 
 [`CreateNavigationGuard`](../../apps/www/src/app/create/navigation-guard.tsx) uses
-`useNavigationGuard` from `next-navigation-guard`. It blocks leaving create while `draft.body` is
-non-empty. Routes under `/create` stay inside the draft, so `/create/publish` does not ask.
+`useNavigationGuard` from `next-navigation-guard`. It asks before leaving create only when work
+would be lost (`store.leaveRisk`, see [Drafts](drafts.md), "Leaving"). Routes under `/create` stay
+inside the draft, so `/create/publish` does not ask.
 [`NavigationGuardProvider`](../../apps/www/src/compositions/layout/Root.tsx) owns the interception.
 
 ## Decisions
@@ -174,17 +175,18 @@ non-empty. Routes under `/create` stay inside the draft, so `/create/publish` do
   is not the root layout.
 - **The check is not the security boundary.** It keeps a signed-out visitor out of an editor that
   cannot save. Each draft procedure checks the session itself (#69).
-- **Saved is a snapshot on the draft's session.** `markSaved()` copies the draft after
-  `controller.save()`. The header shows Saved while the live draft still matches that copy, so a
-  write of the same body keeps the marker, and a trip to `/create/publish` keeps it too. Any real
-  field change drops it. Nothing is written to storage.
+- **Saved comes from the save queue.** The header shows the session's save status
+  (`useSaveStatus()`), which mirrors its queue: Saved only while every saved field is confirmed by
+  the server, so a trip to `/create/publish` keeps it and any real change drops it. See
+  [Drafts](drafts.md), "Autosave".
 - **Words come from plain text.** Title, subtitle, and the text nodes in the Plate body are joined,
   then split on whitespace. Adjacent blocks are separated so two paragraphs stay separate words.
   Read time is `max(1, round(words / 200))` once there is a word, and omitted at zero.
 - **Preview stays on `/create`.** The same column is read-only, and the button label switches to
   Edit. Choosing Post while previewing returns the column to edit, because the Post header has no
   Preview control.
-- **Article Next opens `/create/publish`.** The navigation guard already treats that path as staying
+- **Article Next opens the draft's publish step** (`useDraftPaths().publish`: `/create/<id>/publish`
+  once the draft has an id, `/create/publish` before). The navigation guard treats it as staying
   inside create, so the draft remains and the unsaved-changes dialog stays closed.
   `controller.post()` belongs to the Post button.
 - **The guard package is `next-navigation-guard` 0.2.** 0.1.2 only wrapped `router.push`. Next.js

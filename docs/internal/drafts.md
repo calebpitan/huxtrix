@@ -6,7 +6,8 @@ The tables and repositories that the server keeps an author's work in: `drafts` 
 written, `posts` once it is published, `post_tags` for a post's tags, and `assets` for uploaded
 images. They are the storage half of draft persistence (#61). The procedures that use them are later
 tickets: save and load (#69, #70), uploads (#74, #75), and publish (#77, #78). The draft API (#69)
-is described below; the app does not call it yet.
+is described below; the create routes save through it as the author writes (#71, "Autosave") and
+load drafts with it (#70).
 
 ## Implementation
 
@@ -558,7 +559,27 @@ in flight, the batch link caps a batch at `TRPC_MAX_BATCH_SIZE`, and every reque
 visibility, and the rewards option (`SAVED_FIELDS`). Never `coverAssetId` or `media`: until the
 upload ticket (#76) they stay as the server holds them, and a save does not clear them. The schedule
 is never sent. A change to the cover, the gallery or the mode makes no queue and is not an unsaved
-change. The body is the editor's string parsed back to nodes: `''` is `[]`.
+change.
+
+**The body is never serialised per keystroke**
+([`draft-body.ts`](../../apps/www/src/compositions/editor/draft-body.ts)). `Draft.body` is a
+`DraftBody`: the editor's value nodes, by reference, or a JSON string (a copy from storage, a test).
+Both editors write it from Plate's `onValueChange`, which fires on a change of the text only: a
+cursor move or a selection calls nothing, so no reader of the draft renders. The article editor
+passes Plate's value through (`ArticleEditor`'s `onChange`); the short post composer passes its
+paragraph's nodes (`postBodyNodes`). The body is turned into JSON once per save, when the queue
+composes a request (`toSavedBody`), and the queue compares that JSON with the last confirmed one.
+Where each reader of `draft.body` gets it now:
+
+- the save queue: `read().body`, the nodes, serialised in `toSavedBody` when a save is due;
+- the editors' first value: `plateValueFromBody` / `postParagraphValue` in a `useState` initialiser,
+  once per mount;
+- the word count (`draftWordCount`, `plainTextFromPlateBody`): the nodes, in a `useMemo` on the
+  title, the subtitle and the body, so a status change does not count again;
+- the feed card's excerpt (`firstParagraphText`), the article body from a post
+  (`articleBodyFromPost`): `draftBodyNodes`, which parses a string and passes nodes through;
+- `hasUnsavedChanges` without a queue: `draftBodiesEqual` (by reference, then both empty, then
+  JSON), only for a session that never had a queue.
 
 **The client is never more permissive than the server.** The queue measures a body's depth and bytes
 before it sends (`toSavedBody`), and it measures more strictly: the server cleans NULs and lone
@@ -589,11 +610,24 @@ editor about to be replaced:
 | Route scope                       | The address    | The store                              | It shows                                                                                                  |
 | --------------------------------- | -------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | the new draft's                   | `/create`      | the `null` session has no id           | that session                                                                                              |
+| the new draft's                   | `/create`      | the entry records another draft's id   | nothing; the address moves to `/create/<id>` (Back or Forward, see below)                                 |
 | the new draft's                   | `/create`      | the `null` session has an id (the "+") | nothing, then a new empty draft (`startNewDraft`); the saved one stays under its id                       |
 | the new draft's                   | `/create/<id>` | the `null` session has that id         | that session (the address its first save gave it)                                                         |
 | the new draft's                   | `/create/<id>` | anything else (Back after a remount)   | nothing; the page calls `router.replace(location.href)` and the server checks the id                      |
 | a stored draft's (`/create/<id>`) | —              | holds the id                           | that session; the copy is ignored                                                                         |
 | a stored draft's                  | —              | does not hold the id                   | `decideCopy` on the tab's revision record: nothing while it reads again (`router.refresh`), then the copy |
+
+**Back and Forward to the entry a draft was written on.** The new draft's queue mints its id on its
+first change; `DraftAutosave`'s `onMinted` records it in the current history entry's state
+(`markNewDraftEntry`, under `hux:newDraft`, written as `addressCreatedDraft` writes, so Next's and
+the guard's keys stay). The history state outlives the store, the layout and a reload. On a
+`/create` entry that records an id which is not the new draft shown now unsaved, `DraftRouteScope`
+moves the address to `/create/<id>` (`readdress`) and that address's rules apply: the store's
+session, the handed-over one (a new draft left before its first answer is handed over under the
+minted id), or the server's (the stored draft; a free id opens an empty draft that saves at it; a
+deleted or published one as those already are). An entry that records nothing (the "+", a typed
+`/create`) opens an empty new draft. The alternative, Next waiting for `ensureStored()` before it
+pushes, was not taken: it covers Next only, not leaving for Home, Back, or the tab going.
 
 **Leaving.** [`navigation-guard.tsx`](../../apps/www/src/app/create/navigation-guard.tsx) asks only
 when work would be lost, in any of the layout's drafts:
@@ -607,7 +641,9 @@ when work would be lost, in any of the layout's drafts:
   whose queue cannot send by itself (`sendBlocked()`: offline now, failed, offline, stopped, or a
   request that would stop). The page stays alive, so the budget does not apply. Its "Try again"
   calls `store.flushAll()` for every draft and lets the author go once all are saved; otherwise it
-  says "Still could not save." and stays. "Leave anyway" lets go.
+  says "Still could not save." and stays. "Leave anyway" lets go. `next-navigation-guard` registers
+  its `beforeunload` listener always; it prevents the unload only when the guard's callback answers
+  that there is a risk, so a tab with nothing at risk closes without a prompt.
 - Otherwise the guard lets go and the layout unmounts. `store.disableSaving` then sends each unsaved
   draft at once, keeps its retries with the queue's backoff for at most `SAVE_AFTER_LEAVE_MS` (60
   s), and drops it; a settled queue is dropped at once. Nothing tells the author how those end: they
@@ -632,14 +668,17 @@ All four are pinned in `draft-store.saving.test.ts` ("how the flush on closing t
 fallback without keepalive in `draft-save-transport.test.ts`.
 
 **Coming back to a draft within the 60 s.** A session left with something unsaved by `disableSaving`
-is filed in the tab's handover (`draft-handover.ts`) under its id while it retries. The next create
-layout's store takes it over when it opens that id (`DraftStore.open` and `get`): the retry window
-is cancelled, the session saves through the new store, and its draft wins over the server's copy, as
-any session with unsaved changes does. So the draft keeps one queue in the tab: an old save in
+is filed in the tab's handover (`draft-handover.ts`) under its id while it retries; a new draft
+whose first save is not answered yet, under the id minted for it. The next create layout's store
+takes it over when it opens that id (`DraftStore.open` and `get`, in render), and its draft wins
+over the server's copy, as any session with unsaved changes does. The retry window is cancelled, and
+the handover entry removed, only when a scope of the new store commits it (`store.claim`, in
+`DraftScope`'s effect): a render React drops claims nothing, so the old window keeps running and
+disposes the session when it ends, and nothing is left retrying unowned (pinned: "a session taken
+over in a render that never commits"). So the draft keeps one queue in the tab: an old save in
 flight is answered first, and the author's new edits go after it on the revision it confirmed. No
 second queue can send a save the first has made stale, and no edit is dropped. A session that
-settles in the window leaves the handover; a new draft that has no id yet is not handed over
-(`/create` starts a new draft anyway).
+settles in the window leaves the handover.
 
 **A draft the page cannot open** (`isDraftOpenable(snapshot)` is false: its `bodyIssue` is set) is
 inert for autosave too. `useDraftOpenable()` reads the same function, so there is one decision. The
@@ -652,12 +691,28 @@ level in `draft-store.saving.test.ts`.
 `snapshot.save`, which mirrors the queue's status, and `draft-save-copy.ts` words it. A draft with
 no queue yet is `saved` when the server holds it, `new` otherwise. The editor's header shows the
 word before the counts (`SAVE_STATUS_WORDS`: Saving…, Saved, Could not save), the publish header
-shows it alone (`PUBLISH_STATUS_TEXT`). [`SaveAlert`](../../apps/www/src/app/create/SaveAlert.tsx),
-under both headers, says why saving stopped at every width, with Try again for a stop the author can
-lift, a Sign in link (new tab) when signed out, and, for a published draft, a link to the draft's
-address, which the server answers with the post. Below `lg`, where the header is hidden, it also
-says a failed or an offline save (hidden by CSS from `lg` up, so the server renders the same). The
-app bar, the primary button, Preview and Back to editing link to `useDraftPaths()`.
+shows it alone (`PUBLISH_STATUS_TEXT`). A short post shows a word only for `failed`, `offline` and
+`stopped`.
+
+**Failed stays failed until a save is confirmed.** The phase is `failed` from the first failed
+attempt until a save is confirmed: a retry going out leaves it `failed` (it is `saving` only for an
+attempt with no failure before it). So the header, the notice, the announcer, the in-app leave check
+(`sendBlocked`, a link click as much as Cancel) and `beforeunload` (`leaveRisk`) all read it as
+failed while a retry hangs for up to `REQUEST_TIMEOUT_MS`. `DraftSaveStatus.trouble` (`failed`,
+`offline`, `stopped`, or absent) says the same with offline kept across a reconnect's first attempt;
+the notice and the announcer read it. A `flush()` during the attempt answers its outcome.
+
+**One live region.** [`SaveAnnouncer`](../../apps/www/src/app/create/SaveAnnouncer.tsx), a hidden
+`role="status"` beside the notice, says the notice's narrow message once when saving runs into
+trouble (failed and offline count as one), once for a stop, and `SAVED_AGAIN_ANNOUNCEMENT` once when
+a save is confirmed after trouble. Typing, a save that works, and a retry say nothing. The status
+lines and the notice are not live regions, and the notice stays the same node from the first failure
+until a save succeeds. [`SaveAlert`](../../apps/www/src/app/create/SaveAlert.tsx), under both
+headers, says why saving stopped at every width, with Try again for a stop the author can lift, a
+Sign in link (new tab) when signed out, and, for a published draft, a link to the draft's address,
+which the server answers with the post. Below `lg`, where the header is hidden, it also says a
+failed or an offline save (hidden by CSS from `lg` up, so the server renders the same). The app bar,
+the primary button, Preview and Back to editing link to `useDraftPaths()`.
 
 **Storing a draft before an upload (#76).** `session.ensureStored({ signal })` resolves with
 `{ id, revision }` at once for a draft the server holds. Otherwise it asks the queue for a first
@@ -673,7 +728,29 @@ status: `phase`, and `reason` when stopped; `null` until the session has a queue
 
 **Stops before the conflict view.** A deleted draft (`draft-not-found`), a published one
 (`draft-published`), and a conflict stop the queue with the copy in `STOP_REASON_COPY`. The editor
-keeps the text, nothing is recreated, and leaving asks. The conflict view is #72's.
+keeps the text, nothing is recreated, and leaving asks. The conflict view is #72's. After
+`draft-published` or `draft-not-found` both editors are read-only (`useDraftReadOnly()`: Plate's
+`readOnly`, the title and subtitle `readOnly`, no toolbar); selecting and copying still work. A
+conflict stays editable.
+
+**For publish and the draft list (#76, #78).**
+
+- `store.subscribeSaved(listener)` calls `listener({ id, revision, created, title, type, savedAt })`
+  synchronously after every confirmed save of any session; `savedAt` is the server's, `title` and
+  `type` what that save confirmed. It returns the unsubscribe.
+- `store.pauseSaving(id)` pauses every session held under the id: by its id, by the id minted for a
+  new draft's first save, and a handed-over one. It resolves once none has a request in flight,
+  bounded by `REQUEST_TIMEOUT_MS`, at once when nothing is held, and never rejects. Edits while
+  paused still mark the draft unsaved. It answers `{ resume(), drop(), hasUnsavedChanges() }`:
+  `resume` goes on as if nothing happened; `drop` disposes the queues, removes the sessions from the
+  store and the handover, rejects a waiting `ensureStored` with an `AbortError`, keeps the revision
+  record, and calls the `store.onDrop(listener)` hooks with the id. A dropped draft no longer counts
+  in `hasUnsavedWork` or the leave prompt.
+- `session.flush()` answers `{ ok: true, id, revision }` (`SessionFlushResult`) when everything is
+  saved: the confirmed id and revision, `id` `null` for a new draft with nothing to save. Otherwise
+  `{ ok: false, reason }`, with `stop` when the reason is `stopped`, and `paused` or `disposed` when
+  it can no longer send. A change made between the flush and the pause is kept and shows as unsaved
+  after the pause.
 
 **Tests.** `draft-store.saving.test.ts` (the queue per session, what a save carries, a draft the
 page cannot open, leaving and how the close flush ends, starting over, `ensureStored`, coming back
@@ -814,3 +891,16 @@ constraint's name.
   aside.
 - A draft whose body could not be opened is never saved, and the page offers no control that edits
   it.
+- A change made in the last seconds before leaving goes out after the leave and is retried for
+  `SAVE_AFTER_LEAVE_MS` (a minute). If nothing gets through it is dropped: no prompt opened, because
+  nothing had failed yet, and a new draft in that state is in nobody's list. The recovery copy (#73)
+  is the remedy.
+- The handover and the Back rule depend on the create layout unmounting when the author leaves the
+  create routes: `disableSaving` runs in its cleanup. With `cacheComponents` (React Activity keeping
+  the layout hidden instead of unmounting it) the layout would stay mounted and saving would not be
+  handed over; turning it on needs this reworked.
+- The entry's draft is recorded in `history.state`. A tab whose state is lost (a new tab opened on
+  the address) has no record, and `/create` there opens an empty draft.
+- In development the leave prompt does not open for link clicks (#53: `next-navigation-guard` 0.2.0
+  sets its click listener up once and StrictMode's simulated unmount removes it). Production builds
+  guard links.

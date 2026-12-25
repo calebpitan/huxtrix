@@ -68,8 +68,9 @@ On a wide window, a header sits at the top of that column.
 - Next is a filled button with an arrow after the word. It opens the publish page. Coming back still
   shows what you typed. That page is described in [Publish](publish.md).
 
-Choosing Post hides the status line, Preview, and the format pill. Save draft still saves. Post asks
-“Post this?”. Confirming posts and leaves you on Create. Cancel leaves the draft as it is.
+Choosing Post hides the status line (it comes back when a save fails), Preview, and the format pill.
+Save draft still saves. Post asks “Post this?”. Confirming posts and leaves you on Create. Cancel
+leaves the draft as it is.
 
 On a phone the top bar is Cancel and Next. After you choose Post, that button is Post and asks the
 same question. On the publish page that bar is Back and Publish. The mode choice, the word count,
@@ -92,28 +93,8 @@ the home page.
 
 Preview, Save draft, and Next stay in the column header.
 
-Your draft saves itself a few seconds after you stop typing, and at least once a minute while you
-keep typing. The first save gives the draft its own address: the address bar changes from `/create`
-to `/create/` and the draft's id, without reloading, and the cursor stays where it was. That address
-opens the draft again later. A title, a subtitle, a tag, or some writing is enough to save; a space
-or an option alone is not.
-
-When saving stops, a notice under the header says why: the draft is too long, it was changed
-elsewhere, it was deleted or published, or you were signed out. When you were signed out, Sign in
-opens a new tab; sign in there, then choose Try again. A published draft's notice links to the post.
-On a narrow window the notice also says when a save failed or you are offline.
-
-Leaving Create asks only when something could not be saved: the last save failed, you are offline,
-or the draft was refused. Try again saves every open draft and then leaves. Leave anyway leaves
-without the unsaved changes. Otherwise you leave at once and the changes are sent as you go. Closing
-or reloading the tab asks, with the browser's own question, only when a change might not reach the
-server in time. Moving between Create and the publish page keeps the draft and does not ask.
-
-Coming back to a draft within a minute of leaving it with changes still unsent shows it as you left
-it, and those changes are saved together with what you type next.
-
-Following the Create link again after a draft was saved starts a new, empty draft. The saved one
-stays at its own address.
+Your draft saves itself as you write, and gets its own address with the first save. How saving, its
+notices, leaving, and Back and Forward work is in [Drafts](drafts.md).
 
 A saved draft whose text this page can’t read opens to a notice instead of the editor: “Your title
 can’t be opened here”, and that nothing has been changed. The page then offers only Cancel, so
