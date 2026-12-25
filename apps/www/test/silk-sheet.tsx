@@ -10,6 +10,8 @@
  *   inert element cannot take focus, as in a browser;
  * - once the opening travel ends, `onPresentAutoFocus` runs, and by default focuses the first
  *   focusable element in the view;
+ * - Escape on the view asks to dismiss it (`onPresentedChange(false)`), as `onEscapeKeyDown` does by
+ *   default;
  * - when `presented` turns false, the view stays (and the page stays inert) until the closing
  *   travel ends, which a test ends with `finishSheetTravel()`; then, if focus was inside the view,
  *   `onDismissAutoFocus` runs, and by default focuses what was focused before the sheet opened.
@@ -72,6 +74,7 @@ export function finishSheetTravel() {
 
 interface RootContext {
   presented: boolean
+  onPresentedChange: ((presented: boolean) => void) | undefined
   role: string | undefined
   titleId: string
   descriptionId: string
@@ -92,11 +95,13 @@ interface RootProps extends HTMLAttributes<HTMLDivElement> {
   children?: ReactNode
 }
 
-function Root({ presented = false, sheetRole, children }: RootProps) {
+function Root({ presented = false, onPresentedChange, sheetRole, children }: RootProps) {
   const titleId = useId()
   const descriptionId = useId()
   return (
-    <Context value={{ presented, role: sheetRole, titleId, descriptionId }}>{children}</Context>
+    <Context value={{ presented, onPresentedChange, role: sheetRole, titleId, descriptionId }}>
+      {children}
+    </Context>
   )
 }
 
@@ -119,7 +124,7 @@ function View({
   children,
   ...rest
 }: ViewProps) {
-  const { presented, role, titleId, descriptionId } = useRoot()
+  const { presented, onPresentedChange, role, titleId, descriptionId } = useRoot()
   const [shown, setShown] = useState(presented)
   const viewRef = useRef<HTMLDivElement>(null)
   const beforeRef = useRef<Element | null>(null)
@@ -176,6 +181,9 @@ function View({
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
       tabIndex={-1}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') onPresentedChange?.(false)
+      }}
       {...rest}
     >
       {children}
