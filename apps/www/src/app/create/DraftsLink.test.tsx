@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type { Draft } from '@/compositions/editor/TextEditorProvider'
 
-import { EditorTestProvider } from '../../../test/editor'
+import { createFakeSaving } from '../../../test/draft-saving'
+import { EditorTestProvider, createStoreProbe } from '../../../test/editor'
 import { mockNextNavigation, setNavigation } from '../../../test/next-navigation'
 import { CreatorAppBar } from './CreatorAppBar'
 import { DraftsLink } from './DraftsLink'
@@ -22,12 +23,8 @@ vi.mock('./draft-type-toggle', () => ({ DraftTypeToggle: () => null }))
 vi.mock('./preview-button', () => ({ PreviewButton: () => null }))
 vi.mock('./save-draft-button', () => ({ SaveDraftButton: () => null }))
 
-const joins = vi.hoisted(() => ({
-  saveNow: vi.fn(),
-  subscribeSaved: vi.fn(() => () => undefined),
-  pauseSaving: vi.fn(),
-}))
-vi.mock('@/compositions/drafts/draft-joins', () => ({ useDraftListJoins: () => joins }))
+// The joins are the real store's (draft-joins.ts).
+const { StoreProbe, heldStore } = createStoreProbe()
 
 const id = '01JF000000000000000000000A'
 
@@ -48,6 +45,7 @@ function renderIn(children: React.ReactNode, pathname: string, draft: Partial<Dr
   setNavigation({ pathname })
   render(
     <EditorTestProvider draft={draft} draftId={id}>
+      <StoreProbe />
       {children}
     </EditorTestProvider>,
   )
@@ -57,15 +55,24 @@ const draftsLink = (within_: HTMLElement = document.body) =>
   within(within_).queryByRole('link', { name: 'Drafts' })
 
 describe('DraftsLink', () => {
-  test('opens /create/drafts, remembers where it was followed from, and starts the save', () => {
-    renderIn(<DraftsLink />, `/create/${id}`, { type: 'article' })
+  test('opens /create/drafts, remembers where it was followed from, and sends the change now', () => {
+    renderIn(<DraftsLink />, `/create/${id}`, { type: 'article', title: 'Open' })
+    const fake = createFakeSaving()
+    heldStore().enableSaving(fake.saving)
+    const open = heldStore().get(id)
+    // Typed a moment ago: the save delay has not run out.
+    open?.updateDraft({ title: 'Open, being typed' })
+    expect(fake.calls).toHaveLength(0)
 
     const link = draftsLink()
     expect(link?.getAttribute('href')).toBe('/create/drafts')
     if (link) fireEvent.click(link)
 
     expect(draftsReturnPath()).toBe(`/create/${id}`)
-    expect(joins.saveNow).toHaveBeenCalledExactlyOnceWith(id)
+    expect(fake.calls.map((call) => [call.request.id, call.request.changes.title])).toEqual([
+      [id, 'Open, being typed'],
+    ])
+    open?.disposeQueue()
   })
 
   // jsdom has no widths: the rule is the class, which the browser applies.

@@ -1,29 +1,22 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
-import { type Mock, afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import { forgetDeletedDrafts, isDraftDeleted } from '@/compositions/drafts/deleted-drafts'
-import type { PausedSaving } from '@/compositions/drafts/draft-joins'
 import type { DraftListItem } from '@/compositions/drafts/draft-list'
 
 import { DRAFT_LIST_KEY } from '../../../../test/drafts-key'
+import { createDraftsStore } from '../../../../test/drafts-store'
 import { mockNextNavigation, router } from '../../../../test/next-navigation'
 import { type TestTRPC, createTestTRPC } from '../../../../test/trpc'
 import { DraftsList } from './DraftsList'
 
 vi.mock('next/navigation', () => mockNextNavigation())
 
-// A wide window, so the confirmation is the floating dialog (Radix): the phone's sheet needs a
-// layout jsdom does not have.
+// A wide window, so the confirmation is the floating dialog (Radix). The phone's sheet is in
+// drafts-delete-sheet.test.tsx.
 vi.mock('@/hooks/use-breakpoint', () => ({ useCurrentBreakpoint: () => 'lg' }))
 vi.mock('@/hooks/use-mounted', () => ({ useMounted: () => true }))
-
-const joins = vi.hoisted(() => ({
-  saveNow: vi.fn(),
-  subscribeSaved: vi.fn(() => () => undefined),
-  pauseSaving: vi.fn<(id: string) => Promise<PausedSaving>>(),
-}))
-vi.mock('@/compositions/drafts/draft-joins', () => ({ useDraftListJoins: () => joins }))
 
 const draft = (n: number, title = `Draft ${n}`): DraftListItem => ({
   id: `01JF00000000000000000000${String(n).padStart(2, '0')}`,
@@ -34,22 +27,28 @@ const draft = (n: number, title = `Draft ${n}`): DraftListItem => ({
 const one = draft(1, 'On engines')
 const two = draft(2)
 
-let paused: { resume: Mock<() => void>; drop: Mock<() => void> }
+let drafts: ReturnType<typeof createDraftsStore>
 
 beforeEach(() => {
-  paused = { resume: vi.fn<() => void>(), drop: vi.fn<() => void>() }
-  joins.pauseSaving.mockImplementation(() => Promise.resolve(paused))
+  // The fake transport settles its answers through the timers; they still run in real time, so
+  // Testing Library's waiting works.
+  vi.useFakeTimers({ shouldAdvanceTime: true })
   forgetDeletedDrafts()
 })
 
 afterEach(() => {
+  drafts.stop()
+  vi.useRealTimers()
   vi.clearAllMocks()
 })
 
+/** The drafts page in the create layout's real store, which saves through a fake transport. */
 function renderPage(): TestTRPC {
   const trpc = createTestTRPC()
   trpc.queryClient.setQueryData(DRAFT_LIST_KEY, [one, two])
-  render(<DraftsList />, { wrapper: trpc.wrapper })
+  drafts = createDraftsStore(trpc)
+  render(<DraftsList />, { wrapper: drafts.wrapper })
+  drafts.start()
   return trpc
 }
 
@@ -59,6 +58,10 @@ function askToDelete(name = 'Delete “On engines”') {
   button.focus()
   fireEvent.click(button)
   return button
+}
+
+async function confirm() {
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
 }
 
 async function deleteCall(trpc: TestTRPC) {
@@ -75,6 +78,7 @@ const rowIds = () =>
 
 test('the confirmation names the draft, keeps focus inside, and Cancel gives it back', async () => {
   const trpc = renderPage()
+  const pause = vi.spyOn(drafts.start(), 'pauseSaving')
   const opener = askToDelete()
 
   const dialog = await screen.findByRole('dialog', { name: 'Delete “On engines”?' })
@@ -85,7 +89,7 @@ test('the confirmation names the draft, keeps focus inside, and Cancel gives it 
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(document.activeElement).toBe(opener)
   expect(trpc.callsTo('draft.delete')).toHaveLength(0)
-  expect(joins.pauseSaving).not.toHaveBeenCalled()
+  expect(pause).not.toHaveBeenCalled()
 })
 
 test.for([
@@ -99,10 +103,17 @@ test.for([
         reason: 'draft-not-found',
       }),
   ],
-] as const)('%s: the row leaves only then, nothing saves the draft again', async ([, answer]) => {
+] as const)('%s: the row leaves only then, and the draft leaves the store', async ([, answer]) => {
   const trpc = renderPage()
+  // Opened earlier in the layout, with a change the author typed after its last save.
+  const session = drafts.hold(one)
+  session.updateDraft({ title: 'Typed, never sent' })
+  // A page showing the draft leaves on the drop only for a draft already marked deleted.
+  const dropped = vi.fn((id: string) => isDraftDeleted(id))
+  drafts.start().onDrop(dropped)
+
   askToDelete()
-  fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+  await confirm()
 
   const call = await deleteCall(trpc)
   expect(call.input).toEqual({ id: one.id })
@@ -112,8 +123,11 @@ test.for([
   act(() => answer(call))
 
   await waitFor(() => expect(rowIds()).toEqual([`/create/${two.id}`]))
-  expect(paused.drop).toHaveBeenCalledOnce()
-  expect(paused.resume).not.toHaveBeenCalled()
+  expect(drafts.start().get(one.id)).toBeUndefined()
+  expect(dropped).toHaveBeenCalledExactlyOnceWith(one.id)
+  expect(dropped).toHaveReturnedWith(true)
+  expect(session.saveQueue).toBeNull()
+  expect(drafts.fake.calls).toHaveLength(0)
   expect(isDraftDeleted(one.id)).toBe(true)
   expect(router.refresh).toHaveBeenCalledOnce()
   expect(trpc.queryClient.getQueryState(DRAFT_LIST_KEY)?.isInvalidated).toBe(true)
@@ -123,8 +137,9 @@ test.for([
 
 test('a failed delete leaves the row, says so, and lets the draft save again', async () => {
   const trpc = renderPage()
+  const session = drafts.hold(one)
   askToDelete()
-  fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+  await confirm()
 
   const call = await deleteCall(trpc)
   act(() => call.reject())
@@ -134,27 +149,57 @@ test('a failed delete leaves the row, says so, and lets the draft save again', a
   )
   expect(rowIds()).toEqual([`/create/${one.id}`, `/create/${two.id}`])
   expect(screen.getByRole('status').textContent).toBe('')
-  expect(paused.resume).toHaveBeenCalledOnce()
-  expect(paused.drop).not.toHaveBeenCalled()
   expect(isDraftDeleted(one.id)).toBe(false)
   expect(router.refresh).not.toHaveBeenCalled()
+
+  // Resumed: the store still holds it, and its next change is sent.
+  expect(drafts.start().get(one.id)).toBe(session)
+  session.updateDraft({ title: 'After the failed delete' })
+  void session.flush()
+  await waitFor(() => expect(drafts.fake.calls).toHaveLength(1))
+  expect(drafts.fake.calls[0]?.request.id).toBe(one.id)
 })
 
-test("the delete waits until this tab's saves of the draft have stopped", async () => {
-  let release: (value: PausedSaving) => void = () => undefined
-  joins.pauseSaving.mockImplementation(
-    () =>
-      new Promise((resolve) => {
-        release = resolve
-      }),
-  )
+test('the delete waits until the save already on the wire is answered', async () => {
   const trpc = renderPage()
-  askToDelete()
-  fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+  drafts.hold(one, { saving: true })
+  await waitFor(() => expect(drafts.fake.calls).toHaveLength(1))
 
-  await waitFor(() => expect(joins.pauseSaving).toHaveBeenCalledExactlyOnceWith(one.id))
+  askToDelete()
+  await confirm()
+  // Paused: nothing is sent until the save in flight is answered.
+  await act(() => Promise.resolve())
   expect(trpc.callsTo('draft.delete')).toHaveLength(0)
 
-  act(() => release(paused))
+  const save = drafts.fake.calls[0]
+  if (!save) throw new Error('no save')
+  await act(() => save.answer(drafts.fake.applied(save.request)))
   await deleteCall(trpc)
+})
+
+test('a draft whose save is failing can still be deleted, after the retry on the wire', async () => {
+  const trpc = renderPage()
+  const session = drafts.hold(one, { saving: true })
+  await waitFor(() => expect(drafts.fake.calls).toHaveLength(1))
+  await act(() => drafts.fake.calls[0]?.answer({ kind: 'retry' }) ?? Promise.resolve())
+  expect(session.saveQueue?.getStatus().phase).toBe('failed')
+
+  // The page retries: the phase stays failed while that retry is in flight.
+  void session.flush()
+  await waitFor(() => expect(drafts.fake.calls).toHaveLength(2))
+  expect(session.saveQueue?.getStatus().phase).toBe('failed')
+
+  askToDelete()
+  await confirm()
+  await act(() => Promise.resolve())
+  expect(trpc.callsTo('draft.delete')).toHaveLength(0)
+
+  await act(() => drafts.fake.calls[1]?.answer({ kind: 'retry' }) ?? Promise.resolve())
+  const call = await deleteCall(trpc)
+  act(() => call.resolve(undefined))
+
+  await waitFor(() => expect(rowIds()).toEqual([`/create/${two.id}`]))
+  expect(drafts.start().get(one.id)).toBeUndefined()
+  expect(session.saveQueue).toBeNull()
+  expect(drafts.fake.calls).toHaveLength(2)
 })

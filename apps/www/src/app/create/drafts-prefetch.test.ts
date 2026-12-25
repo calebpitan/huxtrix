@@ -93,3 +93,58 @@ plain('a failed read never fails the create layout: it renders with no drafts st
   expect(spaces.state).toBeNull()
   expect(spaces.children.props.state).toBeNull()
 })
+
+/** Every element type in a server component's tree, without rendering it. */
+function typesIn(node: unknown, found: unknown[] = []): unknown[] {
+  if (Array.isArray(node)) {
+    for (const child of node) typesIn(child, found)
+    return found
+  }
+  if (typeof node !== 'object' || node === null || !('type' in node) || !('props' in node)) {
+    return found
+  }
+  found.push(node.type)
+  const props = node.props as { children?: unknown }
+  return typesIn(props.children, found)
+}
+
+plain('the layout keeps the cached list up to every save while it is mounted', async () => {
+  state.request = failingRequest()
+  const { default: CreateLayout } = await import('./layout')
+  const { DraftListSync } = await import('@/compositions/drafts/DraftListSync')
+
+  const tree = await CreateLayout({ children: 'page', sidebar: 'sidebar', appbar: 'appbar' })
+
+  expect(typesIn(tree)).toContain(DraftListSync)
+})
+
+/** The props of the first element in the tree that passes `match`. */
+function findProps(node: unknown, match: (props: Record<string, unknown>) => boolean): unknown {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findProps(child, match)
+      if (found) return found
+    }
+    return undefined
+  }
+  if (typeof node !== 'object' || node === null || !('props' in node)) return undefined
+  const props = node.props as Record<string, unknown>
+  return match(props) ? props : findProps(props.children, match)
+}
+
+// The page column centres its children (`items-center`): unstretched, the routes' box would take
+// its content's width, so the drafts page's rows would not span a narrow screen.
+plain("the routes' box stretches across the page column", async () => {
+  state.request = failingRequest()
+  const { default: CreateLayout } = await import('./layout')
+
+  const tree = await CreateLayout({ children: 'page', sidebar: 'sidebar', appbar: 'appbar' })
+
+  const box = findProps(
+    tree,
+    (props) => Array.isArray(props.children) && props.children.includes('page'),
+  )
+  expect(String((box as { className?: unknown } | undefined)?.className).split(' ')).toContain(
+    'self-stretch',
+  )
+})

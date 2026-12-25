@@ -1,5 +1,8 @@
 'use client'
 
+import { useMemo } from 'react'
+
+import { useDraftStore } from '@/compositions/editor/TextEditorProvider'
 import type { DraftKey } from '@/compositions/editor/draft-store'
 
 import type { DraftSavedEvent } from './draft-list'
@@ -13,30 +16,36 @@ export interface PausedSaving {
 }
 
 /**
- * What the draft lists need from the autosave store (#71). Until it lands these are stubs: this
- * branch's store has no save queue, so nothing ever saves a draft on its own and each call has
- * nothing to do. The store's own calls replace them in part 2.
+ * What the draft lists need from the autosave store (#71), each the store's own call. The lists
+ * reach the store only through these, so a test of a list can tell which join it relies on.
  */
 export interface DraftListJoins {
-  /** J1: start saving the draft held under `key` now, without waiting (a row was clicked). */
+  /**
+   * J1: start saving the draft held under `key` now, without waiting (a row or the Drafts link was
+   * followed): the change being typed is sent first, not after the save delay.
+   */
   saveNow: (key: DraftKey) => void
-  /** J2: told after every confirmed save of any draft; returns the call that stops it. */
+  /** J2: told synchronously after every confirmed save of any draft; returns the unsubscribe. */
   subscribeSaved: (listener: (event: DraftSavedEvent) => void) => () => void
   /**
-   * J3: stop this tab's saves of `id` and resolve once none is in flight, so the delete is sent
-   * after any save already on the wire is answered. Resolves at once when no session holds it.
+   * J3: stop this tab's saves of `id` and resolve once none is in flight (at most the request
+   * timeout), so the delete is sent after any save already on the wire is answered. Resolves at
+   * once when no session holds it, and never rejects.
    */
   pauseSaving: (id: string) => Promise<PausedSaving>
 }
 
-const stubs: DraftListJoins = {
-  saveNow: () => undefined,
-  subscribeSaved: () => () => undefined,
-  pauseSaving: () => Promise.resolve({ resume: () => undefined, drop: () => undefined }),
-}
-
-/** The joins with the draft store. Stubs until #71 is merged; see {@link DraftListJoins}. */
-// eslint-disable-next-line @eslint-react/no-unnecessary-use-prefix -- part 2 (#71) reads the draft store from context here
+/** The joins with the create layout's draft store. */
 export function useDraftListJoins(): DraftListJoins {
-  return stubs
+  const store = useDraftStore()
+  return useMemo<DraftListJoins>(
+    () => ({
+      saveNow: (key) => {
+        void store.get(key)?.saveQueue?.flush()
+      },
+      subscribeSaved: (listener) => store.subscribeSaved(listener),
+      pauseSaving: (id) => store.pauseSaving(id),
+    }),
+    [store],
+  )
 }

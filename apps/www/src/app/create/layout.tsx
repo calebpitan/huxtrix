@@ -1,5 +1,6 @@
 import { HydrationBoundary } from '@tanstack/react-query'
 
+import { DraftListSync } from '@/compositions/drafts/DraftListSync'
 import { RenderClock } from '@/compositions/drafts/RenderClock'
 import { TextEditorProvider } from '@/compositions/editor'
 import { PageLayout } from '@/compositions/layout'
@@ -36,6 +37,7 @@ export default async function CreateLayout({ children, sidebar, appbar }: Create
             <CreatePlateController>
               <PublishRequestProvider>
                 <DraftAutosave />
+                <DraftListSync />
                 <CreateNavigationGuard />
                 <PageLayout
                   className="h-[calc(100dvh_-_var(--topbar-height))] xl:h-auto"

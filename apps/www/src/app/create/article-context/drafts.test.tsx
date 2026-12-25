@@ -4,7 +4,8 @@ import { type Mock, afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import type { DraftListItem } from '@/compositions/drafts/draft-list'
 
-import { EditorTestProvider } from '../../../../test/editor'
+import { createFakeSaving } from '../../../../test/draft-saving'
+import { EditorTestProvider, createStoreProbe } from '../../../../test/editor'
 import { mockNextNavigation, setNavigation } from '../../../../test/next-navigation'
 import { draftsReturnPath, forgetDraftsReturn } from '../drafts-return'
 import { ArticleDrafts } from './drafts'
@@ -21,12 +22,8 @@ const list = vi.hoisted(() => {
 })
 vi.mock('@/compositions/drafts/draft-list', () => ({ useDraftList: () => list }))
 
-const joins = vi.hoisted(() => ({
-  saveNow: vi.fn(),
-  subscribeSaved: vi.fn(),
-  pauseSaving: vi.fn(),
-}))
-vi.mock('@/compositions/drafts/draft-joins', () => ({ useDraftListJoins: () => joins }))
+// The joins are the real store's (draft-joins.ts).
+const { StoreProbe, heldStore } = createStoreProbe()
 
 const id = (n: number) => `01JF00000000000000000000${String(n).padStart(2, '0')}`
 const row = (n: number, title = `Draft ${n}`): DraftListItem => ({
@@ -49,7 +46,8 @@ afterEach(() => {
 function renderPanel(openId: string | null = null) {
   setNavigation({ pathname: openId ? `/create/${openId}` : '/create' })
   render(
-    <EditorTestProvider draftId={openId}>
+    <EditorTestProvider draftId={openId} draft={{ title: 'Open' }}>
+      <StoreProbe />
       <ArticleDrafts />
     </EditorTestProvider>,
   )
@@ -110,14 +108,24 @@ test('a failed read says so and offers to try again, never "No drafts yet"', () 
   expect(list.retry).toHaveBeenCalledOnce()
 })
 
-test("a row's link opens the draft, and starts the open draft's save", () => {
+test("a row's link opens the draft, and sends the open draft's change at once", () => {
   list.drafts = [row(1), row(2)]
   renderPanel(id(2))
+  const fake = createFakeSaving()
+  heldStore().enableSaving(fake.saving)
+  const open = heldStore().get(id(2))
+  // Typed a moment ago: the save delay has not run out.
+  open?.updateDraft({ title: 'Open, being typed' })
+  expect(fake.calls).toHaveLength(0)
 
   const link = screen.getByRole('link', { name: /Draft 1/ })
   expect(link.getAttribute('href')).toBe(`/create/${id(1)}`)
   fireEvent.click(link)
-  expect(joins.saveNow).toHaveBeenCalledExactlyOnceWith(id(2))
+
+  expect(fake.calls.map((call) => [call.request.id, call.request.changes.title])).toEqual([
+    [id(2), 'Open, being typed'],
+  ])
+  open?.disposeQueue()
 })
 
 test('"View all" opens /create/drafts and remembers where it was followed from', () => {

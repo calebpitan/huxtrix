@@ -1,12 +1,12 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
-import { type Mock, afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import { forgetDeletedDrafts } from '@/compositions/drafts/deleted-drafts'
-import type { PausedSaving } from '@/compositions/drafts/draft-joins'
 import type { DraftListItem } from '@/compositions/drafts/draft-list'
 
 import { DRAFT_LIST_KEY } from '../../../../test/drafts-key'
+import { createDraftsStore } from '../../../../test/drafts-store'
 import { mockNextNavigation } from '../../../../test/next-navigation'
 import { finishSheetTravel } from '../../../../test/silk-sheet'
 import { type TestTRPC, createTestTRPC } from '../../../../test/trpc'
@@ -20,13 +20,6 @@ vi.mock('@/hooks/use-breakpoint', () => ({ useCurrentBreakpoint: () => 'base' })
 vi.mock('@/hooks/use-mounted', () => ({ useMounted: () => true }))
 vi.mock('@silk-hq/components', () => import('../../../../test/silk-sheet'))
 
-const joins = vi.hoisted(() => ({
-  saveNow: vi.fn(),
-  subscribeSaved: vi.fn(() => () => undefined),
-  pauseSaving: vi.fn<(id: string) => Promise<PausedSaving>>(),
-}))
-vi.mock('@/compositions/drafts/draft-joins', () => ({ useDraftListJoins: () => joins }))
-
 const draft = (n: number, title = `Draft ${n}`): DraftListItem => ({
   id: `01JF00000000000000000000${String(n).padStart(2, '0')}`,
   type: 'article',
@@ -36,11 +29,7 @@ const draft = (n: number, title = `Draft ${n}`): DraftListItem => ({
 const one = draft(1, 'On engines')
 const two = draft(2)
 
-let paused: { resume: Mock<() => void>; drop: Mock<() => void> }
-
 beforeEach(() => {
-  paused = { resume: vi.fn<() => void>(), drop: vi.fn<() => void>() }
-  joins.pauseSaving.mockImplementation(() => Promise.resolve(paused))
   forgetDeletedDrafts()
 })
 
@@ -52,7 +41,10 @@ afterEach(() => {
 function renderPage(): TestTRPC {
   const trpc = createTestTRPC()
   trpc.queryClient.setQueryData(DRAFT_LIST_KEY, [one, two])
-  render(<DraftsList />, { wrapper: trpc.wrapper })
+  // The create layout's real store; no session holds these drafts, so the pause is at once.
+  const drafts = createDraftsStore(trpc)
+  render(<DraftsList />, { wrapper: drafts.wrapper })
+  drafts.start()
   return trpc
 }
 

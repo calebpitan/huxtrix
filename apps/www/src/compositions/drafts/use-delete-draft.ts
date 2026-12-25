@@ -94,8 +94,10 @@ export function useDeleteDraft(): DraftDeletes {
       return false
     }
 
-    paused.drop()
+    // Marked first: the drop tells the store's listeners, and a page showing the draft leaves for
+    // the drafts page only for a draft this tab deleted (see `deleted-draft-exit.ts`).
     markDraftDeleted(id)
+    paused.drop()
     removeFromDraftList(queryClient, trpc, id)
     settle(id, null)
     void invalidateDraftList(queryClient, trpc)
