@@ -9,9 +9,13 @@ import { useTextEditor } from '@/compositions/editor'
 import { cn } from '@/lib/utils'
 
 import { revokeBlob } from '../post-composer/blob'
+import { PublishFieldProblems } from './PublishFieldProblems'
+import { usePublishField } from './request'
 
 export function PublishCoverField() {
   const inputRef = useRef<HTMLInputElement>(null)
+  const browseRef = useRef<HTMLButtonElement>(null)
+  const { invalid, describedBy } = usePublishField('cover', () => browseRef.current?.focus())
   const dragDepthRef = useRef(0)
   const [dragging, setDragging] = useState(false)
   const { draft, updateDraft } = useTextEditor()
@@ -94,9 +98,12 @@ export function PublishCoverField() {
 
         <div className="flex items-center gap-2">
           <Button
+            ref={browseRef}
             type="button"
             variant="outline"
             className="rounded-full"
+            aria-invalid={invalid || undefined}
+            aria-describedby={describedBy}
             onClick={() => inputRef.current?.click()}
           >
             {coverUrl ? 'Replace' : 'Browse files'}
@@ -116,6 +123,7 @@ export function PublishCoverField() {
         </div>
         <p className="text-muted-foreground text-xs">16:9 works best</p>
       </div>
+      <PublishFieldProblems field="cover" />
     </section>
   )
 }

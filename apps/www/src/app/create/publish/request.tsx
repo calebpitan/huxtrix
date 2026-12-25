@@ -1,69 +1,309 @@
 'use client'
 
-import { createContext, use, useCallback, useState } from 'react'
-
 import {
-  type DraftKey,
+  createContext,
+  use,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+
+import type { PublishField, PublishProblem } from '@hux/trpc'
+import { useTRPC, useTRPCClient } from '@hux/trpc/react'
+import { useQueryClient } from '@tanstack/react-query'
+
+import { removeFromDraftList } from '@/compositions/drafts/draft-list'
+import { markDraftPublished } from '@/compositions/drafts/published-drafts'
+import {
   useActiveSessionRef,
+  useDraftPublishing,
+  useDraftStore,
+  usePublishLocks,
   useTextEditor,
 } from '@/compositions/editor/TextEditorProvider'
-import { resolveChosenSpace } from '@/compositions/editor/chosen-space'
+import type { DraftSession } from '@/compositions/editor/draft-store'
+import { usePublishUploads } from '@/compositions/editor/publish-uploads'
 import { useSpaces } from '@/compositions/editor/use-spaces'
+import { Links } from '@/lib/links'
 
 import { ConfirmPostDialog } from '../confirm-post-dialog'
+import { localPublishProblems } from './local-check'
+import { publishNotice } from './publish-notice'
+import { type PublishOutcome, runPublish } from './run-publish'
+
+/** What one draft's last publish left for the page to show. */
+export interface PublishView {
+  problems: PublishProblem[]
+  /** The field an upload that failed belongs to: the gallery of a post, the cover of an article */
+  uploadFailed: PublishField | null
+  /** A message that belongs to no field: why nothing was published */
+  notice: string | null
+}
+
+const EMPTY_VIEW: PublishView = { problems: [], uploadFailed: null, notice: null }
+
+/** What a page focuses after a refusal when no field with a problem is on it. */
+export type PublishFocusTarget = PublishField | 'summary'
 
 interface PublishRequestContextType {
-  /** The drafts a publish was asked for and refused, so each shows its own errors. */
-  attemptedKeys: ReadonlySet<DraftKey>
+  views: ReadonlyMap<DraftSession, PublishView>
+  /** Checks the page's draft, then asks to confirm; a refusal shows beside its fields */
   requestPublish: () => void
+  /** Registers how to focus `field` of `session` on this page; returns the unregister */
+  registerField: (session: DraftSession, field: PublishFocusTarget, focus: () => void) => () => void
 }
 
 const PublishRequestContext = createContext<PublishRequestContextType | null>(null)
 
-/** For a reader inside a `DraftScope`: whether its draft was refused, and the request. */
-export function usePublishRequest() {
+function usePublishRequestContext() {
   const context = use(PublishRequestContext)
-  const { scopeKey } = useTextEditor()
   if (!context) {
-    throw new Error('usePublishRequest must be used within a <PublishRequestProvider />')
+    throw new Error('A publish reader must be used within a <PublishRequestProvider />')
   }
-  return { attempted: context.attemptedKeys.has(scopeKey), requestPublish: context.requestPublish }
+  return context
+}
+
+const NO_REGISTRATION = () => () => undefined
+
+/**
+ * The scope's draft's last publish view. A field rendered outside the create layout (a story, a
+ * test of the field alone) has no publish, and shows no problem.
+ */
+export function usePublishView(): PublishView {
+  const context = use(PublishRequestContext)
+  const { session } = useTextEditor()
+  return context?.views.get(session) ?? EMPTY_VIEW
+}
+
+/** For a reader inside a `DraftScope`: its draft's publish state, and the request. */
+export function usePublishRequest() {
+  const context = usePublishRequestContext()
+  const publishing = useDraftPublishing()
+  const view = usePublishView()
+  return {
+    attempted: view.problems.length > 0,
+    problems: view.problems,
+    uploadFailed: view.uploadFailed,
+    notice: view.notice,
+    publishing,
+    requestPublish: context.requestPublish,
+  }
+}
+
+/**
+ * Lets a refusal focus this page's control for `targets` (a field, or the summary of the fields
+ * the page has no control for). `null` registers nothing.
+ */
+export function usePublishFocus(
+  targets: PublishFocusTarget | readonly PublishFocusTarget[],
+  focus: (() => void) | null,
+) {
+  const registerField = use(PublishRequestContext)?.registerField ?? NO_REGISTRATION
+  const { session } = useTextEditor()
+  const focusRef = useRef(focus)
+  useLayoutEffect(() => {
+    focusRef.current = focus
+  })
+  const focusable = focus !== null
+  const key = typeof targets === 'string' ? targets : targets.join(' ')
+
+  useEffect(() => {
+    if (!focusable) return
+    const unregister = key
+      .split(' ')
+      .filter((target) => target !== '')
+      .map((target) =>
+        registerField(session, target as PublishFocusTarget, () => focusRef.current?.()),
+      )
+    return () => {
+      for (const done of unregister) done()
+    }
+  }, [focusable, key, registerField, session])
+}
+
+/** The ids that tie a field to its problem text. */
+export function publishProblemId(field: PublishField) {
+  return `publish-problem-${field}`
+}
+
+/**
+ * A field's share of the publish state: its problems, the attributes that tie it to their text,
+ * and the registration that lets a refusal focus it.
+ */
+export function usePublishField(field: PublishFocusTarget, focus: (() => void) | null) {
+  const view = usePublishView()
+  const problems = view.problems.filter((problem) => problem.field === field)
+  const uploadFailed = view.uploadFailed !== null && view.uploadFailed === field
+  usePublishFocus(field, focus)
+
+  const invalid = problems.length > 0 || uploadFailed
+  return {
+    problems,
+    uploadFailed,
+    invalid,
+    describedBy: invalid && field !== 'summary' ? publishProblemId(field) : undefined,
+  }
 }
 
 interface PublishRequestProviderProps {
   children: React.ReactNode
 }
 
+/**
+ * The create layout's publish: one for every surface (the page, the phone bar, the column
+ * header), so two presses anywhere in the tab are one publish. It holds each draft's last refusal,
+ * the confirm dialog, and the live region; the lock itself is the store's (`PublishLocks`).
+ */
 export function PublishRequestProvider({ children }: PublishRequestProviderProps) {
   const activeRef = useActiveSessionRef()
+  const store = useDraftStore()
+  const locks = usePublishLocks()
+  const uploads = usePublishUploads()
+  const client = useTRPCClient()
+  const trpc = useTRPC()
+  const queryClient = useQueryClient()
   // Also warms the space list for every route under /create.
   const { spaces, state } = useSpaces()
-  const [attemptedKeys, setAttemptedKeys] = useState<ReadonlySet<DraftKey>>(() => new Set())
-  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [views, setViews] = useState<ReadonlyMap<DraftSession, PublishView>>(() => new Map())
+  const [confirm, setConfirm] = useState<DraftSession | null>(null)
+  const [announcement, setAnnouncement] = useState('')
+  const [focusRequest, setFocusRequest] = useState<{ session: DraftSession } | null>(null)
+  const fieldsRef = useRef(new Map<DraftSession, Map<PublishFocusTarget, Set<() => void>>>())
+
+  const setView = useCallback((session: DraftSession, view: PublishView) => {
+    setViews((current) => new Map(current).set(session, view))
+  }, [])
+
+  const registerField = useCallback(
+    (session: DraftSession, field: PublishFocusTarget, focus: () => void) => {
+      const byField =
+        fieldsRef.current.get(session) ?? new Map<PublishFocusTarget, Set<() => void>>()
+      fieldsRef.current.set(session, byField)
+      const set = byField.get(field) ?? new Set<() => void>()
+      byField.set(field, set)
+      set.add(focus)
+      return () => {
+        set.delete(focus)
+      }
+    },
+    [],
+  )
+
+  // After a refusal: the first field with a problem that this page shows takes focus.
+  useEffect(() => {
+    if (!focusRequest) return
+    const { session } = focusRequest
+    const view = views.get(session) ?? EMPTY_VIEW
+    const byField = fieldsRef.current.get(session)
+    const targets: PublishFocusTarget[] = [
+      ...view.problems.map((problem) => problem.field),
+      ...(view.uploadFailed ? [view.uploadFailed] : []),
+      'summary',
+    ]
+    for (const target of targets) {
+      const [focus] = byField?.get(target) ?? []
+      if (focus) {
+        focus()
+        return
+      }
+    }
+  }, [focusRequest, views])
+
+  const show = useCallback(
+    (session: DraftSession, outcome: PublishOutcome) => {
+      const draft = session.draftRef.current
+      const announced = publishNotice(outcome) ?? ''
+      setAnnouncement(announced)
+      if (outcome.kind === 'refused') {
+        setView(session, { problems: outcome.problems, uploadFailed: null, notice: null })
+        setFocusRequest({ session })
+        return
+      }
+      if (outcome.kind === 'upload-failed') {
+        const field = draft.type === 'post' ? 'media' : 'cover'
+        setView(session, { problems: [], uploadFailed: field, notice: null })
+        setFocusRequest({ session })
+        return
+      }
+      setView(session, { ...EMPTY_VIEW, notice: outcome.kind === 'published' ? null : announced })
+    },
+    [setView],
+  )
+
+  const publish = useCallback(
+    (session: DraftSession) => {
+      setAnnouncement('Publishing…')
+      void runPublish({
+        session,
+        lock: () => locks.lock(session),
+        unlock: () => locks.unlock(session),
+        composerValue: () => locks.composerValue(session),
+        localProblems: (draft) => localPublishProblems(draft, { spaces, spacesState: state }),
+        uploads,
+        pauseSaving: (id) => store.pauseSaving(id),
+        send: (input, signal) => client.post.publish.mutate(input, { signal }),
+        published: (id, answer) => {
+          markDraftPublished(id, Links.post({ username: answer.username, ...answer.post }))
+          removeFromDraftList(queryClient, trpc, id)
+        },
+      }).then(
+        (outcome) => {
+          if (outcome.kind !== 'busy') show(session, outcome)
+        },
+        () => show(session, { kind: 'no-answer' }),
+      )
+    },
+    [client, locks, queryClient, show, spaces, state, store, trpc, uploads],
+  )
 
   const requestPublish = useCallback(() => {
     const session = activeRef.current
-    if (!session) return
-    const draft = session.draftRef.current
-    if (draft.type !== 'article') return
-    const space = resolveChosenSpace(draft.spaceId, spaces, state)
-    if (draft.title.trim().length === 0 || space.kind !== 'chosen') {
-      const { key } = session
-      setAttemptedKeys((current) => (current.has(key) ? current : new Set(current).add(key)))
+    if (!session || locks.isLocked(session)) return
+    // What a short post's composer shows is what publish will save (`runPublish`): check that.
+    const held = session.draftRef.current
+    const shown = held.type === 'post' ? locks.composerValue(session) : undefined
+    const draft = shown === undefined ? held : { ...held, body: shown }
+    const problems = localPublishProblems(draft, { spaces, spacesState: state })
+    if (problems.length > 0) {
+      show(session, { kind: 'refused', problems, local: true })
       return
     }
-    setConfirmOpen(true)
-  }, [activeRef, spaces, state])
+    setView(session, EMPTY_VIEW)
+    setConfirm(session)
+  }, [activeRef, locks, setView, show, spaces, state])
+
+  const handleConfirmOpenChange = (open: boolean) => {
+    if (!open) setConfirm(null)
+  }
+
+  const handleConfirm = () => {
+    const session = confirm
+    setConfirm(null)
+    if (session) publish(session)
+  }
+
+  const value = useMemo(
+    () => ({ views, requestPublish, registerField }),
+    [registerField, requestPublish, views],
+  )
+  const article = confirm?.draftRef.current.type === 'article'
 
   return (
-    <PublishRequestContext value={{ attemptedKeys, requestPublish }}>
+    <PublishRequestContext value={value}>
       {children}
       <ConfirmPostDialog
-        open={confirmOpen}
-        onOpenChange={setConfirmOpen}
-        title="Publish this?"
-        confirmLabel="Publish"
+        open={confirm !== null}
+        onOpenChange={handleConfirmOpenChange}
+        onConfirm={handleConfirm}
+        title={article ? 'Publish this?' : 'Post this?'}
+        confirmLabel={article ? 'Publish' : 'Post'}
       />
+      <div role="status" className="sr-only" data-component="publish-announcer">
+        {announcement}
+      </div>
     </PublishRequestContext>
   )
 }

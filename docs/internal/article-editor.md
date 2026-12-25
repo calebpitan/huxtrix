@@ -45,12 +45,13 @@ stored one, so a stored draft never lands on the new draft's routes.
 Readers above every scope (the navigation guard, the publish request and its dialog) use
 `useEditorController()` and `useActiveDraftRef()`: the draft of the page's scope, read in a handler.
 Only the scope marked `page` (the one around the route's page) sets it, and clears it when it
-unmounts; an app bar or sidebar scope that remounts on its own never moves it. Publish's `attempted`
-is held per draft key. The Plate editors take their id from the scope's key: `article:<key>` and
-`post:<key>` (`new` for `null`), and the outline asks for `article:<key>` with `useEditorRef(id)`,
-so it never reads another draft's editor that is still registered.
-[`creator.tsx`](../../apps/www/src/app/create/creator.tsx) registers `controller.save()` and
-`controller.post()`; both log the current body.
+unmounts; an app bar or sidebar scope that remounts on its own never moves it. Publish's last
+refusal is held per session (see [Publish](publish.md), "Publishing from the app"). The Plate
+editors take their id from the scope's key: `article:<key>` and `post:<key>` (`new` for `null`), and
+the outline asks for `article:<key>` with `useEditorRef(id)`, so it never reads another draft's
+editor that is still registered. [`creator.tsx`](../../apps/www/src/app/create/creator.tsx)
+registers no controller action: Post and Publish go through `requestPublish()`, and nothing logs the
+body.
 
 [`create/layout.tsx`](../../apps/www/src/app/create/layout.tsx) calls `requireSignIn()` from
 [`create/sign-in.ts`](../../apps/www/src/app/create/sign-in.ts), which reads the session with
@@ -199,8 +200,8 @@ title and subtitle as text.
 [`ArticleEditor.tsx`](../../apps/www/src/compositions/editor/ArticleEditor.tsx) only does that while
 `type` is `article`.
 
-[`ConfirmPostDialog`](../../apps/www/src/app/create/confirm-post-dialog.tsx) is the `AppDialog` the
-header and the phone bar both open before `controller.post()`.
+[`ConfirmPostDialog`](../../apps/www/src/app/create/confirm-post-dialog.tsx) is the `AppDialog` that
+`PublishRequestProvider` opens for every Post and Publish button; its confirm calls `onConfirm`.
 
 [`CreateNavigationGuard`](../../apps/www/src/app/create/navigation-guard.tsx) uses
 `useNavigationGuard` from `next-navigation-guard`. It asks before leaving create only when work
@@ -263,14 +264,14 @@ inside the draft, so `/create/publish` does not ask.
   Preview control.
 - **Article Next opens the draft's publish step** (`useDraftPaths().publish`: `/create/<id>/publish`
   once the draft has an id, `/create/publish` before). The navigation guard treats it as staying
-  inside create, so the draft remains and the unsaved-changes dialog stays closed.
-  `controller.post()` belongs to the Post button.
+  inside create, so the draft remains and the unsaved-changes dialog stays closed. Publishing
+  belongs to the Post button.
 - **The guard package is `next-navigation-guard` 0.2.** 0.1.2 only wrapped `router.push`. Next.js
   15.3 `Link` no longer navigates that way, so those clicks left create without asking. 0.2
   intercepts them in the provider. The create page only decides when the guard is enabled. The 0.1.2
   `crypto.randomUUID` patch is gone; 0.2 already uses `Math.random` for history tokens.
-- **Post confirms first.** Confirm calls `controller.post()` and stays on `/create`. Cancel leaves
-  the draft in place.
+- **Post confirms first.** Confirm publishes (see [Publish](publish.md)) and goes to the post.
+  Cancel leaves the draft in place.
 - **Title and subtitle are draft fields.** The status line and the preview both read them.
 - **One column lines the header, the pill, and the writing up.** They share `max-w-4xl`. From `lg`
   the header controls sit on the column edges, the pill is inset `px-8` (32px), and the writing is

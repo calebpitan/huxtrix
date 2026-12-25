@@ -2,7 +2,6 @@
 
 import * as AppDialog from '@/components/dialog/app-dialog'
 import { Button } from '@/components/ui/button'
-import { useEditorController } from '@/compositions/editor'
 import { useCurrentBreakpoint } from '@/hooks/use-breakpoint'
 import { useMounted } from '@/hooks/use-mounted'
 import { cn } from '@/lib/utils'
@@ -10,6 +9,8 @@ import { cn } from '@/lib/utils'
 interface ConfirmPostDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** The author confirmed: publish. The dialog closes itself. */
+  onConfirm: () => void
   title?: string
   description?: string
   confirmLabel?: string
@@ -18,19 +19,19 @@ interface ConfirmPostDialogProps {
 export function ConfirmPostDialog({
   open,
   onOpenChange,
+  onConfirm,
   title = 'Post this?',
   description = 'Cancel leaves the draft as it is.',
   confirmLabel = 'Post',
 }: ConfirmPostDialogProps) {
-  const controller = useEditorController()
   const breakpoint = useCurrentBreakpoint()
   const ready = useMounted()
 
   const dialogType = ready && breakpoint !== 'base' ? 'float' : 'swipe'
 
-  const handlePost = () => {
-    controller.post()
+  const handleConfirm = () => {
     onOpenChange(false)
+    onConfirm()
   }
 
   return (
@@ -47,7 +48,7 @@ export function ConfirmPostDialog({
         <Button size="lg" variant="secondary" onClick={() => onOpenChange(false)}>
           Cancel
         </Button>
-        <Button size="lg" onClick={handlePost}>
+        <Button size="lg" onClick={handleConfirm}>
           {confirmLabel}
         </Button>
       </div>

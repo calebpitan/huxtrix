@@ -37,8 +37,11 @@ On a narrow window the right side is hidden. The card stays. The top bar is Canc
 
 ## Decisions
 
-- Post asks first and stays on Create.
-- The count is what you see, including a full web address. Past 280 you can still post.
+- Post checks the post first. If it is empty or over 280 characters, it says so under the text and
+  posts nothing. Otherwise it asks “Post this?”. Confirming saves what you wrote, posts it, and
+  opens the post. While it posts, Post says Publishing… and the text cannot be changed.
+- The count is what you see, including a full web address. Past 280, Post says how many characters
+  to remove.
 - A post holds up to 10 pictures. One is wide, two to four sit in a grid, and five or more slide
   sideways.
 - Turning the post into an article keeps the space, the title, the subtitle, and the cover. The
@@ -47,7 +50,8 @@ On a narrow window the right side is hidden. The card stays. The top bar is Canc
 ## Limits
 
 The post's text saves itself as you write, like an article (see
-[Article editor](article-editor.md)). Post does not store the post yet, and the pictures are not
-saved with the draft. A post holds at most 10. The post cannot hold a heading or a code block until
-you turn it into an article. Switching back to Post and changing the text drops the pictures that
-moved into the article. On a narrow window there is no feed preview and no Preview button.
+[Article editor](article-editor.md)). The pictures are not saved with the draft, so a published post
+has no pictures yet, and a post of pictures with no text cannot be published. A post holds at
+most 10. The post cannot hold a heading or a code block until you turn it into an article. Switching
+back to Post and changing the text drops the pictures that moved into the article. On a narrow
+window there is no feed preview and no Preview button.

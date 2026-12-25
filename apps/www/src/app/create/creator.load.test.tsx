@@ -11,6 +11,7 @@ import { createTestTRPC } from '../../../test/trpc'
 import { PostCreator } from './creator'
 import { draftsReturnPath, forgetDraftsReturn } from './drafts-return'
 import { CreatePlateController } from './plate-controller'
+import { PublishRequestProvider } from './publish/request'
 
 vi.mock('next/navigation', () => mockNextNavigation())
 // The composer shows who is signed in; that is not what these tests read.
@@ -51,9 +52,11 @@ function renderCreator(draft: LoadedDraft) {
   render(
     <TextEditorProvider>
       <CreatePlateController>
-        <DraftScope draftId={draft.id} loaded={draft} page>
-          <PostCreator />
-        </DraftScope>
+        <PublishRequestProvider>
+          <DraftScope draftId={draft.id} loaded={draft} page>
+            <PostCreator />
+          </DraftScope>
+        </PublishRequestProvider>
       </CreatePlateController>
     </TextEditorProvider>,
     { wrapper: trpc.wrapper },

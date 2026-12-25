@@ -1,7 +1,5 @@
 'use client'
 
-import { useCallback } from 'react'
-
 import { useTextEditor } from '@/compositions/editor'
 import { ArticleEditor } from '@/compositions/editor/ArticleEditor'
 
@@ -10,17 +8,14 @@ import { SaveAlert } from './SaveAlert'
 import { SaveAnnouncer } from './SaveAnnouncer'
 import { CreateHeader } from './create-header'
 import { PostComposer } from './post-composer/composer'
+import { PublishProblemSummary } from './publish/PublishProblemSummary'
+
+/** What a short post's page shows no problem beside: all but the body, which the composer shows. */
+const POST_SUMMARY_FIELDS = ['author', 'title', 'space', 'cover', 'tags', 'media'] as const
 
 export function PostCreator() {
   const editor = useTextEditor()
   const openable = useDraftOpenable()
-
-  const makePost = useCallback(() => {
-    if (!openable) return
-    console.log('Making post of content: %s', editor.draftRef.current.body)
-  }, [editor.draftRef, openable])
-
-  editor.controller.handle('post', makePost)
 
   if (!openable) {
     // Only the notice: no header (type switch, word count, Preview, Save draft, Next or Post).
@@ -36,6 +31,7 @@ export function PostCreator() {
       <CreateHeader />
       <SaveAlert />
       <SaveAnnouncer />
+      {editor.draft.type === 'post' ? <PublishProblemSummary fields={POST_SUMMARY_FIELDS} /> : null}
       <div className="min-h-0 flex-1">
         {editor.draft.type === 'post' ? (
           <PostComposer />

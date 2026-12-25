@@ -1,6 +1,6 @@
 'use client'
 
-import { Fragment, useCallback, useState } from 'react'
+import { Fragment, useCallback } from 'react'
 
 import { usePathname, useRouter } from 'next/navigation'
 
@@ -10,8 +10,8 @@ import { useTextEditor } from '@/compositions/editor/TextEditorProvider'
 
 import { useDraftOpenable } from './DraftBodyUnreadable'
 import { DraftsLink } from './DraftsLink'
-import { ConfirmPostDialog } from './confirm-post-dialog'
 import { createRouteOf } from './paths'
+import { PublishButtonLabel } from './publish/PublishButtonLabel'
 import { usePublishRequest } from './publish/request'
 import { useDraftPaths } from './use-draft-paths'
 
@@ -23,8 +23,7 @@ export function CreatorAppBar() {
   const router = useRouter()
   const pathname = usePathname()
   const editor = useTextEditor()
-  const { requestPublish } = usePublishRequest()
-  const [postOpen, setPostOpen] = useState(false)
+  const { publishing, requestPublish } = usePublishRequest()
   // By route kind, so a stored draft's routes are the same steps as the new draft's.
   const route = createRouteOf(pathname)
   const onCreate = route?.step === 'edit'
@@ -53,13 +52,8 @@ export function CreatorAppBar() {
   }, [onPublish, paths.edit, router])
 
   const handlePrimary = useCallback(() => {
-    if (onPublish) {
+    if (onPublish || editor.draft.type === 'post') {
       requestPublish()
-      return
-    }
-
-    if (editor.draft.type === 'post') {
-      setPostOpen(true)
       return
     }
 
@@ -81,15 +75,18 @@ export function CreatorAppBar() {
               className="rounded-full px-5"
               variant="default"
               size="sm"
+              disabled={publishing}
+              aria-busy={publishing || undefined}
               onClick={handlePrimary}
             >
-              {onPublish ? 'Publish' : primaryIsPost ? 'Post' : 'Next'}
+              <PublishButtonLabel
+                publishing={publishing}
+                label={onPublish ? 'Publish' : primaryIsPost ? 'Post' : 'Next'}
+              />
             </Button>
           )}
         </TopBarContent>
       </AppBarPortal>
-
-      {onCreate && openable && <ConfirmPostDialog open={postOpen} onOpenChange={setPostOpen} />}
 
       <AppBarPortal slots={['bottombar', 'bottombar-lg']}>{null}</AppBarPortal>
     </Fragment>

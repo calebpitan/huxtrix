@@ -27,7 +27,7 @@ function PublishProbe() {
 async function renderRequest(draft: Partial<Draft>) {
   const trpc = createTestTRPC()
   render(
-    <EditorTestProvider draft={{ type: 'article', title: 'A title', ...draft }}>
+    <EditorTestProvider draft={{ type: 'article', title: 'A title', body: ARTICLE_BODY, ...draft }}>
       <PublishRequestProvider>
         <PublishProbe />
       </PublishRequestProvider>
@@ -38,6 +38,8 @@ async function renderRequest(draft: Partial<Draft>) {
   act(() => trpc.callsTo('space.list')[0]?.resolve(SERVER_SPACES))
   await waitFor(() => expect(trpc.queryClient.isFetching()).toBe(0))
 }
+
+const ARTICLE_BODY = [{ type: 'p', children: [{ text: 'Some words.' }] }]
 
 const probe = () => screen.getByRole('button', { name: 'Request publish' })
 

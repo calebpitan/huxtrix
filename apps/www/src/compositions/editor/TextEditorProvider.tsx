@@ -18,6 +18,7 @@ import {
   initialDraft,
   isDraftOpenable,
 } from './draft-store'
+import { PublishLocks } from './publish-lock'
 
 export type { Draft, DraftKey, DraftType, DraftVisibility, EditorMode } from './draft-store'
 
@@ -85,6 +86,8 @@ interface TextEditorProviderContextType {
   store: DraftStore
   activeRef: ActiveSessionRef
   activeDraftRef: { readonly current: Draft }
+  /** The drafts being published from this tab (see `publish-lock.ts`). */
+  locks: PublishLocks
 }
 
 const TextEditorProviderContext = createContext<TextEditorProviderContextType | null>(null)
@@ -129,16 +132,32 @@ export function useSaveStatus(): DraftSaveStatus | null {
 /** Stops after which nothing typed in the draft can ever be saved from this page. */
 const FINAL_STOPS: ReadonlySet<string> = new Set(['draft-published', 'draft-not-found'])
 
+/** Whether this tab is publishing the nearest scope's draft, or has published it. */
+export function useDraftPublishing(): boolean {
+  const { session } = useTextEditor()
+  const { locks } = useTextEditorProvider()
+  useSyncExternalStore(locks.subscribe, locks.getVersion, locks.getVersion)
+  return locks.isLocked(session)
+}
+
 /**
- * Whether the nearest scope's draft is read-only in the editors: saving stopped for good because
- * the draft was published or deleted. Selecting and copying still work. A conflict is not final
- * (#72 resolves it), so it stays editable.
+ * Whether the nearest scope's draft is read-only in the editors: this tab is publishing it (or
+ * published it and has not left yet), or saving stopped for good because the draft was published
+ * or deleted. Selecting and copying still work. A conflict is not final (#72 resolves it), so it
+ * stays editable.
  */
 export function useDraftReadOnly(): boolean {
   const status = useSaveStatus()
+  const publishing = useDraftPublishing()
   return (
-    status?.phase === 'stopped' && status.reason !== undefined && FINAL_STOPS.has(status.reason)
+    publishing ||
+    (status?.phase === 'stopped' && status.reason !== undefined && FINAL_STOPS.has(status.reason))
   )
+}
+
+/** The publish locks, for the publish flow and the composer. */
+export function usePublishLocks(): PublishLocks {
+  return useTextEditorProvider().locks
 }
 
 /** The store, for readers above every scope that act on every draft (the leave prompt). */
@@ -192,6 +211,7 @@ export function TextEditorProvider({ userId, children }: TextEditorProviderProps
       controller: new TextEditorController(),
       store: new DraftStore({ handover: getTabHandover(), copies }),
       activeRef,
+      locks: new PublishLocks(),
       activeDraftRef: {
         get current() {
           return activeRef.current?.draftRef.current ?? initialDraft

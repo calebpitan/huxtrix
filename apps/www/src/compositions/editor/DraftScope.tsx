@@ -64,7 +64,7 @@ function sourceOf({ loaded, initial }: Pick<DraftScopeProps, 'loaded' | 'initial
 }
 
 function DraftScopeSession({ draftId, loaded, initial, page = false, children }: DraftScopeProps) {
-  const { controller, store, activeRef } = useTextEditorProvider()
+  const { controller, store, activeRef, locks } = useTextEditorProvider()
   // Get-or-create, in render: the store notifies no one when it opens a session, so this is safe
   // to run twice (strict mode) or in a render React drops.
   const [session] = useState(() => store.open(draftId, sourceOf({ loaded, initial })))
@@ -92,15 +92,20 @@ function DraftScopeSession({ draftId, loaded, initial, page = false, children }:
       draft: snapshot.draft,
       draftRef: session.draftRef,
       session,
-      updateDraft: session.updateDraft,
-      setContent: session.setContent,
+      // While this tab publishes the draft, no saved field changes from any scope.
+      updateDraft: (partial) => {
+        if (!locks.isLocked(session)) session.updateDraft(partial)
+      },
+      setContent: (body) => {
+        if (!locks.isLocked(session)) session.setContent(body)
+      },
       toggleMode: session.toggleMode,
       draftId: snapshot.draftId,
       revision: snapshot.revision,
       bodyIssue: snapshot.bodyIssue,
       scopeKey: draftId,
     }),
-    [controller, draftId, session, snapshot],
+    [controller, draftId, locks, session, snapshot],
   )
 
   return <TextEditorContext value={value}>{children}</TextEditorContext>

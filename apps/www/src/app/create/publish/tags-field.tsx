@@ -12,6 +12,8 @@ import { Command, CommandItem, CommandList } from '@/components/ui/command'
 import { useTextEditor } from '@/compositions/editor/TextEditorProvider'
 import { cn } from '@/lib/utils'
 
+import { PublishFieldProblems } from './PublishFieldProblems'
+import { usePublishField } from './request'
 import { useSuggestedTags } from './use-suggested-tags'
 
 /** Keys cmdk uses to move the highlight between rows. */
@@ -27,6 +29,7 @@ export function PublishTagsField() {
   // Tags made this session that the catalog does not hold yet. They stay suggestable.
   const [created, setCreated] = useState<string[]>(() => [...draft.tags])
   const [overLimit, setOverLimit] = useState(false)
+  const publishProblem = usePublishField('tags', () => inputRef.current?.focus())
   const { prefix, suggestions, failed } = useSuggestedTags(query)
   const count = draft.tags.length
   const chosen = (tag: string) => draft.tags.some((selected) => sameTag(selected, tag))
@@ -159,8 +162,12 @@ export function PublishTagsField() {
             aria-expanded={open}
             aria-controls="publish-tag-list"
             aria-autocomplete="list"
-            aria-invalid={overLimit || undefined}
-            aria-describedby={overLimit ? 'publish-tag-limit' : undefined}
+            aria-invalid={overLimit || publishProblem.invalid || undefined}
+            aria-describedby={
+              [overLimit ? 'publish-tag-limit' : null, publishProblem.describedBy]
+                .filter(Boolean)
+                .join(' ') || undefined
+            }
             className="placeholder:text-muted-foreground min-w-28 flex-1 bg-transparent text-sm outline-none"
           />
         </div>
@@ -192,6 +199,7 @@ export function PublishTagsField() {
         ) : null}
       </Command>
 
+      <PublishFieldProblems field="tags" />
       {overLimit ? (
         <p id="publish-tag-limit" role="alert" className="text-destructive text-sm">
           You can add up to {TAG_LIMIT} tags.
