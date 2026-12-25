@@ -2585,6 +2585,7 @@ __metadata:
     "@platejs/combobox": "npm:^53.0.0"
     "@platejs/comment": "npm:^53.0.0"
     "@platejs/date": "npm:^53.0.0"
+    "@platejs/diff": "npm:^53.0.0"
     "@platejs/dnd": "npm:^53.3.8"
     "@platejs/emoji": "npm:^53.1.7"
     "@platejs/floating": "npm:^53.0.0"
