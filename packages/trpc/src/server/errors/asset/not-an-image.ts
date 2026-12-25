@@ -1,3 +1,5 @@
+import { IMAGE_LIMIT_TEXT } from '@hux/content'
+
 import { Data } from 'effect'
 
 import type { ErrorReason } from '../reasons'
@@ -28,5 +30,5 @@ export class AssetNotAnImageError extends Data.TaggedError(
 )<AssetNotAnImageArgs> {
   readonly reason: ErrorReason = 'asset-not-an-image'
 
-  override readonly message = "This file isn't a JPEG, PNG, WebP, or GIF image."
+  override readonly message = `This file isn't a ${IMAGE_LIMIT_TEXT.types} image.`
 }

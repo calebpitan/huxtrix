@@ -1,6 +1,13 @@
 'use client'
 
-import { type RefObject, createContext, use, useState, useSyncExternalStore } from 'react'
+import {
+  type RefObject,
+  createContext,
+  use,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 
 import type { DraftBody } from './draft-body'
 import { getTabHandover } from './draft-handover'
@@ -18,6 +25,8 @@ import {
   isDraftOpenable,
 } from './draft-store'
 import { PublishLocks } from './publish-lock'
+import { type PublishUploads, PublishUploadsContext } from './publish-uploads'
+import { type ImageUploadDeps, browserUploadDeps, sessionImagesFactory } from './session-images'
 
 export type { Draft, DraftKey, DraftType, DraftVisibility, EditorMode } from './draft-store'
 
@@ -189,6 +198,8 @@ export function useActiveSessionRef(): ActiveSessionRef {
 }
 
 interface TextEditorProviderProps {
+  /** What image uploads are sent with; the browser's own when left out. Read on first use. */
+  uploads?: () => ImageUploadDeps
   children: React.ReactNode
 }
 
@@ -196,12 +207,15 @@ interface TextEditorProviderProps {
  * Holds every draft the create routes open while the create layout stays mounted, and the
  * controller. A route reads a draft through `DraftScope`.
  */
-export function TextEditorProvider({ children }: TextEditorProviderProps) {
+export function TextEditorProvider({
+  uploads = browserUploadDeps,
+  children,
+}: TextEditorProviderProps) {
   const [value] = useState<TextEditorProviderContextType>(() => {
     const activeRef: ActiveSessionRef = { current: null }
     return {
       controller: new TextEditorController(),
-      store: new DraftStore({ handover: getTabHandover() }),
+      store: new DraftStore({ handover: getTabHandover(), images: sessionImagesFactory(uploads) }),
       activeRef,
       locks: new PublishLocks(),
       activeDraftRef: {
@@ -212,5 +226,18 @@ export function TextEditorProvider({ children }: TextEditorProviderProps) {
     }
   })
 
-  return <TextEditorProviderContext value={value}>{children}</TextEditorProviderContext>
+  // Uploads end with the layout: every PUT is aborted and every preview released. The images a
+  // scope handed out stay usable: their next use (strict mode mounts twice) builds new ones.
+  useEffect(() => () => value.store.dispose(), [value])
+
+  // Publish waits for the draft's uploads through the store (`settleImages`).
+  const [uploadsForPublish] = useState<PublishUploads>(() => ({
+    settle: (draftId, signal) => value.store.settleImages(draftId, signal),
+  }))
+
+  return (
+    <TextEditorProviderContext value={value}>
+      <PublishUploadsContext value={uploadsForPublish}>{children}</PublishUploadsContext>
+    </TextEditorProviderContext>
+  )
 }

@@ -40,6 +40,11 @@ export const createUploadOutput = z.object({
   /** The headers the PUT must carry, exactly as given */
   headers: z.object({ 'content-type': z.string() }),
   expiresAt: z.date(),
+  /**
+   * How long the address lives, from when the server signed it. A browser counts this on its own
+   * clock from when it sent the call: its clock and the server's may disagree by minutes.
+   */
+  expiresInSeconds: z.number().int().positive(),
 })
 
 export type CreateUploadOutput = z.infer<typeof createUploadOutput>
@@ -97,6 +102,7 @@ async function createUpload(
     uploadUrl: signed.url,
     headers: signed.headers,
     expiresAt: signed.expiresAt,
+    expiresInSeconds: UPLOAD_URL_TTL_SECONDS,
   }
 }
 

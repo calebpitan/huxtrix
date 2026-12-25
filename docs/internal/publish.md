@@ -55,9 +55,16 @@ The form, top to bottom:
   selection. The pills are names only. The heading is `text-base`. The helper says the article
   appears in this space’s feed.
 - [`cover-field.tsx`](../../apps/www/src/app/create/publish/cover-field.tsx) is a drop zone and a
-  browse button. A chosen image is a session `blob:` URL on `coverUrl`, shown with `img`. Replace
-  and remove call [`revokeBlob`](../../apps/www/src/app/create/post-composer/blob.ts). Nothing is
-  uploaded.
+  browse button over [`useCover`](../../apps/www/src/compositions/editor/use-cover.ts), the same
+  cover as the editor's chip. A chosen or dropped image uploads (see
+  [Image uploads](uploads.md#the-editors-uploads)); the box shows its preview with
+  [`ImageStatus`](../../apps/www/src/components/images/ImageStatus.tsx) over it: the progress bar,
+  "Processing…", or why it failed with Retry. Replace keeps the cover a save writes until the new
+  one is ready, and Remove on a replacement that never finished brings the earlier cover back.
+  Remove moves focus to Browse files, Retry to Remove. A drop of several images uses the first and
+  says "A post has one cover. N other images weren't used." The field's live region says that and
+  the cover's failures once. A draft whose body could not be opened shows no Browse files and
+  ignores a drop.
 - [`tags-field.tsx`](../../apps/www/src/app/create/publish/tags-field.tsx) is a combobox. Chips sit
   in the field, and each has a remove button. Every tag goes through `normalizeTag` from
   `@hux/content`, so a chip holds the normalized value. Typing asks `tag.suggest` through
@@ -95,15 +102,15 @@ the feed” and
 [`PublishPreviewButton`](../../apps/www/src/app/create/publish/PublishPreviewButton.tsx), an outline
 pill. Preview turns the draft to preview mode if it is not already, then routes to `/create`, so the
 article column is the read-only view. The card uses the signed-in author, `draftExcerpt`,
-`previewSpaceLabel`, and `coverUrl`.
+`previewSpaceLabel`, and the cover's address while it can be drawn (`useDrawableSrcs`).
 [`PublishFeedNote`](../../apps/www/src/app/create/publish/feed-note.tsx) sits under the card when
-the subtitle is empty or `coverUrl` is null, and hides when both are set. The same checklist renders
+the subtitle is empty or `cover` is null, and hides when both are set. The same checklist renders
 under the form with `xl:hidden`. The card and the note stay in the aside.
 
 The checklist is a status list. A done row is a filled green disc with a check. An open row is a
 dashed circle. A row is done only when its value is present. Title and subtitle are both non-empty.
 Space names the chosen space (`useChosenSpace()`). Tags show the count once there is at least one.
-Cover is done only when `coverUrl` is set, and an empty cover is not an error.
+Cover is done only when `cover` is set, uploading or not, and an empty cover is not an error.
 
 ### The server: `post.publish` (#78)
 
@@ -255,18 +262,23 @@ dependencies passed in, in this order:
    existence when the list is not loaded, membership, the assets and the revision.
 3. **The uploads.**
    [`PublishUploads.settle(draftId, signal)`](../../apps/www/src/compositions/editor/publish-uploads.ts)
-   is the seam #76 fills. It answers `SettledImages`, `{ failed: number; fields: ImageField[] }`:
-   how many uploads the draft shows will not be saved, and where (`cover`, `media` for a post's
-   gallery, `body`), without repeats. It rejects with a `DOMException` named `AbortError` when the
-   signal aborts, which ends the wait, never the uploads. Until #76 the default answers
-   `{ failed: 0, fields: [] }` at once. The run bounds the wait at `PUBLISH_UPLOADS_TIMEOUT_MS` (30
-   s, the save request's timeout: an upload still going after that is a large file on a slow link,
-   and the author is better told with the draft unlocked), racing the answer against its own signal,
-   so a value that ignores the signal cannot hold a publish. On the bound the outcome is
-   `uploads-pending`, “An image is still uploading. Wait for it to finish, then publish.” A `failed`
-   above 0 stops the run (`upload-failed`) with “An image didn’t upload. Remove it or try again.” on
-   every field in `fields`; with none named, on the gallery of a post or the cover of an article.
-   The server's `image-uploading` and `image-not-usable` stay the backstop.
+   is where the uploads join publish; `TextEditorProvider` gives it from `DraftStore.settleImages`
+   (see [Image uploads](uploads.md)). It answers `SettledImages`,
+   `{ failed: number; fields: ImageField[] }`: how many uploads the draft shows will not be saved,
+   and where (`cover`, `media` for a post's gallery, `body`), without repeats. It rejects with a
+   `DOMException` named `AbortError` when the signal aborts, which ends the wait, never the uploads.
+   Outside the provider the default, `NO_UPLOADS`, answers `{ failed: 0, fields: [] }` at once. The
+   run bounds the wait at `PUBLISH_UPLOADS_TIMEOUT_MS` (30 s, the save request's timeout: an upload
+   still going after that is a large file on a slow link, and the author is better told with the
+   draft unlocked), racing the answer against its own signal, so a value that ignores the signal
+   cannot hold a publish. On the bound the outcome is `uploads-pending`, “An image is still
+   uploading. Wait for it to finish, then publish.” A `failed` above 0 stops the run
+   (`upload-failed`) with “An image didn’t upload. Remove it or try again.” on every field in
+   `fields`; with none named, on the gallery of a post or the cover of an article. A failed field
+   this page does not show is listed in the summary by `uploadFailedText`: for the body, “An image
+   in the article didn’t upload. Go back to editing to see why.” (a refused file has no Retry, so it
+   offers none), and the announcement of an article whose only failures are in the body says the
+   same. The server's `image-uploading` and `image-not-usable` stay the backstop.
 4. **The last save.** `session.flush({ timeoutMs: PUBLISH_FLUSH_TIMEOUT_MS })`, 30 s, the save
    request's own timeout (`REQUEST_TIMEOUT_MS`). Every answer that is not `ok` has its own outcome
    (`not-saved` with `why`): `stopped` with each `StopReason`, `failed`, `offline`, `timeout`,
@@ -361,14 +373,23 @@ message stays until the space changes or the next press. A change to any value a
 removes it (its text, `aria-invalid`, `aria-describedby`, and its line in the summary). The filter
 has no memory: a value changed back to the one refused brings its problems back, because they hold
 again (the title emptied again, or Article to Post and back). Values are compared by content, so a
-save that gives the draft back rebuilt changes nothing. The body is compared block by block, by
-reference first (the editor keeps the blocks it did not change), so only the blocks that differ are
-serialised. The answer is kept per basis for the last body compared, so every reader of the view
-filtering on a render compares the body once. Nothing is checked on the fly: a new problem appears
-only at the next press. The summary goes with its last problem, and nothing is announced again.
-Failed uploads and the notices keep their own rules (above). The provider's `role="status"` region
-says “Publishing…”, then the outcome; the field texts are not live regions, so a refusal is
-announced once.
+save that gives the draft back rebuilt changes nothing. The cover and each picture of the gallery
+are compared as image references (`sameRef`): the same upload or the same stored asset. The body is
+compared block by block, by reference first (the editor keeps the blocks it did not change), so only
+the blocks that differ are serialised. The answer is kept per basis for the last body compared, so
+every reader of the view filtering on a render compares the body once. Nothing is checked on the
+fly: a new problem appears only at the next press. The summary goes with its last problem, and
+nothing is announced again. The texts about images follow the uploads, not a basis: a Retry that
+succeeds changes no value. `followUploads` in
+[`request.tsx`](../../apps/www/src/app/create/publish/request.tsx) reads the session's
+`uploadState()` (what `leaveRisk` reads, without building images) on every change of the draft or of
+its images. A field's failed text stays only while that field shows an upload that is not ready (on
+its way, failed, canceled, unknown to this page); the uploading notice (`uploads-pending`) only
+while a shown upload is on its way. What ends goes from the view, with nothing said, and does not
+come back by itself: the next press checks again. A tree with no images (a fake `PublishUploads`)
+keeps the texts until the next press. The other notices keep their own rules (above). The provider's
+`role="status"` region says “Publishing…”, then the outcome; the field texts are not live regions,
+so a refusal is announced once.
 
 ## Decisions
 
@@ -472,13 +493,13 @@ announced once.
 
 ## Limits
 
-The page uploads and schedules nothing: the cover and a short post's pictures are blob URLs in this
-tab, not saved with the draft, so a published article has no cover and a published post has no
-pictures until #76. A post of pictures alone passes the local check and is refused by the server as
-`body-empty`. The chosen time is not saved, and Publish publishes now. There is no highlights
-control. The local check does not know membership: the server's refusal shows. The phone bar is Back
-and Publish. Save draft, the saved marker, and the feed card are on the wide layout only. Below `xl`
-the aside is hidden and the checklist sits under the form.
+The page schedules nothing. The cover and a short post's pictures upload to the draft and are
+published with it once stored (see [Image uploads](uploads.md)). A post of pictures alone passes the
+local check and is refused by the server as `body-empty`. The chosen time is not saved, and Publish
+publishes now. There is no highlights control. The local check does not know membership: the
+server's refusal shows. The phone bar is Back and Publish. Save draft, the saved marker, and the
+feed card are on the wide layout only. Below `xl` the aside is hidden and the checklist sits under
+the form.
 
 - A divider that holds text, made by the `---` shortcut before the menus fix, is refused as
   `body-unsupported-block` `other`. The author deletes that divider and adds it again, from the

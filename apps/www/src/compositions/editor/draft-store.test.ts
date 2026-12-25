@@ -1,6 +1,15 @@
 import { describe, expect, test, vi } from 'vitest'
 
-import { type Draft, type DraftCopy, DraftStore, draftEditorId, initialDraft } from './draft-store'
+import {
+  type Draft,
+  type DraftCopy,
+  DraftStore,
+  type SessionImagesFactory,
+  draftEditorId,
+  draftsEqual,
+  initialDraft,
+  sameRef,
+} from './draft-store'
 
 const ID = '01JF0000000000000000000000'
 
@@ -138,15 +147,21 @@ describe('DraftSession', () => {
     expect(session.getSnapshot().mode).toBe('preview')
   })
 
-  test('unsaved changes are the saved fields only: the cover and the gallery wait for #76', () => {
+  test('unsaved changes are the saved fields, the cover and the gallery among them', () => {
     const session = new DraftStore().open(ID, copy({ tags: ['a'] }, 2))
-
-    session.updateDraft({ coverUrl: 'blob:cover', media: ['blob:one'] })
+    session.toggleMode()
     expect(session.hasUnsavedChanges).toBe(false)
 
     session.updateDraft({ tags: ['a', 'b'] })
     expect(session.getSnapshot().savedDraft?.tags).toEqual(['a'])
     expect(session.hasUnsavedChanges).toBe(true)
+
+    const other = new DraftStore().open(ID, copy({}, 2))
+    other.updateDraft({ cover: { uploadId: 'up-cover', replaces: null } })
+    expect(other.hasUnsavedChanges).toBe(true)
+    const gallery = new DraftStore().open(ID, copy({}, 2))
+    gallery.updateDraft({ media: [{ uploadId: 'up-one' }] })
+    expect(gallery.hasUnsavedChanges).toBe(true)
   })
 
   test('counts mounted scopes, and is committed once any has mounted', () => {
@@ -180,4 +195,128 @@ test('a lazy copy is read only when the store uses it', () => {
   expect(first).toHaveBeenCalledOnce()
   expect(same).not.toHaveBeenCalled()
   expect(store.open(ID).getSnapshot().draft.title).toBe('First')
+})
+
+const REF = { assetId: 'A' }
+
+const storeWithImages = (images: SessionImagesFactory) => new DraftStore({ images })
+
+describe("a session's images", () => {
+  function fakeImages() {
+    return {
+      add: vi.fn(),
+      resolve: vi.fn(),
+      savedRef: vi.fn(),
+      dropsOnPaste: vi.fn(),
+      retry: vi.fn(),
+      cancel: vi.fn(),
+      imageLoaded: vi.fn(),
+      setListing: vi.fn(),
+      subscribe: vi.fn(),
+      version: vi.fn(),
+      dispose: vi.fn(),
+    }
+  }
+
+  test('are built on first use, with the listing of the copy, once', () => {
+    const built: unknown[] = []
+    const store = storeWithImages(({ listing }) => {
+      built.push(listing)
+      return fakeImages()
+    })
+    const listing = { images: [], complete: false }
+    const session = store.open(ID, { ...copy({}, 2), images: listing })
+
+    // One object for the session's life; what is behind it is built when it is first used.
+    const images = session.images
+    expect(session.images).toBe(images)
+    expect(built).toHaveLength(0)
+    images?.resolve(REF)
+    images?.resolve(REF)
+    expect(built).toEqual([listing])
+  })
+
+  test('a new draft holds no stored image; a copy without a listing knows none', () => {
+    const listings: unknown[] = []
+    const store = storeWithImages(({ listing }) => {
+      listings.push(listing)
+      return fakeImages()
+    })
+    store.open(null).images?.resolve(REF)
+    store.open(ID, copy({}, 1)).images?.resolve(REF)
+    expect(listings).toEqual([{ images: [], complete: true }, null])
+  })
+
+  test("the store ends every session's uploads, and a later use builds new ones", () => {
+    const made: ReturnType<typeof fakeImages>[] = []
+    const store = storeWithImages(() => {
+      const images = fakeImages()
+      made.push(images)
+      return images
+    })
+    const session = store.open(ID, copy({}, 1))
+    const images = session.images
+    images?.resolve(REF)
+    const heard = vi.fn()
+    images?.subscribe(heard)
+
+    store.dispose()
+
+    expect(made[0]?.dispose).toHaveBeenCalledTimes(1)
+    // A surface that kept the object is told, and its next use reaches new images.
+    expect(heard).toHaveBeenCalledTimes(1)
+    expect(session.images).toBe(images)
+    images?.resolve(REF)
+    expect(made).toHaveLength(2)
+  })
+
+  test('a newer copy loaded in place hands its listing to the images', () => {
+    const images = fakeImages()
+    const store = storeWithImages(() => images)
+    const session = leftSession(store, copy({}, 1))
+    session.images?.resolve(REF)
+    const listing = { images: [], complete: true }
+
+    store.open(ID, { ...copy({}, 2), images: listing })
+
+    expect(images.setListing).toHaveBeenCalledWith(listing)
+  })
+
+  test('without a factory a session has no images', () => {
+    expect(new DraftStore().open(ID).images).toBeNull()
+  })
+})
+
+describe('the cover and the gallery compare by reference', () => {
+  test('the same ids are equal; an asset and an upload never are', () => {
+    const store = new DraftStore()
+    const session = store.open(ID, copy({ cover: { assetId: 'A' }, media: [{ assetId: 'M' }] }, 1))
+    expect(session.hasUnsavedChanges).toBe(false)
+
+    session.updateDraft({ cover: { assetId: 'A' }, media: [{ assetId: 'M' }] })
+    expect(session.hasUnsavedChanges).toBe(false)
+
+    session.updateDraft({ cover: { uploadId: 'A', replaces: null } })
+    expect(session.hasUnsavedChanges).toBe(true)
+  })
+})
+
+test('image references are equal only when they name the same asset or upload', () => {
+  expect(sameRef({ assetId: 'A' }, { assetId: 'A' })).toBe(true)
+  expect(sameRef({ assetId: 'A' }, { assetId: 'B' })).toBe(false)
+  expect(sameRef({ uploadId: 'u1' }, { uploadId: 'u2' })).toBe(false)
+  expect(sameRef({ assetId: 'A' }, { uploadId: 'A' })).toBe(false)
+  expect(sameRef(null, null)).toBe(true)
+  expect(sameRef({ assetId: 'A' }, null)).toBe(false)
+
+  const draft = initialDraft
+  expect(
+    draftsEqual({ ...draft, cover: { assetId: 'A' } }, { ...draft, cover: { assetId: 'B' } }),
+  ).toBe(false)
+  expect(
+    draftsEqual({ ...draft, media: [{ assetId: 'A' }] }, { ...draft, media: [{ assetId: 'B' }] }),
+  ).toBe(false)
+  expect(
+    draftsEqual({ ...draft, media: [{ assetId: 'A' }] }, { ...draft, media: [{ assetId: 'A' }] }),
+  ).toBe(true)
 })

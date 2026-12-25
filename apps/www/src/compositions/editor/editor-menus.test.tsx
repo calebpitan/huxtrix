@@ -100,6 +100,7 @@ describe('the menus offer only what the article editor has', () => {
           'Numbered list',
           'To-do list',
           'Code Block',
+          'Image',
           'Blockquote',
         ],
       ],

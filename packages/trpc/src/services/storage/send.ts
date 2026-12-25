@@ -31,6 +31,19 @@ export interface SendDependencies {
   random: () => number
 }
 
+/**
+ * A signed request as an address and an init, never a `Request`. Inside a route handler
+ * `globalThis.fetch` is the framework's patched fetch, which rebuilds a `Request` input from its
+ * body stream: a PUT then leaves with `transfer-encoding: chunked` and no length, and S3 answers
+ * 411. An init's body is passed on as it is, so the bytes keep their length.
+ */
+export interface SignedRequest {
+  url: string
+  method: string
+  headers: Headers
+  body?: Uint8Array
+}
+
 export interface Sent {
   response: Response
   /** The attempt's signal, still running its timeout: pass it on while the body is read. */
@@ -103,7 +116,7 @@ function wait(ms: number, signal: AbortSignal | undefined): Promise<void> {
  */
 export async function send(
   operation: StorageOperation,
-  build: () => Promise<Request>,
+  build: () => Promise<SignedRequest>,
   deps: SendDependencies,
   outer?: AbortSignal,
 ): Promise<Sent> {
@@ -115,7 +128,8 @@ export async function send(
     const current = attemptSignal(policy.timeoutMs, outer)
 
     try {
-      const response = await deps.fetch(await build(), { signal: current.signal })
+      const { url, method, headers, body } = await build()
+      const response = await deps.fetch(url, { method, headers, body, signal: current.signal })
       if (last || !isRetryableStatus(response.status)) {
         return { response, signal: current.signal, release: current.release }
       }

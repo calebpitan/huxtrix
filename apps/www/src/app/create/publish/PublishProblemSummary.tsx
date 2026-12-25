@@ -6,7 +6,7 @@ import type { PublishField } from '@hux/trpc'
 
 import { useTextEditor } from '@/compositions/editor/TextEditorProvider'
 
-import { UPLOAD_FAILED_TEXT, publishProblemText } from './problem-copy'
+import { publishProblemText, uploadFailedText } from './problem-copy'
 import { usePublishFocus, usePublishView } from './request'
 
 interface PublishProblemSummaryProps {
@@ -31,7 +31,10 @@ export function PublishProblemSummary({ fields }: PublishProblemSummaryProps) {
       ...problems
         .filter((problem) => fields.includes(problem.field))
         .map((problem) => publishProblemText(problem, draft)),
-      ...(uploadFailed.some((field) => fields.includes(field)) ? [UPLOAD_FAILED_TEXT] : []),
+      // This page does not show these fields: a failure in the body says where it is.
+      ...uploadFailed
+        .filter((field) => fields.includes(field))
+        .map((field) => uploadFailedText(field, draft.type)),
     ]),
   ]
   if (texts.length === 0 && !notice) return null

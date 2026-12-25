@@ -4,7 +4,8 @@ import { expect, test } from 'vitest'
 
 import { initialDraft } from '@/compositions/editor/draft-store'
 
-import { publishProblemText } from './problem-copy'
+import { publishProblemText, uploadFailedText } from './problem-copy'
+import { publishNotice } from './publish-notice'
 
 const article = { ...initialDraft, type: 'article' as const }
 
@@ -32,4 +33,32 @@ test('a post that holds more than its one paragraph is told to make it an articl
   const text = publishProblemText({ field: 'body', reason: 'post-body-not-short' }, article)
   expect(text).toMatch(/Make it an article to publish all of it/)
   expect(text).not.toMatch(/Edit/)
+})
+
+test('a failed image of the body, read where the body is not, says where it is and how to get there', () => {
+  expect(uploadFailedText('body', 'article')).toBe(
+    'An image in the article didn’t upload. Go back to editing to see why.',
+  )
+  expect(uploadFailedText('body', 'post')).toBe(
+    'An image in the post didn’t upload. Go back to editing to see why.',
+  )
+  expect(uploadFailedText('cover', 'article')).toBe(
+    'An image didn’t upload. Remove it or try again.',
+  )
+  expect(uploadFailedText('media', 'post')).toBe('An image didn’t upload. Remove it or try again.')
+})
+
+test('the announcement of an article whose only failed images are in the body says where they are', () => {
+  const failed = (fields: ('cover' | 'media' | 'body')[]) =>
+    ({ kind: 'upload-failed', failed: 1, fields }) as const
+  expect(publishNotice(failed(['body']), 'article')).toBe(
+    'An image in the article didn’t upload. Go back to editing to see why.',
+  )
+  expect(publishNotice(failed(['cover', 'body']), 'article')).toBe(
+    'An image didn’t upload. Remove it or try again.',
+  )
+  // A short post is published from the page that shows its writing.
+  expect(publishNotice(failed(['body']), 'post')).toBe(
+    'An image didn’t upload. Remove it or try again.',
+  )
 })

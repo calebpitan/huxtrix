@@ -7,6 +7,7 @@ import {
   Heading1Icon,
   Heading2Icon,
   Heading3Icon,
+  ImageIcon,
   ListIcon,
   ListOrdered,
   PilcrowIcon,
@@ -94,6 +95,12 @@ export const slashMenuGroups: Group[] = [
         keywords: ['```'],
         label: 'Code Block',
         value: KEYS.codeBlock,
+      },
+      {
+        icon: <ImageIcon />,
+        keywords: ['picture', 'photo', 'upload'],
+        label: 'Image',
+        value: KEYS.img,
       },
       {
         icon: <Quote />,

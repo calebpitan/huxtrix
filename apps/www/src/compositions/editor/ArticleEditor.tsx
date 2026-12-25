@@ -7,6 +7,13 @@ import { SUBTITLE_MAX_LENGTH, TITLE_MAX_LENGTH } from '@hux/content'
 import { TrailingBlockPlugin, Value } from 'platejs'
 import { Plate, TPlateEditor, usePlateEditor } from 'platejs/react'
 
+import { ArticleImageNotes } from '@/components/editor/ArticleImageNotes'
+import {
+  type PlacedUpload,
+  cancelUploadsLeft,
+  placedUploadsIn,
+  uploadIdsIn,
+} from '@/components/editor/image-uploads-in'
 import { AutoformatKit } from '@/components/editor/plugins/autoformat-classic-kit'
 import { BasicNodesKit } from '@/components/editor/plugins/basic-nodes-kit'
 import { BlockPlaceholderKit } from '@/components/editor/plugins/block-placeholder-kit'
@@ -15,11 +22,13 @@ import { CodeBlockKit } from '@/components/editor/plugins/code-block-kit'
 import { DndKit } from '@/components/editor/plugins/dnd-kit'
 import { ExitBreakKit } from '@/components/editor/plugins/exit-break-kit'
 import { ImageKit } from '@/components/editor/plugins/image-kit'
+import { ImageSessionPlugin } from '@/components/editor/plugins/image-session-kit'
 import { LinkKit } from '@/components/editor/plugins/link-kit'
 import { ListKit } from '@/components/editor/plugins/list-classic-kit'
 import { MathKit } from '@/components/editor/plugins/math-kit'
 import { SlashKit } from '@/components/editor/plugins/slash-kit'
 import { SuggestionKit } from '@/components/editor/plugins/suggestion-kit'
+import { useImageSession } from '@/components/images/image-session'
 import { EditorContainer } from '@/components/ui/editor'
 import { useBreakpoint } from '@/hooks/use-breakpoint'
 import { cn } from '@/lib/utils'
@@ -87,11 +96,35 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
     plugins: ArticleEditorKit,
   })
 
+  // The editor's transforms (insert, drop, paste) read the draft's images from the plugin.
+  const imageSession = useImageSession()
+  useEffect(() => {
+    editor.setOption(ImageSessionPlugin, 'session', imageSession)
+  }, [editor, imageSession])
+
+  // The uploads the document shows: one that leaves it, by any edit, is canceled.
+  const shownUploadsRef = useRef<Set<string> | null>(null)
+  shownUploadsRef.current ??= uploadIdsIn(value)
+  // The same with their places, for the announcer: set only when the uploads shown or their
+  // places change, not on every keystroke.
+  const [bodyUploads, setBodyUploads] = useState<readonly PlacedUpload[]>(() =>
+    placedUploadsIn(value),
+  )
+
+  // A change of the value only (a cursor move calls nothing): the walks for the uploads run here,
+  // and the body goes to the draft as nodes, by reference.
   const handleValueChange = useCallback<NonNullable<ComponentProps<typeof Plate>['onValueChange']>>(
     ({ value }) => {
+      const shown = uploadIdsIn(value)
+      if (imageSession.images && shownUploadsRef.current) {
+        cancelUploadsLeft(shownUploadsRef.current, shown, imageSession.images)
+      }
+      const placed = placedUploadsIn(value)
+      setBodyUploads((before) => (samePlaces(before, placed) ? before : placed))
+      shownUploadsRef.current = shown
       onChange?.(value)
     },
-    [onChange],
+    [imageSession.images, onChange],
   )
 
   const handleTitleChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
@@ -178,9 +211,19 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
               }
               data-editor-root={true}
             />
+            <ArticleImageNotes uploads={bodyUploads} />
           </div>
         </EditorContainer>
       </Plate>
     </div>
+  )
+}
+
+function samePlaces(a: readonly PlacedUpload[], b: readonly PlacedUpload[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every(
+      (upload, index) => upload.uploadId === b[index]?.uploadId && upload.place === b[index].place,
+    )
   )
 }

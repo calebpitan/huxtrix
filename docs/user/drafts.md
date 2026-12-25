@@ -43,10 +43,16 @@ happened. A draft changed in another tab stays editable; the notice says so.
 
 Leaving Create asks only when something could not be saved: a save failed (also while it is being
 tried again), you are offline, or the draft was refused. Try again saves every open draft and then
-leaves. Leave anyway leaves without the unsaved changes. Otherwise you leave at once and the changes
-are sent as you go. Closing or reloading the tab asks, with the browser's own question, only when a
-change might not reach the server in time. Moving between Create and the publish page keeps the
-draft and does not ask.
+leaves. Leave anyway leaves without the unsaved changes.
+
+It also asks when an image in any open draft is not in the draft yet: one still uploading would be
+stopped ("An image is still uploading"), and one that didn't upload and is still shown was never
+added ("An image didn't upload"). Keep editing stays, and the upload goes on; Leave leaves without
+it. There is no Try again then, since trying again cannot save a picture. An image you removed, or
+one that finished uploading, does not ask. Otherwise you leave at once and the changes are sent as
+you go. Closing or reloading the tab asks, with the browser's own question, only when a change might
+not reach the server in time. Moving between Create and the publish page keeps the draft and does
+not ask.
 
 Coming back to a draft within a minute of leaving it with changes still unsent shows it as you left
 it, and those changes are saved together with what you type next.

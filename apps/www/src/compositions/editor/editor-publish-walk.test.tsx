@@ -236,9 +236,9 @@ describe('the article editor, walked against the body table', () => {
     const result = outcome(articleEditor([{ type: 'p', children: [{ text: '' }] }]), (editor) => {
       editor.tf.insertData(data)
     })
-    // The image arrives by address, with no uploaded asset: publish refuses it as an image. The
-    // link arrives with a target, which publish keeps.
-    expect(result).toEqual(['image-not-usable'])
+    // The paste drops the image that came by address (#76: a note says images from links can't be
+    // added), so nothing of it reaches publish. The link arrives with a target, which publish keeps.
+    expect(result).toEqual([])
   })
 
   test('every refused entry is still something an author can do', () => {

@@ -212,7 +212,7 @@ const RESUMED_BY: Partial<Record<StopReason, readonly SavedFieldName[]>> = {
   'request-too-large': ['body'],
   'draft-body-too-deep': ['body'],
   'input-too-deep': ['body'],
-  // #76 adds the cover and the gallery to SAVED_FIELDS and resumes this reason on them.
+  'draft-image-not-usable': ['coverAssetId', 'media'],
   'draft-space-not-found': ['spaceId'],
 }
 
@@ -721,6 +721,10 @@ export class DraftSaveQueue {
         return { kind: 'nothing' }
       }
       const changes = allFieldsWithoutBody(source.fields)
+      // The server refuses a first save that names an image: an image is uploaded to a draft that
+      // exists. What the cover and the gallery hold goes in the next save, once this one is in.
+      changes.coverAssetId = null
+      changes.media = []
       changes.body = body?.value ?? []
       return {
         kind: 'changes',

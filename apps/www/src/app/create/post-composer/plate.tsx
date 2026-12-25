@@ -1,6 +1,6 @@
 'use client'
 
-import { type ComponentProps, type ReactNode, useCallback, useState } from 'react'
+import { type ComponentProps, type ReactNode, useCallback, useRef, useState } from 'react'
 
 import { CodePlugin } from '@platejs/basic-nodes/react'
 
@@ -13,7 +13,7 @@ import { ParagraphElement } from '@/components/ui/paragraph-node'
 import { useDraftEditorId, useTextEditor } from '@/compositions/editor'
 import { useDraftReadOnly } from '@/compositions/editor/TextEditorProvider'
 
-import { flattenPostFragment, postBodyNodes, postParagraphValue } from './body'
+import { flattenPostFragment, postBodyNodes, postParagraphValue, shownParagraphIndex } from './body'
 
 const singleParagraphPlugin = createPlatePlugin({
   key: 'singleParagraph',
@@ -46,9 +46,14 @@ interface PostComposerPlateProps {
 }
 
 export function PostComposerPlate({ children }: PostComposerPlateProps) {
-  const { draft, setContent, state } = useTextEditor()
-  // The value the editor starts with, read once from the draft on mount.
-  const [initial] = useState(() => postParagraphValue(draft.body))
+  const { draft, draftRef, setContent, state } = useTextEditor()
+  // The value the editor starts with and the body node it edits, read once from the draft on mount.
+  const [initial] = useState(() => ({
+    value: postParagraphValue(draft.body),
+    index: shownParagraphIndex(draft.body),
+  }))
+  // A body without a paragraph gets one first: from then on the composer edits node 0.
+  const indexRef = useRef(initial.index)
   const previewing = state.mode === 'preview'
   // Published or deleted elsewhere: nothing typed here could be saved.
   const readOnly = useDraftReadOnly()
@@ -56,16 +61,19 @@ export function PostComposerPlate({ children }: PostComposerPlateProps) {
   const editorId = useDraftEditorId('post')
   const editor = usePlateEditor({
     id: editorId,
-    value: initial,
+    value: initial.value,
     plugins: PostComposerKit,
   })
 
-  // A change of the text only (a cursor move calls nothing): the paragraph's nodes, by reference.
+  // A change of the text only (a cursor move calls nothing): the body with the paragraph's nodes
+  // in place, every other node kept, by reference.
   const handleValueChange = useCallback<NonNullable<ComponentProps<typeof Plate>['onValueChange']>>(
     ({ value }) => {
-      setContent(postBodyNodes(value))
+      const next = postBodyNodes(value, draftRef.current.body, indexRef.current)
+      if (indexRef.current === -1) indexRef.current = 0
+      setContent(next)
     },
-    [setContent],
+    [draftRef, setContent],
   )
 
   return (

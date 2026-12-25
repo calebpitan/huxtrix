@@ -79,6 +79,7 @@ function loadedAt(id: string, revision: number, title = 'Stored'): LoadedDraft {
     rewardsEnabled: true,
     coverAssetId: null,
     media: [],
+    images: { images: [], complete: true },
   }
 }
 
