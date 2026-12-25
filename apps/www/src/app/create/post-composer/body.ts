@@ -1,7 +1,7 @@
 import { type Descendant, KEYS, type TElement, type Value } from 'platejs'
 
 import { imageNodeOf } from '@/components/editor/image-ref'
-import { platePlainText } from '@/compositions/editor/draft-text'
+import { platePlainText, serializePlateBody } from '@/compositions/editor/draft-text'
 import type { ImageRef } from '@/lib/uploads/images'
 
 const EMPTY_POST_VALUE: Value = [{ type: 'p', children: [{ text: '' }] }]
@@ -32,42 +32,64 @@ function inlinesFrom(node: Descendant): Descendant[] {
   return node.children.flatMap((child) => inlinesFrom(child))
 }
 
-export function postParagraphValue(body: string): Value {
-  if (!body) return EMPTY_POST_VALUE
-
+/** The body's nodes, or `null` when it holds none: empty, not JSON, or not an array */
+function bodyNodes(body: string): Value | null {
+  if (!body) return null
   let parsed: unknown
   try {
     parsed = JSON.parse(body) as unknown
   } catch {
-    return EMPTY_POST_VALUE
+    return null
   }
+  return Array.isArray(parsed) && parsed.length > 0 ? (parsed as Value) : null
+}
 
-  if (!Array.isArray(parsed)) return EMPTY_POST_VALUE
-
-  let first: Value | null = null
-  for (const node of parsed) {
+/**
+ * Which node of the body the composer shows: the first paragraph with text, else the first
+ * paragraph; `-1` when the body has no paragraph. Read once, when the composer opens, so an edit
+ * that empties that paragraph never moves the composer onto another.
+ */
+export function shownParagraphIndex(body: string): number {
+  const nodes = bodyNodes(body)
+  if (!nodes) return -1
+  let first = -1
+  for (const [index, node] of nodes.entries()) {
     if (!isParagraph(node)) continue
-    const paragraph = [{ type: 'p', children: node.children }] as Value
-    first ??= paragraph
-    if (platePlainText(node).trim()) return paragraph
+    if (first === -1) first = index
+    if (platePlainText(node).trim()) return index
   }
-
-  return first ?? EMPTY_POST_VALUE
+  return first
 }
 
+export function postParagraphValue(body: string): Value {
+  const node = bodyNodes(body)?.[shownParagraphIndex(body)]
+  if (!isParagraph(node)) return EMPTY_POST_VALUE
+  return [{ type: 'p', children: node.children }] as Value
+}
+
+/**
+ * The article's body from a post: every node of the body, in order and unchanged, then one image
+ * node per gallery reference. Nothing is dropped: the composer shows one paragraph, but the body
+ * may hold what an article put there.
+ */
 export function articleBodyFromPost(body: string, media: readonly ImageRef[]): string {
-  const paragraph = postParagraphValue(body)[0]
-  const images = media.map(imageNodeOf)
-  const value: Value = [paragraph, ...images]
-  if (platePlainText(value).trim().length === 0 && images.length === 0) return ''
-  return JSON.stringify(value)
+  const nodes = bodyNodes(body) ?? EMPTY_POST_VALUE
+  return serializePlateBody([...nodes, ...media.map(imageNodeOf)])
 }
 
-export function serializePostBody(value: Value): string {
+/**
+ * The body after the composer's edit: the paragraph it shows (`index`, from
+ * {@link shownParagraphIndex}) replaced by `value`'s, and every other node kept. A body with no
+ * paragraph gets it first. `''` when nothing is left: no text and no image.
+ */
+export function serializePostBody(value: Value, body: string, index: number): string {
   const paragraph = value.find((node) => node.type === 'p')
-  const stored: Value = [{ type: 'p', children: paragraph?.children ?? [{ text: '' }] }]
-  if (platePlainText(stored).trim().length === 0) return ''
-  return JSON.stringify(stored)
+  const edited = { type: 'p', children: paragraph?.children ?? [{ text: '' }] } as Value[number]
+  const nodes = bodyNodes(body)
+  if (!nodes || !isParagraph(nodes[index])) {
+    return serializePlateBody(nodes ? [edited, ...nodes] : [edited])
+  }
+  return serializePlateBody(nodes.map((node, at) => (at === index ? edited : node)))
 }
 
 export function flattenPostFragment(fragment: Descendant[]): Descendant[] {

@@ -26,10 +26,12 @@ paragraph. A paste of several blocks is flattened into the paragraph, and link n
 are kept. [`field.tsx`](../../apps/www/src/app/create/post-composer/field.tsx) is the editable
 inside that editor.
 
-[`body.ts`](../../apps/www/src/app/create/post-composer/body.ts) reads and writes `draft.body` as
-one Plate paragraph, the same JSON string the article editor stores. An empty paragraph is stored as
-`''`. The editor shows the first paragraph that has text. Opening Post does not replace `body` until
-that text changes.
+[`body.ts`](../../apps/www/src/app/create/post-composer/body.ts) reads and writes `draft.body`, the
+same JSON string the article editor stores. The composer shows one paragraph: the first that has
+text, else the first (`shownParagraphIndex`, read once when it opens, so emptying that paragraph
+never moves it onto another). An edit replaces that node and keeps every other node of the body, in
+order and unchanged (`serializePostBody`); a body with no paragraph gets one first. A body with no
+text and no image is stored as `''`. Opening Post does not replace `body` until that text changes.
 
 [`count.tsx`](../../apps/www/src/app/create/post-composer/count.tsx) is an SVG ring and
 `used / 280`. `used` is [`graphemeCount`](../../apps/www/src/compositions/editor/draft-text.ts) on
@@ -59,11 +61,14 @@ gallery no longer shows and moves focus to the next Remove. See
 [Image uploads](uploads.md#the-editors-uploads).
 
 [`turn-into-article.tsx`](../../apps/www/src/app/create/post-composer/turn-into-article.tsx) sets
-`type` to `article` and sets `body` to that paragraph followed by one `img` node per gallery URL.
+`type` to `article` and sets `body` to every node of the body, then one image node per gallery
+reference (`{ type: 'img', assetId }` or `{ type: 'img', uploadId }`, no address), in gallery order.
 Those nodes follow each other, so the article draws them as one grid. See
-[Article editor](article-editor.md). It then sets `media` to `[]` and does not revoke those URLs,
-because the body still uses them. Title, subtitle, space, tags, cover, visibility, rewards, and
-`scheduledAt` stay.
+[Article editor](article-editor.md). It then sets `media` to `[]`. An upload still in flight goes on
+and resolves in the body: the node keeps its `uploadId`, and the session resolves it. Title,
+subtitle, space, tags, cover, visibility, rewards, and `scheduledAt` stay. Nothing moves the other
+way: the header's Post control only sets `type`, and an article's images stay where they are in its
+body.
 
 [`@sidebar/page.tsx`](../../apps/www/src/app/create/@sidebar/page.tsx) renders
 [`PostContextPanel`](../../apps/www/src/app/create/post-context/panel.tsx) for a post. From `xl`,
@@ -114,11 +119,13 @@ to `/create/publish`. Below `lg`, the top bar is still Cancel and Post.
   match its two-column grid of squares, so three images leave the last cell empty. Past four, a
   taller grid would keep growing, so the row scrolls sideways and snaps. Each slide is about three
   quarters of the width, which leaves the next image in view.
-- **Turning a post into an article puts the gallery in the body.** The paragraph stays first. Each
-  URL becomes an `img` node after it, and those adjacent nodes render as one grid. `media` is
-  cleared and those blob URLs are not revoked. `coverUrl` is unchanged. Switching back to Post still
-  shows the paragraph. The image nodes stay in `body` until the post text changes, and that edit
-  stores only the paragraph.
+- **Turning a post into an article puts the gallery in the body.** The body's nodes stay as they are
+  and first. Each reference becomes an image node after them, and those adjacent nodes render as one
+  grid. `media` is cleared. `cover` is unchanged. Switching back to Post shows the paragraph, and
+  editing it keeps every other node: an article toggled to Post and back loses nothing.
+- **Post and Article are one-way.** Turning an article back into a post moves nothing from the body
+  into the gallery: an article's images sit between its paragraphs, and a round trip would move them
+  to the end.
 - **Code is the inline mark.** The article code block is a different node, and this composer does
   not include it. The code button toggles the same `code` mark the article toolbar uses. The link
   button uses the link kit’s floating editor. Neither mounts the article toolbar.
@@ -134,5 +141,4 @@ There is no autosave or alt text. A new draft's images wait for a save that does
 post holds at most 10 images. URLs are not shortened. The composer has no headings, lists, or code
 blocks, and it does not mount the article toolbar. Confirming Post logs through `controller.post()`
 and stays on `/create`. The aside, including Preview, is hidden below `xl`. The phone bar is Cancel
-and Post. Returning to Post and editing the paragraph drops the image nodes that were written into
-the article body.
+and Post. An article's images do not move into a post's gallery.

@@ -12,7 +12,12 @@ import { CodeLeaf } from '@/components/ui/code-node'
 import { ParagraphElement } from '@/components/ui/paragraph-node'
 import { useDraftEditorId, useTextEditor } from '@/compositions/editor'
 
-import { flattenPostFragment, postParagraphValue, serializePostBody } from './body'
+import {
+  flattenPostFragment,
+  postParagraphValue,
+  serializePostBody,
+  shownParagraphIndex,
+} from './body'
 
 const singleParagraphPlugin = createPlatePlugin({
   key: 'singleParagraph',
@@ -45,12 +50,16 @@ interface PostComposerPlateProps {
 }
 
 export function PostComposerPlate({ children }: PostComposerPlateProps) {
-  const { draft, setContent, state } = useTextEditor()
-  // The value the editor starts with and its serialized form, read once from the draft on mount.
+  const { draft, draftRef, setContent, state } = useTextEditor()
+  // The value the editor starts with, the body node it edits, and the body it was read from, read
+  // once from the draft on mount.
   const [initial] = useState(() => {
     const value = postParagraphValue(draft.body)
-    return { value, baseline: serializePostBody(value) }
+    const index = shownParagraphIndex(draft.body)
+    return { value, index, baseline: serializePostBody(value, draft.body, index) }
   })
+  // A body without a paragraph gets one first: from then on the composer edits node 0.
+  const indexRef = useRef(initial.index)
   const editedRef = useRef(false)
   const previewing = state.mode === 'preview'
 
@@ -63,14 +72,15 @@ export function PostComposerPlate({ children }: PostComposerPlateProps) {
 
   const handleChange = useCallback<NonNullable<ComponentProps<typeof Plate>['onChange']>>(
     ({ value }) => {
-      const next = serializePostBody(value)
+      const next = serializePostBody(value, draftRef.current.body, indexRef.current)
       if (!editedRef.current) {
         if (next === initial.baseline) return
         editedRef.current = true
       }
+      if (indexRef.current === -1) indexRef.current = 0
       setContent(next)
     },
-    [initial.baseline, setContent],
+    [draftRef, initial.baseline, setContent],
   )
 
   return (

@@ -25,9 +25,10 @@ A ring beside the text counts toward 280. An emoji counts as one. A web address 
 280 the ring and the count change color. Post still asks “Post this?”. Confirming posts and leaves
 you on Create. Cancel leaves the draft as it is.
 
-Under the card, “Going long? Turn this into an article” opens the article editor. The post is the
-first paragraph, and the pictures follow it in the writing as one grid. The space stays, and any
-title, subtitle, or cover you already had stays too. The pictures leave the post gallery.
+Under the card, “Going long? Turn this into an article” opens the article editor. Your writing stays
+as it is, and the pictures follow it as one grid, in the same order, even one still uploading. The
+space stays, and any title, subtitle, or cover you already had stays too. The pictures leave the
+post gallery.
 
 On a wide window the right side shows how the post will look in the feed, then Posting to and the
 space guidelines. Preview on that panel shows the post as it reads, and the button changes to Edit.
@@ -49,6 +50,7 @@ On a narrow window the right side is hidden. The card stays. The top bar is Canc
 
 Save draft and Post do not store the post. A draft that was never saved cannot upload its pictures
 yet: each one says "Save the draft, then retry to upload this image." A post holds at most 10. The
-post cannot hold a heading or a code block until you turn it into an article. Switching back to Post
-and changing the text drops the pictures that moved into the article. On a narrow window there is no
-feed preview and no Preview button. Nothing is saved on its own.
+post cannot hold a heading or a code block until you turn it into an article. Switching an article
+back to Post shows its first paragraph; changing it keeps the rest of the article, pictures
+included, but they stay in the article rather than moving into the gallery. On a narrow window there
+is no feed preview and no Preview button. Nothing is saved on its own.
