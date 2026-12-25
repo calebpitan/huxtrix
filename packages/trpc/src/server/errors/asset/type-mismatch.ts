@@ -1,8 +1,10 @@
+import type { ImageTypeName } from '@hux/content'
+
 import { Data } from 'effect'
 
 import type { ErrorReason } from '../reasons'
 
-export type ImageTypeName = 'JPEG' | 'PNG' | 'WebP' | 'GIF'
+export type { ImageTypeName }
 
 export interface AssetTypeMismatchArgs {
   /**

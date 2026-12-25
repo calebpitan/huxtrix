@@ -42,15 +42,21 @@ function savingStore(options?: Parameters<typeof createFakeSaving>[0]) {
 }
 
 describe('the queue belongs to the session', () => {
-  test('no queue until a saved field changes; the cover, the gallery and the mode make none', () => {
+  test('no queue until a saved field changes; the mode makes none, a cover does', () => {
     const { store } = savingStore()
     const session = store.open(null)
 
-    session.updateDraft({ coverUrl: 'blob:cover', media: ['blob:one'] })
     session.toggleMode()
     expect(session.saveQueue).toBeNull()
 
-    session.updateDraft({ title: 'A title' })
+    session.updateDraft({ cover: { uploadId: 'up-cover', replaces: null } })
+    expect(session.saveQueue).not.toBeNull()
+  })
+
+  test('a gallery makes a queue too', () => {
+    const { store } = savingStore()
+    const session = store.open(null)
+    session.updateDraft({ media: [{ uploadId: 'up-one' }] })
     expect(session.saveQueue).not.toBeNull()
   })
 
@@ -108,19 +114,32 @@ describe('the queue belongs to the session', () => {
     expect(onCreated).toHaveBeenCalledOnce()
   })
 
-  test('a stored draft with a cover and a gallery: a save never carries either', async () => {
+  test('a stored cover and gallery: uploads not ready leave them as stored, so neither is sent', async () => {
     const { store, calls, applied } = savingStore()
     const session = store.open(
       ID,
-      copy({ title: 'Stored', body: bodyOf('Stored words') }, 4, {
-        stored: {
-          coverAssetId: '01JFCOVER00000000000000000',
-          media: ['01JFMEDIA00000000000000000'],
+      copy(
+        {
+          title: 'Stored',
+          body: bodyOf('Stored words'),
+          cover: { assetId: '01JFCOVER00000000000000000' },
+          media: [{ assetId: '01JFMEDIA00000000000000000' }],
         },
-      }),
+        4,
+        {
+          stored: {
+            coverAssetId: '01JFCOVER00000000000000000',
+            media: ['01JFMEDIA00000000000000000'],
+          },
+        },
+      ),
     )
 
-    session.updateDraft({ title: 'Changed', coverUrl: 'blob:new-cover', media: ['blob:new'] })
+    session.updateDraft({
+      title: 'Changed',
+      cover: { uploadId: 'up-new-cover', replaces: '01JFCOVER00000000000000000' },
+      media: [{ assetId: '01JFMEDIA00000000000000000' }, { uploadId: 'up-new' }],
+    })
     session.setContent(bodyOf('New words'))
     await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
 
@@ -134,6 +153,28 @@ describe('the queue belongs to the session', () => {
       coverAssetId: '01JFCOVER00000000000000000',
       media: ['01JFMEDIA00000000000000000'],
     })
+  })
+
+  test('the same pictures in another order are a change, and so is one replaced by another', async () => {
+    const { store, calls, applied } = savingStore()
+    const A = '01JFMEDIAA0000000000000000'
+    const B = '01JFMEDIAB0000000000000000'
+    const C = '01JFMEDIAC0000000000000000'
+    const session = store.open(
+      ID,
+      copy({ media: [{ assetId: A }, { assetId: B }] }, 4, {
+        stored: { coverAssetId: null, media: [A, B] },
+      }),
+    )
+
+    session.updateDraft({ media: [{ assetId: B }, { assetId: A }] })
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(calls[0]?.request.changes).toEqual({ media: [B, A] })
+    await calls[0]?.answer(applied(calls[0].request))
+
+    session.updateDraft({ media: [{ assetId: C }, { assetId: A }] })
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(calls[1]?.request.changes).toEqual({ media: [C, A] })
   })
 
   test('a stored draft is the base of its first save: only what changed from the copy is sent', async () => {
@@ -393,9 +434,8 @@ describe('ensureStored: the draft must be stored before an image is uploaded for
     const [call] = calls
     if (!call) throw new Error('expected a call')
     expect(call.request).toMatchObject({ baseRevision: 0, changes: { title: '', body: [] } })
-    // A first save never carries the cover or the gallery.
-    expect(call.request.changes).not.toHaveProperty('coverAssetId')
-    expect(call.request.changes).not.toHaveProperty('media')
+    // A first save carries no cover and an empty gallery: the server refuses one that names an image.
+    expect(call.request.changes).toMatchObject({ coverAssetId: null, media: [] })
     expect(session.getSnapshot().draftId).toBeNull()
 
     await call.answer(applied(call.request))

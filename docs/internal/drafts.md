@@ -470,9 +470,10 @@ returned into a session copy (`copyFromLoaded`):
   elements or leaves (objects with a string `text`), at most `DRAFT_BODY_MAX_DEPTH` deep from
   `@hux/content`, counted as the save counts it. It walks with a stack, so a body of any depth
   cannot overflow the call stack.
-- `coverAssetId` and `media` (asset ids) go to the session's `stored`; the editor's `coverUrl` is
-  `null` and `media` is `[]`, since those hold browser URLs. Showing a stored cover or gallery comes
-  with the upload tickets.
+- `coverAssetId` and `media` (asset ids) go to the session's `stored`, and to the editor's `cover`
+  and `media` as references (`{ assetId }`). The loaded `images` (from `asset.listForDraft`) go to
+  the copy's `images`, the listing the session's images resolve those ids against. See
+  [Image uploads](uploads.md#the-editors-uploads).
 
 When the body is unreadable, the session's `bodyIssue` is `unreadable`, `useTextEditor()` returns
 it, and [`creator.tsx`](../../apps/www/src/app/create/creator.tsx) shows
@@ -665,7 +666,11 @@ a delete answered before then cannot focus the heading; the page focuses it in `
 instead, and focuses it at once only when the dialog has already closed. When the row's button is
 gone or disabled (its delete is on the way), the heading takes focus too. jsdom cannot run Silk's
 travel; `test/silk-sheet.tsx` stands in for the sheet with those rules, read from Silk's source, and
-`test/silk-dom.ts` lets the real sheet render for its role and name.
+`test/silk-dom.ts` lets the real sheet render for its role and name. Without layout a travel's
+distance is NaN and Silk's spring never settles (it runs to `RangeError: Invalid array length`), so
+`silk-dom.ts` also reports "prefers reduced motion", which Silk reads as it loads and then skips
+every travel. It is loaded from the test's `vi.mock('@silk-hq/components')` factory, so it runs
+before Silk whatever order the imports are sorted in.
 
 A save of the draft that was already waiting when the delete commits is an update, and an update
 never inserts: it answers `draft-not-found` and the draft stays gone (`race.test.ts` "a later save
@@ -736,10 +741,15 @@ in flight, the batch link caps a batch at `TRPC_MAX_BATCH_SIZE`, and every reque
 `keepalive` shares one 64 KiB budget per page.
 
 **What a save carries.** The type, the title, the subtitle, the body, the space, the tags, the
-visibility, and the rewards option (`SAVED_FIELDS`). Never `coverAssetId` or `media`: until the
-upload ticket (#76) they stay as the server holds them, and a save does not clear them. The schedule
-is never sent. A change to the cover, the gallery or the mode makes no queue and is not an unsaved
-change.
+visibility, the rewards option, the cover (`coverAssetId`) and the gallery (`media`)
+(`SAVED_FIELDS`). Each save reads the draft through the images' projection
+([`saved-images.ts`](../../apps/www/src/compositions/editor/saved-images.ts)): an upload is written
+as its asset once ready and never before, so no save names an `uploadId` or a pending or failed
+asset. Until a new cover has finished uploading, the saved cover is the one it replaces (or none). A
+first save always carries `coverAssetId: null` and `media: []`: the server refuses a first save that
+names an image. An upload that becomes ready marks only the field that shows it. The schedule is
+never sent. A change of the mode makes no queue and is not an unsaved change. A save refused with
+`draft-image-not-usable` stops the queue until the cover or the gallery changes.
 
 **The body is never serialised per keystroke**
 ([`draft-body.ts`](../../apps/www/src/compositions/editor/draft-body.ts)). `Draft.body` is a
@@ -869,15 +879,24 @@ when work would be lost, in any of the layout's drafts:
   whose queue cannot send by itself (`sendBlocked()`: offline now, failed, offline, stopped, or a
   request that would stop). The page stays alive, so the budget does not apply. Its "Try again"
   calls `store.flushAll()` for every draft and lets the author go once all are saved; otherwise it
-  says "Still could not save." and stays. "Leave anyway" lets go. When every session at risk has its
-  recovery copy written (`store.leaveRiskOnDevice()`: each one's `onDevice`), only the save is at
-  risk, and the dialog says so with `LEAVE_ON_DEVICE_DIALOG_COPY` ("Saved on this device only", Try
-  again, Leave); the guard picks the words once, as the dialog opens, through
-  `leaveDialogCopy(allOnDevice)` in `draft-save-copy.ts`. A session whose copy is not written (no
-  store, a failed or kept write, a text too large) keeps the first words, also when another is
-  copied. `next-navigation-guard` registers its `beforeunload` listener always; it prevents the
-  unload only when the guard's callback answers that there is a risk, so a tab with nothing at risk
-  closes without a prompt.
+  says "Still could not save." and stays. "Leave anyway" lets go. `next-navigation-guard` registers
+  its `beforeunload` listener always; it prevents the unload only when the guard's callback answers
+  that there is a risk, so a tab with nothing at risk closes without a prompt.
+- An image at risk asks either way (`store.imageLeaveRisk()`, counted in `leaveRisk`): in any
+  session, a shown upload (cover, gallery, body) on its way, failed, canceled, or waiting on a first
+  save that stopped. A stored image, a ready upload, one from another page, a node with only an
+  address, and an image removed do not count. The dialog's words then come from `leaveImagesCopy`
+  (`draft-save-copy.ts`), read when it opens, and it offers Keep editing and Leave: Try again cannot
+  save a picture. See [Image uploads](uploads.md).
+- The dialog's words, read once as it opens, are one of three, in this order. (1) An image at risk:
+  `leaveImagesCopy`, Keep editing and Leave, also when every session's text is copied on the device,
+  since no recovery copy holds an image that has not finished uploading. (2) No image at risk, and
+  every session at risk has its recovery copy written (`store.leaveRiskOnDevice()`: each one's
+  `onDevice`): only the save is at risk, and `leaveDialogCopy(true)` gives
+  `LEAVE_ON_DEVICE_DIALOG_COPY` ("Saved on this device only", Try again, Leave). (3) Otherwise
+  `LEAVE_DIALOG_COPY` ("Unsaved changes will be lost", Try again, Leave anyway); a session whose
+  copy is not written (no store, a failed or kept write, a text too large) keeps these words, also
+  when another session is copied.
 - Otherwise the guard lets go and the layout unmounts. `store.disableSaving` then sends each unsaved
   draft at once, keeps its retries with the queue's backoff for at most `SAVE_AFTER_LEAVE_MS` (60
   s), and drops it; a settled queue is dropped at once. Nothing tells the author how those end: they
@@ -961,7 +980,7 @@ primary button, Preview and Back to editing link to `useDraftPaths()`.
 **Storing a draft before an upload (#76).** `session.ensureStored({ signal })` resolves with
 `{ id, revision }` at once for a draft the server holds. Otherwise it asks the queue for a first
 save now (`requestStored`), without the delay and even with nothing in the draft, carrying what a
-first save carries (never `coverAssetId` or `media`). It waits through retries and offline. It
+first save carries (`coverAssetId: null`, `media: []`). It waits through retries and offline. It
 rejects with a `DraftNotStoredError` whose `reason` is the stop reason when the queue stops, or
 `not-openable` / `saving-off`; with an `AbortError` when `signal` aborts or the queue is dropped
 (`disposeQueue`). Calls while one waits share it; a call after a rejection asks again (a stop that
@@ -986,10 +1005,10 @@ conflict stays editable.
   new draft's first save, and a handed-over one. It resolves once none has a request in flight,
   bounded by `REQUEST_TIMEOUT_MS`, at once when nothing is held, and never rejects. Edits while
   paused still mark the draft unsaved. It answers `{ resume(), drop(), hasUnsavedChanges() }`:
-  `resume` goes on as if nothing happened; `drop` disposes the queues, removes the sessions from the
-  store and the handover, rejects a waiting `ensureStored` with an `AbortError`, keeps the revision
-  record, and calls the `store.onDrop(listener)` hooks with the id. A dropped draft no longer counts
-  in `hasUnsavedWork` or the leave prompt.
+  `resume` goes on as if nothing happened; `drop` disposes the queues, ends the sessions' uploads,
+  removes the sessions from the store and the handover, rejects a waiting `ensureStored` with an
+  `AbortError`, keeps the revision record, and calls the `store.onDrop(listener)` hooks with the id.
+  A dropped draft no longer counts in `hasUnsavedWork` or the leave prompt.
 - `session.flush()` answers `{ ok: true, id, revision }` (`SessionFlushResult`) when everything is
   saved: the confirmed id and revision, `id` `null` for a new draft with nothing to save. Otherwise
   `{ ok: false, reason }`, with `stop` when the reason is `stopped`, and `paused` or `disposed` when

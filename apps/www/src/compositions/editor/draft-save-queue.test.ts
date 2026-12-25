@@ -506,6 +506,25 @@ describe('failures', () => {
     expect(harness.queue.getStatus().reason).toBe('draft-image-not-usable')
   })
 
+  test.each([
+    ['a gallery change', 'media', ['m-2']],
+    ['a cover change', 'coverAssetId', 'c-2'],
+  ] as const)('an image that cannot be used: %s resumes saving', async (_name, field, value) => {
+    harness = savedDraft()
+    harness.change('title', 'A')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    await harness.last().answer({ kind: 'refused', reason: 'draft-image-not-usable' })
+
+    harness.change('title', 'Still stopped')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS * 4)
+    expect(harness.calls).toHaveLength(1)
+
+    harness.change(field, value as never)
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.calls).toHaveLength(2)
+    expect(harness.last().request.changes).toMatchObject({ [field]: value, title: 'Still stopped' })
+  })
+
   test('signed out stops; Try again sends a new request with what was refused', async () => {
     harness = savedDraft()
     harness.change('title', 'A')
@@ -570,6 +589,22 @@ describe('offline', () => {
 })
 
 describe('what is sent', () => {
+  test('a first save whose copy holds a cover and a gallery sends none; the save after sends them', async () => {
+    harness = createHarness()
+    harness.change('title', 'With pictures')
+    harness.change('coverAssetId', 'c-1')
+    harness.change('media', ['m-1', 'm-2'])
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.last().request.changes).toMatchObject({ coverAssetId: null, media: [] })
+    await harness.last().answer(harness.saved(1, true))
+
+    // The next save, whatever starts it, sends what they hold.
+    harness.queue.markChanged()
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.calls).toHaveLength(2)
+    expectSent({ baseRevision: 1, changes: { coverAssetId: 'c-1', media: ['m-1', 'm-2'] } })
+  })
+
   test('a first save sends every saved field on base 0; later saves send only what changed', async () => {
     harness = createHarness()
     harness.change('title', 'New')
@@ -587,6 +622,9 @@ describe('what is sent', () => {
         tags: [],
         visibility: 'everyone',
         rewardsEnabled: true,
+        // Never an image: the server refuses a first save that names one.
+        coverAssetId: null,
+        media: [],
       },
     })
     await harness.last().answer(harness.saved(1, true))

@@ -2,6 +2,8 @@
 
 import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 
+import { type ImageSession, ImageSessionContext } from '@/components/images/image-session'
+
 import {
   TextEditorContext,
   type TextEditorContextType,
@@ -108,5 +110,17 @@ function DraftScopeSession({ draftId, loaded, initial, page = false, children }:
     [controller, draftId, locks, session, snapshot],
   )
 
-  return <TextEditorContext value={value}>{children}</TextEditorContext>
+  // One object for the session's life; the layout's unmount ends the uploads behind it, and the
+  // next use (strict mode's second mount) builds new ones.
+  const images = session.images
+  const imageSession = useMemo<ImageSession>(
+    () => ({ images, canAdd: images !== null && snapshot.bodyIssue === null }),
+    [images, snapshot.bodyIssue],
+  )
+
+  return (
+    <TextEditorContext value={value}>
+      <ImageSessionContext value={imageSession}>{children}</ImageSessionContext>
+    </TextEditorContext>
+  )
 }

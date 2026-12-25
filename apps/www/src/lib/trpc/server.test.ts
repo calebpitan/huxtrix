@@ -45,7 +45,7 @@ test("asset.listForDraft in process reaches the app's storage", async ({ tx }) =
     height: 3,
   })
 
-  const images = await getServerTRPC().caller.asset.listForDraft({ draftId: draft.id })
+  const { images } = await getServerTRPC().caller.asset.listForDraft({ draftId: draft.id })
 
   // A URL on the store's image host: without the storage, the call answers storage-unavailable.
   expect(images).toMatchObject([

@@ -10,7 +10,13 @@
  *
  * See "Recovery copy" in `docs/internal/drafts.md`.
  */
-import { SUBTITLE_MAX_LENGTH, TAG_LIMIT, TITLE_MAX_LENGTH, isOpenableBody } from '@hux/content'
+import {
+  MEDIA_LIMIT,
+  SUBTITLE_MAX_LENGTH,
+  TAG_LIMIT,
+  TITLE_MAX_LENGTH,
+  isOpenableBody,
+} from '@hux/content'
 
 import z from 'zod'
 
@@ -77,6 +83,9 @@ const FIELD_SCHEMAS: { [K in FieldName]: z.ZodType<SavedFields[K]> } = {
   tags: z.array(z.string().max(RAW_TAG_MAX_LENGTH)).max(TAG_LIMIT),
   visibility: z.enum(['everyone', 'space']),
   rewardsEnabled: z.boolean(),
+  // Asset ids only, of ready images (`saved-images.ts`): a copy never holds an upload id.
+  coverAssetId: Ulid.nullable(),
+  media: z.array(Ulid).max(MEDIA_LIMIT),
 }
 
 const FIELD_NAMES = Object.keys(FIELD_SCHEMAS) as FieldName[]

@@ -1,5 +1,6 @@
 'use client'
 
+import { useDrawableSrcs } from '@/components/images/image-session'
 import { FeedPreviewCard } from '@/compositions/card/FeedPreview'
 import { draftExcerpt, previewSpaceLabel } from '@/compositions/card/preview'
 import { useTextEditor } from '@/compositions/editor/TextEditorProvider'
@@ -16,6 +17,7 @@ export function PublishAside() {
   const author = useSignedInAuthor()
   const chosen = useChosenSpace()
   const openable = useDraftOpenable()
+  const [coverSrc] = useDrawableSrcs(draft.cover ? [draft.cover] : [])
 
   // The step itself leaves for the editor; nothing beside it acts on the draft meanwhile.
   if (!openable) return null
@@ -32,7 +34,7 @@ export function PublishAside() {
           title={draft.title}
           summary={draftExcerpt(draft)}
           space={previewSpaceLabel(chosen.kind === 'chosen' ? chosen.space : undefined)}
-          coverUrl={draft.coverUrl}
+          coverUrl={coverSrc ?? null}
         />
         <PublishFeedNote />
       </section>

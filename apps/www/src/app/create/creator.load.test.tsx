@@ -45,6 +45,7 @@ const loaded: LoadedDraft = {
   rewardsEnabled: true,
   coverAssetId: null,
   media: [],
+  images: null,
 }
 
 function renderCreator(draft: LoadedDraft) {

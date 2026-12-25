@@ -13,20 +13,28 @@ the checks and re-encoding, the cleanup, and the configuration.
 
 ### Files
 
-| File                                                                                                         | Role                                                            |
-| ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
-| [`packages/trpc/src/services/storage/`](../../packages/trpc/src/services/storage/)                           | `Storage` and its R2 implementation, with timeouts and retries  |
-| [`packages/trpc/src/services/image/process.ts`](../../packages/trpc/src/services/image/process.ts)           | `processImage`: the checks, then the re-encode                  |
-| [`packages/trpc/src/services/image/limits.ts`](../../packages/trpc/src/services/image/limits.ts)             | Every limit, and the slot counts                                |
-| [`packages/trpc/src/services/image/sniff.ts`](../../packages/trpc/src/services/image/sniff.ts)               | The type from the leading bytes, and whether a WebP is lossless |
-| [`packages/trpc/src/services/image/icc.ts`](../../packages/trpc/src/services/image/icc.ts)                   | Reads an ICC profile's description                              |
-| [`packages/trpc/src/services/image/sharp.ts`](../../packages/trpc/src/services/image/sharp.ts)               | `loadSharp`: sharp with the loaders restricted                  |
-| [`packages/trpc/src/services/image/slots.ts`](../../packages/trpc/src/services/image/slots.ts)               | How many images are re-encoded at once                          |
-| [`packages/trpc/src/server/errors/asset/`](../../packages/trpc/src/server/errors/asset/)                     | The refusals, each with its own reason and HTTP code            |
-| [`packages/trpc/src/usecases/asset/`](../../packages/trpc/src/usecases/asset/)                               | `createUpload`, `confirm` (steps C0 to C9), `listForDraft`      |
-| [`packages/trpc/src/server/routers/asset/router.ts`](../../packages/trpc/src/server/routers/asset/router.ts) | The `asset` router                                              |
-| [`packages/datasource/src/repositories/asset.ts`](../../packages/datasource/src/repositories/asset.ts)       | Every statement, each one conditional                           |
-| [`packages/trpc/src/testing/images.ts`](../../packages/trpc/src/testing/images.ts), `icc.ts`, `png.ts`       | Small test images, ICC profiles built in code, PNG tagging      |
+| File                                                                                                         | Role                                                                           |
+| ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| [`packages/trpc/src/services/storage/`](../../packages/trpc/src/services/storage/)                           | `Storage` and its R2 implementation, with timeouts and retries                 |
+| [`packages/trpc/src/services/image/process.ts`](../../packages/trpc/src/services/image/process.ts)           | `processImage`: the checks, then the re-encode                                 |
+| [`packages/content/src/images.ts`](../../packages/content/src/images.ts)                                     | The types, the leading-bytes sniff, the limits an author meets, and their text |
+| [`packages/trpc/src/services/image/limits.ts`](../../packages/trpc/src/services/image/limits.ts)             | The server's limits and slot counts; re-exports the shared ones                |
+| [`packages/trpc/src/services/image/sniff.ts`](../../packages/trpc/src/services/image/sniff.ts)               | Re-exports the shared sniff; whether a WebP is lossless                        |
+| [`packages/trpc/src/services/image/icc.ts`](../../packages/trpc/src/services/image/icc.ts)                   | Reads an ICC profile's description                                             |
+| [`packages/trpc/src/services/image/sharp.ts`](../../packages/trpc/src/services/image/sharp.ts)               | `loadSharp`: sharp with the loaders restricted                                 |
+| [`packages/trpc/src/services/image/slots.ts`](../../packages/trpc/src/services/image/slots.ts)               | How many images are re-encoded at once                                         |
+| [`packages/trpc/src/server/errors/asset/`](../../packages/trpc/src/server/errors/asset/)                     | The refusals, each with its own reason and HTTP code                           |
+| [`packages/trpc/src/usecases/asset/`](../../packages/trpc/src/usecases/asset/)                               | `createUpload`, `confirm` (steps C0 to C9), `listForDraft`                     |
+| [`packages/trpc/src/server/routers/asset/router.ts`](../../packages/trpc/src/server/routers/asset/router.ts) | The `asset` router                                                             |
+| [`packages/datasource/src/repositories/asset.ts`](../../packages/datasource/src/repositories/asset.ts)       | Every statement, each one conditional                                          |
+| [`packages/trpc/src/testing/images.ts`](../../packages/trpc/src/testing/images.ts), `icc.ts`, `png.ts`       | Small test images, ICC profiles built in code, PNG tagging                     |
+
+The types, the sniff and the limits an author can meet (size, side, pixels, frames, uploads a day)
+are defined once in `@hux/content`, which imports nothing, so the browser checks a file against the
+values the server applies. The refusals name each limit through `IMAGE_LIMIT_TEXT`, built from the
+same constants; `images.test.ts` pins that text, and `limits.test.ts` in trpc checks that the server
+reads the shared values and that every refusal names them. `sniffImageType` reads at most
+`SNIFF_BYTES` (12) leading bytes.
 
 ### Checks
 
@@ -102,7 +110,7 @@ sequenceDiagram
   participant U as Uploads bucket
   participant I as Images bucket
   B->>S: asset.createUpload({ draftId, contentType, byteSize })
-  S-->>B: { id, uploadUrl, headers, expiresAt }
+  S-->>B: { id, uploadUrl, headers, expiresAt, expiresInSeconds }
   B->>U: PUT u/<id> (signed: type, size, 5 minutes)
   B->>S: asset.confirm({ id }), on its own
   S->>U: HEAD, then GET u/<id>
@@ -127,7 +135,10 @@ transaction. Every statement is quick and nothing goes over the network.
    ones included. At `UPLOADS_PER_DAY` (200) the answer is `upload-limit-reached`. The lock makes
    one author's calls run one at a time, so the count is exact; other authors never wait.
 4. A pending row with no key, then a PUT signed for `u/<id>` that binds the content type, the byte
-   size, and an expiry of `UPLOAD_URL_TTL_SECONDS` (300).
+   size, and an expiry of `UPLOAD_URL_TTL_SECONDS` (300). The answer gives the expiry twice:
+   `expiresAt`, a time on the server's clock, and `expiresInSeconds`, the lifetime (added by #76). A
+   browser uses the lifetime and counts it on its own clock from when it sent the call, because its
+   clock and the server's can disagree by minutes.
 
 **`asset.confirm({ id })`**, a protected mutation with `meta({ transaction: 'none' })`: each
 statement commits on its own, and every write is conditional, so a retry, two confirms at once, and
@@ -166,11 +177,14 @@ What each failure leaves, and what clears it:
 | Killed after C6, before C7              | pending row with a key, and its images object     | the retry; otherwise the cleanup deletes both    |
 | Killed after C7, before C8              | ready row, and a private `u/` object              | the lifecycle rule                               |
 
-**`asset.listForDraft({ draftId })`**, a protected query: the author's ready images of the draft,
-oldest first, at most `LIST_FOR_DRAFT_LIMIT` (200), in the same shape `confirm` answers. Another
-author's draft and a draft with no row give the same empty list.
+**`asset.listForDraft({ draftId })`**, a protected query: `{ images, complete }`. `images` are the
+author's ready images of the draft, oldest first, at most `LIST_FOR_DRAFT_LIMIT` (200), in the same
+shape `confirm` answers. The query asks the database for one more row than the limit: `complete` is
+`true` when that row is absent, and `false` when the list was cut, so a client never takes an id
+past the limit for a deleted image. Another author's draft and a draft with no row give the same
+empty, complete list. (`complete` was added by #76.)
 
-**What a client sees.** `confirm` and `listForDraft` answer
+**What a client sees.** `confirm` and each image of `listForDraft` carry
 `{ id, url, contentType, byteSize, width, height, animated }`, with `url` on the image host. The
 object key, the owner, the draft, and the refusal never leave the server.
 
@@ -197,10 +211,346 @@ and `uploadDelete`, the same for a failed delete of the upload. It holds only va
 code: never an id, a key, a URL, a message, or an error object. A test spies on every log level
 across a confirm and a refusal and finds none of them.
 
-**Sending `asset.confirm`.** Send it through a `splitLink` that skips batching, a few at a time (at
-most 3 in flight), and retry `asset-busy` with backoff. In a batch, one slow confirm would hold
-every answer of the batch, and a timeout would lose them all; the server refuses a batched confirm,
-so the mistake shows in development. #76 owns the client.
+**Sending `asset.confirm`.** Send it unbatched, a few at a time (at most 3 in flight), and retry
+`asset-busy` with backoff; the editor's upload client does (below). In a batch, one slow confirm
+would hold every answer of the batch, and a timeout would lose them all; the server refuses a
+batched confirm, so the mistake shows in development. #76 owns the client.
+
+### The editor's uploads
+
+**Previews.** A picked file is drawn from a `blob:` address until its upload is ready. Each one
+holds the file in memory until it is revoked, so one module makes and revokes them all:
+[`apps/www/src/components/images/previews.ts`](../../apps/www/src/components/images/previews.ts).
+`createPreview(file)` answers `{ url, release() }`; `release` revokes once however often it is
+called, and `releasePreview(url)` does the same for a caller that kept only the address, leaving any
+address the module did not make alone. ESLint's `no-restricted-properties` forbids
+`URL.createObjectURL` and `URL.revokeObjectURL` everywhere else in `apps/www/src`, and
+`previews.test.tsx` scans every folder, the ones ESLint skips (`components/editor`, `components/ui`)
+included. The tests count both calls and expect as many revokes as previews.
+
+**The upload machine.** Plain TypeScript in
+[`apps/www/src/lib/uploads/session.ts`](../../apps/www/src/lib/uploads/session.ts), with no React
+and no editor: `createUploadSession({ transport, draft, network, queue, onReady })` answers
+`add(file)` (a per-load `uploadId`), `state(id)`, `retry(id)`, `cancel(id)`, `imageLoaded(id)`,
+`subscribe`, and `dispose()`, which another module can call when the session ends (#74 needs it).
+Every outside thing is injected (the three calls, the draft, the network, the clock), so the tests
+drive it with fake timers.
+
+An image goes through `checking`, `waiting-for-draft`, `queued`, `uploading` (with `progress`),
+`processing`, then `ready` (`assetId`, `src`, `width`, `height`), `failed` (`reason`, `message`,
+`retryable`), or `canceled`. `uploadActions(state)` gives its buttons: Remove always; Retry for a
+retryable failure, a canceled upload (an undo brings the node back canceled, and Retry starts it
+again), and the draft stops that the table below marks.
+
+`cancel(uploadId)` is called when nothing shows the upload any more. One in flight, waiting, or
+failed with a Retry stops, frees its slot, and becomes `canceled`. A ready one keeps its asset and a
+failure that cannot be retried stays that failure, so a refused file that comes back by undo or
+paste shows why it was refused, with Remove and no Retry, and never asks the server again. Both
+release their preview.
+
+A preview the browser cannot draw (a refused file that is not an image) is hidden, not shown as the
+browser's broken-image mark: `ImageGridCell` and `LandscapeImage` drop the `img` whose address
+failed to load and keep the cell, its status and its text. Another address is drawn again.
+
+- **Checks first.** The size against `MAX_UPLOAD_BYTES` and the type from the first `SNIFF_BYTES`,
+  both from `@hux/content`. The sniffed type is what `createUpload` declares. Nothing is sent for a
+  file that fails them.
+- **The draft first.** An upload waits for the draft's id (`DraftGate`, from #71's save queue) and
+  holds no slot while it waits.
+- **Three at once in a tab.** `tabUploadQueue()` in
+  [`queue.ts`](../../apps/www/src/lib/uploads/queue.ts), first come first served, shared by every
+  session. A slot is held from `createUpload` to the confirm's answer, and given back on cancel and
+  on `dispose()`.
+- **A budget of 3 `createUpload` calls per automatic run.** Retries after a failure (1 s, then 3 s),
+  new addresses after a refused PUT (403), and addresses that answer with under 15 s left all count;
+  past 3 the image fails with `network`. A refusal is not retried. A Retry by hand starts a new run
+  with a new budget, and reuses the open upload while its address has 15 s left: it sends the bytes
+  again, or only confirms again if they arrived.
+- **One clock.** An address ends, by the session's clock, at the moment `createUpload` was sent plus
+  `expiresInSeconds`. The server's `expiresAt` is never compared with the browser's clock: a browser
+  5 minutes ahead would find every address dead, one behind would trust a dead one. Tests run the
+  session 10 minutes ahead and behind.
+- **PUT.** At most 3 per run (1 s, then 3 s apart). A 403 opens a new address; another 4xx fails.
+  The address is checked again after each wait, so no PUT starts with under 15 s left.
+- **Confirm.** Each call has 70 s; `createUpload` 15 s. `asset-busy` and failures on the way are
+  asked again after 2, 4, 8, 16, then every 30 s, each moved by up to 20% either way, for 180 s of
+  online time; then `confirm-timeout`. `asset-upload-missing` sends the bytes again. A refusal of
+  the image ends the run. What Retry does after each answer is one table, `CONFIRM_RETRY`:
+
+  | Answer                                                                                                                                                                  | Then                                        |
+  | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+  | `asset-busy`, `asset-upload-missing`                                                                                                                                    | handled by the run itself                   |
+  | `asset-not-an-image`, `asset-type-mismatch`, `asset-too-large`, `asset-too-many-pixels`, `asset-too-wide-or-tall`, `asset-too-many-frames`, `asset-animation-too-large` | no Retry: the same bytes fail again         |
+  | `asset-processing-timeout`, `asset-upload-expired`, `asset-not-found`, any reason the session does not know                                                             | Retry opens a new upload (one of the day's) |
+  | `storage-unavailable`, signed out (401), the window over (`confirm-timeout`)                                                                                            | Retry confirms the same upload              |
+
+  `asset-processing-timeout` is stored on the row as its refusal, so confirming the same id again
+  can only repeat it; Retry sends the bytes as a new upload. That costs the author one of the day's
+  `UPLOADS_PER_DAY` (200) uploads, the same as any Retry that opens a new upload; at the limit,
+  Retry answers `upload-limit-reached`. It stays retryable because a timeout can pass on a second
+  try (another instance, a less busy one). A reason is looked up as an own key, so a reason like
+  `constructor` off the wire is `server`.
+
+- **Offline.** No call and no wait runs while the browser is offline; a wait resumes where it
+  stopped, and time offline does not count toward the confirm's 180 s. A clock that jumps is checked
+  at the next step: a PUT is never started on an address with under 15 s left, and a confirm that is
+  due is still sent once before the window is called over.
+- **Ready.** `onReady` is called once, so the session's owner marks the body changed. It runs after
+  the image is ready: if it throws, the error goes to the logger and the image stays ready. The
+  record drops its file and its signed address, which are never used again. The preview stays until
+  `imageLoaded(id)`, which revokes it.
+- **The secret.** The signed address stays in the session's own variables. No state, message, or
+  error holds it; the tests serialize every state of a good run, a refused PUT, and a refused
+  confirm and look for it.
+
+What a failed image says ([`outcomes.ts`](../../apps/www/src/lib/uploads/outcomes.ts),
+`FAILURE_OUTCOMES`). The limits are named through `IMAGE_LIMIT_TEXT`; a test fails when a message
+types a number of its own.
+
+| Reason                                                                                                   | Retry |
+| -------------------------------------------------------------------------------------------------------- | ----- |
+| `not-an-image`, `too-large` (the browser's checks)                                                       | no    |
+| `asset-not-an-image`, `asset-type-mismatch`, `asset-too-large`, `asset-too-many-pixels`                  | no    |
+| `asset-too-wide-or-tall`, `asset-too-many-frames`, `asset-animation-too-large`, `asset-type-not-allowed` | no    |
+| `draft-not-found`                                                                                        | no    |
+| `asset-upload-expired`, `asset-not-found`, `asset-processing-timeout`, `storage-unavailable`             | yes   |
+| `upload-limit-reached`, `signed-out` (a 401)                                                             | yes   |
+| `network`, `confirm-timeout`, `server` (anything else)                                                   | yes   |
+
+What an image waiting for its draft says (`WAIT_OUTCOMES`). Remove is always offered; Retry asks for
+the first save again. The image goes on by itself as soon as the draft has an id.
+
+| The draft             | The image says                                                         | Retry |
+| --------------------- | ---------------------------------------------------------------------- | ----- |
+| saving                | Saving the draft first…                                                | no    |
+| retrying the save     | Couldn't save the draft yet. Trying again…                             | no    |
+| offline               | You're offline. The image uploads when you're back.                    | no    |
+| `draft-limit-reached` | You have too many drafts. Delete one, then retry to upload this image. | yes   |
+| `signed-out`          | Sign in again to upload this image.                                    | yes   |
+| `draft-too-large`     | The draft is too large to save. Shorten it and the image uploads.      | no    |
+| `draft-body-invalid`  | The draft can't be saved, so this image can't upload.                  | no    |
+| any other stop        | The draft couldn't be saved. Retry to upload this image.               | yes   |
+
+**The session's images.** [`images.ts`](../../apps/www/src/lib/uploads/images.ts),
+`createSessionImages`, is the one resolver of an editor session. A body node, a gallery tile, or the
+cover names its image by an `ImageRef` that never changes: `{ assetId }` for an image it came with
+from the server, `{ uploadId }` for a file added in this tab. No reference carries a URL, and
+nothing is ever written into a document when an upload finishes.
+
+`resolve(ref)` answers what to draw:
+
+| Phase     | When                                                                     | Drawn as                                          |
+| --------- | ------------------------------------------------------------------------ | ------------------------------------------------- |
+| `upload`  | an `uploadId` of this session                                            | its upload state (progress, failed, ready …)      |
+| `stored`  | an `assetId` in the page's listing, or confirmed in this session         | its image                                         |
+| `missing` | an `assetId` not in a listing the server said was complete               | gone: removed from the next save                  |
+| `unknown` | an `assetId` not in a cut listing, or with no listing at all             | "can't be shown right now", no Remove, kept saved |
+| `foreign` | an `uploadId` this session never made: another tab, an earlier page load | nothing: dropped                                  |
+
+`savedRef(ref)` is what a save writes: `{ assetId }` for a stored or unknown image and for an upload
+once it is ready, nothing for the rest. `dropsOnPaste(ref)` is true for a foreign upload and a
+missing image. When an upload becomes ready, `onReady(uploadId)` is called: what a save writes
+changed though no reference did, and the session marks the field that shows the upload (the cover,
+the gallery, the body) changed. The page's listing can be replaced with `setListing`. `version()`
+changes whenever anything `resolve` answers may have, so React reads it with `useSyncExternalStore`.
+`dispose()` stops every upload of the session.
+
+**The images come with the draft.** `/create/<id>` reads a stored draft with `draft.get`, then calls
+`asset.listForDraft` in process for the same request, and hands `{ id, url, width, height }` of each
+image and `complete` to the editor as `LoadedDraft.images` (the listing the session's images take).
+When the list cannot be read (no storage, or a fault, which is logged; `storage-unavailable` is not)
+`images` is `null`, and the page still opens: the words come without their pictures, and every
+stored image is `unknown`, so a save keeps it. A new id (`{ kind: 'new' }`) has no listing to read.
+
+**The draft gate.** An upload waits for its draft at a `DraftGate`.
+[`draft-gate.ts`](../../apps/www/src/lib/uploads/draft-gate.ts) builds one over #71's draft session
+(`draftGateOf`): the id from `getSnapshot().draftId`, the wait from the save phase (`WAIT_BY_PHASE`)
+and the stop reason (`STOP_BY_REASON`), and `ensureStored` from the session's, whose
+`DraftNotStoredError` shows as its stop until the author retries. Both tables are typed over every
+phase and reason, the server's draft reasons included, so a new one fails the type check. #71's
+types are copied there from its branch until it lands; then they become imports.
+`storedDraftGate(id)` is the gate for a draft the server already holds. The editor's sessions use
+`draftGateOf(session)`
+([`session-images.ts`](../../apps/www/src/compositions/editor/session-images.ts)): the gate has an
+id only once the server answered a save (revision 1 or more). An image added to a new draft asks for
+the first save (`ensureStored`), shows "Saving the draft first…" (or the retry, offline or stop
+line) and starts by itself once the draft has its id, with no Retry. Retry is offered only on a
+stop, and asks for the save again.
+
+**Sessions and the layout.** Each `DraftSession` owns its images (`session.images`), built the first
+time a scope of the draft renders, by the factory the `TextEditorProvider` gives its `DraftStore`
+(`sessionImagesFactory`, from the upload client, the browser's online flag, and the tab's queue; a
+test passes `uploads`). The scope provides them to its subtree as the `ImageSessionContext`
+([`image-session.ts`](../../apps/www/src/components/images/image-session.ts)), with `canAdd`, false
+while the draft's body could not be opened: then no control adds an image. A ready upload marks the
+field that shows it changed, so the next save writes its asset. When the create layout unmounts,
+`DraftStore.dispose()` ends every session's uploads. When a draft is dropped (`PausedDraft.drop()`,
+for delete and publish alike) the store ends its sessions' uploads itself: each in-flight request is
+aborted, previews are released, and nothing of the draft saves again.
+
+**Waiting for the uploads (#78).** `DraftStore.settleImages(draftId, signal?)` waits until no upload
+the draft shows (its cover, gallery, or body) is in flight, then answers `{ failed, fields }`: how
+many shown uploads will not be saved, and in which fields (`cover`, `media`, `body`, each once). An
+image removed while it waits stops counting. An aborted `signal` ends the wait, never the uploads,
+and the call rejects with an `AbortError`. `TextEditorProvider` provides it to publish as
+`PublishUploadsContext`
+([`publish-uploads.ts`](../../apps/www/src/compositions/editor/publish-uploads.ts)). Publish's local
+check counts what the last save will carry once the uploads settle (`afterUploadsSettle` in
+`saved-images.ts`): a stored asset, or an upload on its way or ready.
+
+| What the draft shows                                                       | `settleImages`                                     |
+| -------------------------------------------------------------------------- | -------------------------------------------------- |
+| no upload (stored images only, or none)                                    | at once, `{ failed: 0 }`                           |
+| an upload checking, waiting for the draft, queued, uploading or processing | waits                                              |
+| ready uploads only                                                         | `{ failed: 0 }`                                    |
+| a failed upload                                                            | counts 1, its field named                          |
+| a canceled upload (undo brought its node back)                             | counts 1                                           |
+| an upload of another page (`foreign`)                                      | counts 1                                           |
+| an upload waiting for a first save that stopped (it does not go on alone)  | counts 1                                           |
+| a failed upload nothing shows any more                                     | not counted                                        |
+| the images end during the wait (layout unmounts, draft dropped)            | every shown upload counts; no new images are built |
+| `signal` aborted, before or during the wait                                | rejects with an `AbortError`                       |
+
+**Leaving with images.** `DraftStore.imageLeaveRisk()` counts, once each across the layout's
+sessions, the uploads a leave would lose: `uploading` (checking, waiting for the draft, queued,
+uploading, processing: leaving cancels them) and `failed` (failed, canceled, or waiting on a first
+save that stopped, and still shown). It reads the images without building them
+(`LiveImages.leaveRisk`). `leaveRisk('navigate')` and `leaveRisk('close')` count it, so leaving
+Create opens the leave dialog and closing the tab the browser's prompt. The dialog:
+
+| At risk                     | Title                                              | Description                                                                    |
+| --------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------ |
+| one upload on its way       | An image is still uploading                        | If you leave now, it won't be added to your draft.                             |
+| several on their way        | Images are still uploading                         | If you leave now, they won't be added to your draft.                           |
+| on its way and failed       | An image is still uploading                        | If you leave now, they won't be in your draft.                                 |
+| only failed (one / several) | An image didn't upload / Some images didn't upload | If you leave now, it / they won't be in your draft.                            |
+| an image and a save         | (by the images, as above)                          | Your latest changes and an image upload (some image uploads) aren't saved yet. |
+
+Its buttons are Keep editing and Leave; focus returns to the link that was followed, as for every
+leave.
+
+**A newer listing.** `session.setImageListing(listing)` hands a newer `asset.listForDraft` answer to
+the session at any time: what `resolve` answers follows it at once, and images built later start
+from it. `loadSilently` calls it; #72's reload after a conflict can call it the same way. An image
+moves between drafts never: an upload belongs to the session it was added in, and lands there even
+while another draft is on screen.
+
+**What an image shows.** `useImageViews(refs)` resolves references and re-renders on `version()`.
+`srcOf(view)` is the only address an image is drawn from: the stored image, the ready upload's, or
+the preview made in this tab while it uploads; a node's or a pasted fragment's own `url` never is.
+[`ImageStatus`](../../apps/www/src/components/images/ImageStatus.tsx) draws the rest over the frame:
+
+| State                     | Shows                                                              |
+| ------------------------- | ------------------------------------------------------------------ |
+| queued                    | "Waiting to upload…"                                               |
+| uploading                 | a `progressbar` named "Uploading <name>", with its value           |
+| processing                | a `progressbar` named "Processing <name>", no value, "Processing…" |
+| waiting for the draft     | the wait's line, Retry when the wait offers it                     |
+| failed                    | the failure's line, Retry when it is retryable                     |
+| canceled                  | "Upload canceled.", Retry                                          |
+| missing, unknown, foreign | their line; Remove is offered for all but `unknown`                |
+
+`<name>` is "cover" or "image N", so every bar and button says which image. The bar while processing
+pulses only when the reader allows motion (`motion-safe`). The lines are plain text. Each surface
+(the cover chip, the publish cover field, the gallery, the article) has one
+[`ImageAnnouncer`](../../apps/www/src/components/images/ImageAnnouncer.tsx): a polite live region
+mounted empty with the surface, which receives each message as it happens ("Cover: …", "Image 2:
+…"): a failure, a wait the author can act on, a cancel, and the surface's own note (the gallery's
+overflow, a paste's note, the publish field's one-cover note). An image is named by its place: in
+the gallery among the gallery's images, in the article among the body's image nodes in document
+order (a stored image and one with only a `url` count). Images whose lines change in one render are
+said in one message, each by its name. Every occurrence is said: when what the message said stops
+showing (Retry starts the upload again, a note clears, the image leaves), the region empties, so the
+same failure after a new attempt, or the same note set anew, is said again. What an image or the
+note showed when the surface mounted is not said. Retry moves focus to that image's Remove (the
+chip's, the field's, the tile's, the article frame's) before its button goes.
+
+**Previews.** Every preview the session makes is released: when the stored image has drawn (`load`)
+or failed to (`error`); when nothing shows the upload any more (Remove, a replaced cover, a cut);
+and when the session goes.
+
+**One session object.** A draft session hands every surface one `SessionImages` for its life
+([`live-images.ts`](../../apps/www/src/compositions/editor/live-images.ts)). The layout's unmount
+ends the uploads behind it; its next use builds new ones. React's strict mode, on under `next dev`,
+runs that unmount between its two mounts, and a scope that kept what it read would otherwise hand
+out disposed images until something else rendered it.
+
+**The cover and the gallery.** `Draft.cover` is `{ assetId }`, `{ uploadId, replaces }` or null, and
+`Draft.media` a list of `ImageRef`; a loaded draft's stored ids arrive as `{ assetId }`. The rules,
+in [`cover.ts`](../../apps/www/src/compositions/editor/cover.ts):
+
+- Choosing a file uploads it; the new cover replaces the one that stands: a stored cover, a ready
+  upload's asset, or what an unfinished upload replaced (that upload is canceled).
+- A save writes the standing cover until the replacement is ready (`savedCoverId`), so a failed
+  replacement never loses the stored one.
+- Remove on an unfinished replacement (uploading, failed, canceled) cancels it and shows the earlier
+  cover again. Remove on a cover with no upload in flight clears it.
+
+The chip and the publish field both read it through `useCover`. The gallery
+([`gallery.ts`](../../apps/www/src/app/create/post-composer/gallery.ts)) appends one upload per
+picked file up to `MEDIA_LIMIT`; an image still uploading, or failed and not removed, holds its
+place, and the files past the limit are not uploaded ("A post holds up to 10 images. N weren't
+added."). Remove takes the reference out, cancels its upload when no other tile shows it, and moves
+focus to the next tile's Remove. Every picker's `accept` is `IMAGE_ACCEPT`, built from
+`IMAGE_TYPES`.
+
+**The body's images.** An article's image node holds `{ assetId }` or `{ uploadId }` and nothing
+else. Every save projects the body for `draft.save`
+([`saved-images.ts`](../../apps/www/src/compositions/editor/saved-images.ts)): a saved image node
+holds exactly `type`, `id`, `assetId` and `children`; a ready upload is written as its asset; an
+`uploadId` not ready (or failed, canceled, foreign) and a node with only a `url` are left out, and a
+parent left empty goes with them. The cover is written as its asset id once ready, else the cover it
+replaces (or none); the gallery as its stored images and ready uploads, in order. Every way in (the
+pickers, a drop, a paste of files) calls `insertImageUploads`, which starts one upload per file; a
+pasted fragment keeps a reference only when `dropsOnPaste` lets it, and never its `url`. The article
+editor cancels an upload once no node shows it, on any edit. See
+[Article editor](article-editor.md).
+
+**The transport.** [`transport.ts`](../../apps/www/src/lib/uploads/transport.ts) makes the three
+calls. `createUpload` and `confirm` go through `createUploadClient()` from `@hux/trpc/react`
+([`links.ts`](../../packages/trpc/src/react/links.ts)): an `httpLink`, one request per call and
+never a batch, built from `apiLinkOptions()`, the same address, transformer, and headers the main
+client uses. Once #71's `splitLink` lands it can become a second condition there. A failed call
+reaches the machine as an `UploadCallError` holding only `{ kind, reason, status }`: a call with no
+answer is `network`, a refusal keeps `error.data.reason` and the HTTP status, and nothing keeps the
+message.
+
+The PUT ([`put.ts`](../../apps/www/src/lib/uploads/put.ts)) uses `XMLHttpRequest`, the one browser
+call that reports upload progress. It sends exactly the headers `createUpload` signed (the sniffed
+`content-type`) and no other, stops on the session's abort, and gives up after 30 s with no progress
+while online (`stalled`); time offline does not count. A 403 is a refusal the machine answers with a
+new address, a 5xx is the server, an error event is the network.
+
+`transport.test.ts` sends the three calls through the real upload client and transport to the
+route's handler with a memory store, and checks there is no batch.
+
+**The uploads bucket's CORS rule.** The browser PUTs across origins, so the uploads bucket needs:
+
+```xml
+<CORSConfiguration>
+  <CORSRule>
+    <AllowedOrigin>https://<the production origin></AllowedOrigin>
+    <AllowedOrigin>http://localhost:3000</AllowedOrigin>
+    <AllowedMethod>PUT</AllowedMethod>
+    <AllowedHeader>content-type</AllowedHeader>
+    <MaxAgeSeconds>3000</MaxAgeSeconds>
+  </CORSRule>
+</CORSConfiguration>
+```
+
+Preview origins: to decide with the account. The images bucket needs no rule: an `<img>` reads it
+without CORS. `r2.test.ts` checks the rule against the S3 gateway: the app's origin passes the
+preflight and its signed PUT answers with the origin allowed; another origin gets 403. On the
+owner's list for the real bucket: the rule itself, and whether R2 checks a signed PUT's expiry when
+the PUT starts or when it ends (the machine assumes the start, and leaves 15 s).
+
+**Trying uploads locally.** `node scripts/local-storage.mjs [--origin http://localhost:3000]` starts
+the gateway the storage tests use, pinned by digest, on 127.0.0.1 only, with keys made for the run;
+creates `hux-uploads` with the CORS rule for the origin and `hux-images` readable by anyone; and
+prints the variables to give the app (`R2_ENDPOINT` and the rest). It refuses an `R2_ENDPOINT` or an
+origin that is not this machine. Ctrl-C removes the container. Nothing in CI needs it. Try the
+uploads through the app server (`asset.createUpload`, the PUT, `asset.confirm` from a signed-in
+page), not only the storage tests: the server's fetch is not the one the tests call.
 
 ### The cleanup
 
@@ -254,6 +604,14 @@ repository root schedules it at 04:17 UTC. Vercel runs crons on production deplo
   [`apps/www/src/lib/trpc/dependencies.ts`](../../apps/www/src/lib/trpc/dependencies.ts), which both
   the route's handler and the in-process caller (`getServerTRPC()`) read, so a Server Component's
   `asset.listForDraft` sees the same bucket as the browser's.
+- The service calls `fetch(url, { method, headers, body, signal })`, never with a `Request` that
+  carries a body (`SignedRequest` in [`send.ts`](../../packages/trpc/src/services/storage/send.ts)).
+  In a route handler `globalThis.fetch` is the framework's patched fetch, which rebuilds a `Request`
+  input from its body stream: the PUT then leaves with `transfer-encoding: chunked` and no
+  `content-length`, and an S3 API answers 411, so no image could be confirmed. An init's body is
+  passed on as it is, and the bytes keep their length. Each attempt still signs afresh. `r2.test.ts`
+  runs the whole contract a second time through a fetch that rebuilds a `Request` input as the patch
+  does.
 - The names are in `turbo.json`'s `globalEnv` and in `apps/www/.env.example`.
 - The tRPC route sets `maxDuration = 60`. Its test checks that the claim (120 s) outlives it by 30 s
   or more and that the confirm budget (45 s) ends inside it.
@@ -356,6 +714,12 @@ real photograph is part of the check against the real bucket.
   gives `draft-not-found`, never a foreign-key fault.
 
 ## Limits
+
+- **A stored asset id is written as it is.** A save writes the cover's, the gallery's and the body's
+  stored asset ids without asking the listing; one the server no longer holds is refused with
+  `draft-image-not-usable`, "This image can't be used. Add it again.", which does not say which
+  image. No path in the app leads there today: a ready image of a draft that exists is never
+  removed.
 
 - **Processing stops after `IMAGE_TIMEOUT_SECONDS` (30 s)**, with sharp's `timeout()`, and the
   upload is refused with `asset-processing-timeout`. It covers decoding, the truecolour PNG writer,

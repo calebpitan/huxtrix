@@ -77,9 +77,10 @@ describe('copyFromLoaded', () => {
     rewardsEnabled: false,
     coverAssetId: '01JF000000000000000000000C',
     media: ['01JF000000000000000000000M'],
+    images: null,
   }
 
-  test('every field lands where the editor reads it; the asset ids are kept apart', () => {
+  test('every field lands where the editor reads it; the cover and gallery as references', () => {
     expect(copyFromLoaded(loaded)).toEqual({
       draft: {
         type: 'article',
@@ -88,8 +89,8 @@ describe('copyFromLoaded', () => {
         body: JSON.stringify([paragraph('Text.')]),
         spaceId: '01JF000000000000000000000S',
         tags: ['react', 'css'],
-        media: [],
-        coverUrl: null,
+        media: [{ assetId: '01JF000000000000000000000M' }],
+        cover: { assetId: '01JF000000000000000000000C' },
         visibility: 'space',
         rewardsEnabled: false,
         scheduledAt: null,
@@ -97,6 +98,7 @@ describe('copyFromLoaded', () => {
       revision: 4,
       stored: { coverAssetId: '01JF000000000000000000000C', media: ['01JF000000000000000000000M'] },
       bodyIssue: null,
+      images: null,
     })
   })
 

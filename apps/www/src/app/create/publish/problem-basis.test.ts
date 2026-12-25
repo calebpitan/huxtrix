@@ -77,16 +77,16 @@ describe('a problem found in more than one value goes when any of them changes',
   test('an empty post that gets an image (body-empty reads the gallery too)', () => {
     const empty: PublishProblem = { field: 'body', reason: 'body-empty' }
     expect(live(empty, post, post)).toEqual([empty])
-    expect(live(empty, post, { ...post, media: ['blob:one'] })).toEqual([])
+    expect(live(empty, post, { ...post, media: [{ uploadId: 'up-one' }] })).toEqual([])
   })
 
   const many: PublishProblem = { field: 'body', reason: 'body-too-many-images' }
   const bodyChange: Partial<Draft> = { body: [{ type: 'p', children: [{ text: 'x' }] }] }
 
   test.for([
-    ['an article', 'its cover', draft, { coverUrl: 'blob:cover' }],
+    ['an article', 'its cover', draft, { cover: { uploadId: 'up-cover', replaces: null } }],
     ['an article', 'its body', draft, bodyChange],
-    ['a post', 'its gallery', post, { media: ['blob:one'] }],
+    ['a post', 'its gallery', post, { media: [{ uploadId: 'up-one' }] }],
     ['a post', 'its body', post, bodyChange],
   ] as [string, string, Draft, Partial<Draft>][])(
     'too many images on %s, then a change of %s (the budget counts both)',
@@ -98,24 +98,34 @@ describe('a problem found in more than one value goes when any of them changes',
 
   test('a problem of one value only stays when another changes', () => {
     const long: PublishProblem = { field: 'body', reason: 'post-too-long' }
-    expect(live(long, post, { ...post, media: ['blob:one'] })).toEqual([long])
+    expect(live(long, post, { ...post, media: [{ uploadId: 'up-one' }] })).toEqual([long])
   })
 })
 
 test('a changed cover drops the cover’s problems', () => {
   const cover: PublishProblem = { field: 'cover', reason: 'image-not-usable' }
-  const withCover: Draft = { ...draft, coverUrl: 'blob:cover' }
+  const withCover: Draft = { ...draft, cover: { assetId: 'asset-cover' } }
   expect(liveProblems([cover], problemBasis(withCover), withCover)).toEqual([cover])
-  expect(liveProblems([cover], problemBasis(withCover), { ...withCover, coverUrl: null })).toEqual(
-    [],
-  )
+  expect(liveProblems([cover], problemBasis(withCover), { ...withCover, cover: null })).toEqual([])
 })
 
 test('a changed gallery drops the gallery’s problems', () => {
-  const post: Draft = { ...draft, type: 'post', media: ['blob:one'] }
+  const post: Draft = { ...draft, type: 'post', media: [{ uploadId: 'up-one' }] }
   const gallery: PublishProblem = { field: 'media', reason: 'image-not-usable' }
   expect(liveProblems([gallery], problemBasis(post), post)).toEqual([gallery])
   expect(liveProblems([gallery], problemBasis(post), { ...post, media: [] })).toEqual([])
+})
+
+test('the same pictures in new objects are no change; another order is one', () => {
+  const one = { assetId: 'asset-one' }
+  const two = { uploadId: 'up-two' }
+  const post: Draft = { ...draft, type: 'post', media: [one, two] }
+  const gallery: PublishProblem = { field: 'media', reason: 'image-not-usable' }
+  const basis = problemBasis(post)
+  expect(liveProblems([gallery], basis, { ...post, media: [{ ...one }, { ...two }] })).toEqual([
+    gallery,
+  ])
+  expect(liveProblems([gallery], basis, { ...post, media: [two, one] })).toEqual([])
 })
 
 test('a problem comes back when its field holds the refused value again', () => {

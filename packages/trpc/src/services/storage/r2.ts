@@ -2,7 +2,7 @@ import { AwsClient } from 'aws4fetch'
 
 import { ObjectTooLargeError, StorageRequestError } from './errors'
 import { assertKey, normaliseBaseUrl, publicUrlFor } from './keys'
-import { type SendDependencies, type Sent, send } from './send'
+import { type SendDependencies, type Sent, type SignedRequest, send } from './send'
 import type {
   Bucket,
   CallOptions,
@@ -137,13 +137,16 @@ export function createR2Storage(
     init: { headers?: Record<string, string>; body?: Uint8Array } = {},
   ): Promise<Sent> => {
     const url = objectUrl(bucket, key)
-    const build = () =>
-      aws.sign(url.toString(), {
+    // Signed afresh for each attempt; sent as an address and an init (see `SignedRequest`).
+    const build = async (): Promise<SignedRequest> => {
+      const signed = await aws.sign(url.toString(), {
         method,
         headers: init.headers,
         body: init.body,
         aws: { datetime: amzDate(deps.now()), allHeaders: true },
       })
+      return { url: signed.url, method, headers: signed.headers, body: init.body }
+    }
     return send(operation, build, deps, options?.signal)
   }
 

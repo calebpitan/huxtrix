@@ -1,3 +1,5 @@
+import { IMAGE_LIMIT_TEXT } from '@hux/content'
+
 import { Data } from 'effect'
 
 import type { ErrorReason } from '../reasons'
@@ -6,5 +8,5 @@ import type { ErrorReason } from '../reasons'
 export class AssetTooManyPixelsError extends Data.TaggedError('AssetTooManyPixelsError') {
   readonly reason: ErrorReason = 'asset-too-many-pixels'
 
-  override readonly message = 'This image has more than 50 megapixels. Use a smaller image.'
+  override readonly message = `This image has more than ${IMAGE_LIMIT_TEXT.framePixels}. Use a smaller image.`
 }

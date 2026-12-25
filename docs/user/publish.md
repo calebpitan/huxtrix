@@ -18,8 +18,12 @@ The page asks where the article appears.
 - Space is required. The choices are Tech, Food, DIY, Productivity, Home, Life, and Maths & Science.
   The one you pick is filled and shows a check. While the spaces load, grey pills stand in for them.
   If they cannot be loaded, the page says “Couldn't load spaces.” and offers Try again.
-- Cover image is optional. You can drop a picture or browse for one. It shows in the box. You can
-  replace it or remove it. Reloading the page clears it. It is not uploaded. 16:9 works best.
+- Cover image is optional. You can drop a picture or browse for one: a JPEG, PNG, WebP, or GIF of up
+  to 10 MB. It shows in the box at once, with a bar while it uploads and "Processing…" after. If it
+  fails, the box says why, and offers Retry when trying again can help. You can replace it or remove
+  it. While a new picture uploads, your draft keeps the old one; removing a new picture that failed
+  brings the old one back. If you drop several pictures, the first is the cover and a line says how
+  many others were not used. 16:9 works best.
 - Tags take up to five. As you type, the field suggests tags that start with what you typed, and you
   can create one that is not in the list. Press space to finish a tag as you typed it. Press Enter
   to add the highlighted row, which is the top suggestion unless you moved to another row. A tag is
@@ -75,6 +79,11 @@ There is no control for sharing the article as a highlight.
 
 ## Limits
 
-Changes on this page save themselves, as in the editor. The cover is not saved with the draft, so a
-published article has no cover yet. The chosen time is not saved, and nothing publishes on a
-schedule. On a narrow window there is no feed card, and Save draft stays on the wide header.
+Changes on this page save themselves, as in the editor. A cover is saved with the draft once it has
+finished uploading: until a new cover has finished uploading, the saved draft keeps the old one, and
+if the upload fails the old one stays. A draft that was never saved is saved first, then its cover
+uploads. Publish waits for images still uploading. If a picture in the article didn't upload,
+Publish says so and that you go back to editing to see why; nothing is published. These messages go
+by themselves once the picture has finished uploading, or once you remove the one that failed. The
+chosen time is not saved, and nothing publishes on a schedule. On a narrow window there is no feed
+card, and Save draft stays on the wide header.

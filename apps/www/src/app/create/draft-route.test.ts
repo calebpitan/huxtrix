@@ -2,12 +2,13 @@ import type { Database } from '@hux/datasource'
 import { ulid } from '@hux/datasource/schema'
 import {
   insertArticle,
+  insertAsset,
   insertDraft,
   insertPost,
   insertSpace,
   insertUser,
 } from '@hux/datasource/testing'
-import type { RequestTRPC, TRPCSession } from '@hux/trpc'
+import type { RequestTRPC, Storage, TRPCSession } from '@hux/trpc'
 import { testSession } from '@hux/trpc/testing'
 import { TRPCError } from '@trpc/server'
 
@@ -37,6 +38,15 @@ vi.mock('@/lib/datasource', () => ({
 vi.mock('@/lib/auth/server', () => ({
   getSession: () => Promise.resolve(state.session),
 }))
+
+// One memory store for the file: the in-process API is built once, on its first call, with the
+// storage it is handed then.
+const storage = vi.hoisted(() => ({ current: undefined as Storage | undefined }))
+vi.mock('@/lib/storage', async () => {
+  const { createMemoryStorage } = await import('@hux/trpc/testing')
+  storage.current ??= createMemoryStorage({ imagesBaseUrl: 'https://images.route.test' })
+  return { getStorage: () => storage.current }
+})
 
 // One request object per test, as one render would have; a test may set a stand-in.
 vi.mock('@/lib/trpc/server', async (importActual) => {
@@ -164,9 +174,95 @@ describe('draft.get through the real router', () => {
         rewardsEnabled: draft.rewardsEnabled,
         coverAssetId: null,
         media: [],
+        images: { images: [], complete: true },
       },
     })
     await expect(draftRouteMetadata(draft.id, createMetadata)).resolves.toBe(createMetadata)
+  })
+
+  test("the author's draft comes with its ready images, and whether that is all", async ({
+    db,
+  }) => {
+    state.database = db
+    const author = await insertUser(db)
+    state.session = testSession(author)
+    const draft = await insertDraft(db, author.id)
+    const image = await insertAsset(db, author.id, {
+      draftId: draft.id,
+      status: 'ready',
+      key: 'i/route.png',
+      width: 4,
+      height: 3,
+    })
+    await insertAsset(db, author.id, { draftId: draft.id, status: 'pending' })
+
+    const route = await enterDraftRoute(draft.id, 'edit')
+
+    expect(route.kind === 'draft' && route.loaded.images).toEqual({
+      images: [{ id: image.id, url: 'https://images.route.test/i/route.png', width: 4, height: 3 }],
+      complete: true,
+    })
+  })
+
+  test('a fault reading the images still opens the draft, its images unknown', async ({ db }) => {
+    state.database = db
+    const author = await insertUser(db)
+    state.session = testSession(author)
+    const draft = await insertDraft(db, author.id)
+    const { caller } = await vi
+      .importActual<typeof import('@/lib/trpc/server')>('@/lib/trpc/server')
+      .then((actual) => actual.getServerTRPC())
+    const asset = { listForDraft: () => Promise.reject(new Error('the store fell over')) }
+    state.request = { caller: { draft: caller.draft, asset } } as unknown as RequestTRPC
+
+    const route = await enterDraftRoute(draft.id, 'edit')
+
+    expect(route).toMatchObject({ kind: 'draft', loaded: { id: draft.id, images: null } })
+  })
+
+  test('the images are asked for beside the draft, not after it answers', async ({ db }) => {
+    state.database = db
+    const author = await insertUser(db)
+    state.session = testSession(author)
+    const draft = await insertDraft(db, author.id)
+    const { caller } = await vi
+      .importActual<typeof import('@/lib/trpc/server')>('@/lib/trpc/server')
+      .then((actual) => actual.getServerTRPC())
+    const order: string[] = []
+    const draftApi = {
+      get: async (input: { id: string }) => {
+        order.push('draft.get asked')
+        const answer = await caller.draft.get(input)
+        order.push('draft.get answered')
+        return answer
+      },
+    }
+    const asset = {
+      listForDraft: (input: { draftId: string }) => {
+        order.push('asset.listForDraft asked')
+        return caller.asset.listForDraft(input)
+      },
+    }
+    state.request = { caller: { draft: draftApi, asset } } as unknown as RequestTRPC
+
+    const route = await enterDraftRoute(draft.id, 'edit')
+
+    expect(route).toMatchObject({ kind: 'draft' })
+    expect(order.indexOf('asset.listForDraft asked')).toBeLessThan(
+      order.indexOf('draft.get answered'),
+    )
+  })
+
+  test('an id no one holds opens empty even when its images are refused', async ({ db }) => {
+    state.database = db
+    state.session = testSession(await insertUser(db))
+    const { caller } = await vi
+      .importActual<typeof import('@/lib/trpc/server')>('@/lib/trpc/server')
+      .then((actual) => actual.getServerTRPC())
+    const asset = { listForDraft: () => Promise.reject(new Error('no such draft')) }
+    state.request = { caller: { draft: caller.draft, asset } } as unknown as RequestTRPC
+
+    await expect(enterDraftRoute(ulid(), 'edit')).resolves.toEqual({ kind: 'new' })
   })
 
   test('an id no one holds opens an empty editor at that id', async ({ db }) => {

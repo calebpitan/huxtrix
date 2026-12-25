@@ -62,7 +62,7 @@ describe('an article', () => {
   })
 
   test('a gallery from the composer is refused, not dropped', () => {
-    expect(reasons(article({ media: ['blob:one'] }))).toEqual(['media article-has-gallery'])
+    expect(reasons(article({ media: [{ assetId: 'one' }] }))).toEqual(['media article-has-gallery'])
   })
 
   test('an empty body', () => {
@@ -102,11 +102,11 @@ describe('a short post', () => {
   })
 
   test('a gallery with no text is a post', () => {
-    expect(check(post({ body: [paragraph('')], media: ['blob:one'] }))).toEqual([])
+    expect(check(post({ body: [paragraph('')], media: [{ assetId: 'one' }] }))).toEqual([])
   })
 
   test('eleven images', () => {
-    const media = Array.from({ length: 11 }, (_, index) => `blob:${index}`)
+    const media = Array.from({ length: 11 }, (_, index) => ({ assetId: `asset-${index}` }))
     expect(reasons(post({ media }))).toEqual(['media media-too-many'])
   })
 
@@ -145,14 +145,97 @@ describe('the images of a post, all told: cover, gallery and body', () => {
   test('the cover counts, and an image used twice counts once', () => {
     const at = [paragraph('Words'), ...images(POST_IMAGE_LIMIT - 1)]
     const over = [paragraph('Words'), ...images(POST_IMAGE_LIMIT)]
-    expect(reasons(article({ body: at, coverUrl: 'blob:cover' }))).toEqual([])
-    expect(reasons(article({ body: over, coverUrl: 'blob:cover' }))).toEqual([
-      'body body-too-many-images',
-    ])
+    expect(
+      reasons(article({ body: at, cover: { assetId: '01JFCOVER00000000000000000' } })),
+    ).toEqual([])
+    expect(
+      reasons(article({ body: over, cover: { assetId: '01JFCOVER00000000000000000' } })),
+    ).toEqual(['body body-too-many-images'])
     expect(reasons(article({ body: [...over, ...images(1)] }))).toEqual([])
   })
 })
 
 test('a body that is not a JSON array cannot be opened, so it cannot be published', () => {
   expect(reasons(article({ body: 'not json' }))).toEqual(['body body-unreadable'])
+})
+
+describe('the images the last save will carry once the uploads settle', () => {
+  type Phase = 'uploading' | 'ready' | 'failed' | 'canceled' | 'stopped'
+  /** Images that know each upload by its id: `up-<phase>-<n>` */
+  const images = {
+    resolve: (ref: { uploadId: string } | { assetId: string }) => {
+      if (!('uploadId' in ref)) return { phase: 'stored' } as never
+      const phase = ref.uploadId.split('-')[1] as Phase
+      if (phase === 'stopped') {
+        return {
+          phase: 'upload',
+          upload: { phase: 'waiting-for-draft', wait: { kind: 'stopped', reason: 'failed' } },
+        } as never
+      }
+      return { phase: 'upload', upload: { phase } } as never
+    },
+    savedRef: (ref: { uploadId: string } | { assetId: string }) => {
+      if ('assetId' in ref) return ref
+      return ref.uploadId.startsWith('up-ready') ? { assetId: `asset-of-${ref.uploadId}` } : null
+    },
+  }
+  const withImages = (draft: Draft) =>
+    localPublishProblems(draft, { spaces, spacesState: 'ready', images })
+  const empty = [paragraph('')]
+
+  test('a post of pictures only passes while they upload or once ready', () => {
+    for (const uploadId of ['up-uploading-1', 'up-ready-1']) {
+      expect(withImages(post({ body: empty, media: [{ uploadId }] }))).toEqual([])
+    }
+  })
+
+  test('a post whose only pictures failed or were canceled is empty', () => {
+    for (const uploadId of ['up-failed-1', 'up-canceled-1', 'up-stopped-1']) {
+      expect(
+        withImages(post({ body: empty, media: [{ uploadId }] })).map((problem) => problem.reason),
+      ).toEqual(['body-empty'])
+    }
+  })
+
+  test('without the images, an upload does not count', () => {
+    expect(reasons(post({ body: empty, media: [{ uploadId: 'up-ready-1' }] }))).toEqual([
+      'body body-empty',
+    ])
+  })
+
+  test('eleven pictures still uploading are too many; one that failed is not counted', () => {
+    const media = Array.from({ length: 11 }, (_, index) => ({ uploadId: `up-uploading-${index}` }))
+    expect(withImages(post({ media })).map((problem) => problem.reason)).toEqual(['media-too-many'])
+    media[0] = { uploadId: 'up-failed-0' }
+    expect(withImages(post({ media }))).toEqual([])
+  })
+
+  test("an article's cover counts while it uploads, and a failed one only by the cover it replaces", () => {
+    // The body holds as many images as a post may: a cover that counts makes one too many.
+    const atLimit = Array.from({ length: POST_IMAGE_LIMIT }, (_, index) => ({
+      type: 'img',
+      assetId: `body-${index}`,
+      children: [{ text: '' }],
+    }))
+    const reasonsWith = (cover: Draft['cover']) =>
+      withImages(article({ cover, body: [paragraph('Words'), ...atLimit] })).map(
+        (problem) => problem.reason,
+      )
+    expect(reasonsWith(null)).toEqual([])
+    expect(reasonsWith({ uploadId: 'up-uploading-c', replaces: null })).toEqual([
+      'body-too-many-images',
+    ])
+    expect(reasonsWith({ uploadId: 'up-failed-c', replaces: null })).toEqual([])
+    expect(reasonsWith({ uploadId: 'up-failed-c', replaces: 'old-cover' })).toEqual([
+      'body-too-many-images',
+    ])
+  })
+
+  test('a body image still uploading is checked as an image, one that failed is left out', () => {
+    const node = (uploadId: string) => ({ type: 'img', uploadId, children: [{ text: '' }] })
+    expect(withImages(article({ body: [paragraph('Words'), node('up-uploading-1')] }))).toEqual([])
+    expect(withImages(article({ body: [node('up-failed-1')] })).map((p) => p.reason)).toEqual([
+      'body-empty',
+    ])
+  })
 })

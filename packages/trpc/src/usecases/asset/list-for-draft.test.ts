@@ -44,7 +44,9 @@ describe('asset.listForDraft', () => {
     })
     const caller = await assetCaller(tx, session)
 
-    expect(await caller.asset.listForDraft({ draftId: draft.id })).toEqual([
+    const listed = await caller.asset.listForDraft({ draftId: draft.id })
+    expect(listed.complete).toBe(true)
+    expect(listed.images).toEqual([
       {
         id: older.id,
         url: 'https://images.test/i/older.webp',
@@ -70,11 +72,16 @@ describe('asset.listForDraft', () => {
     const other = await insertUser(tx)
     const caller = await assetCaller(tx, testSession(other))
 
-    expect(await caller.asset.listForDraft({ draftId: draft.id })).toEqual([])
-    expect(await caller.asset.listForDraft({ draftId: '01JZZZZZZZZZZZZZZZZZZZZZZZ' })).toEqual([])
+    const empty = { images: [], complete: true }
+    expect(await caller.asset.listForDraft({ draftId: draft.id })).toEqual(empty)
+    expect(await caller.asset.listForDraft({ draftId: '01JZZZZZZZZZZZZZZZZZZZZZZZ' })).toEqual(
+      empty,
+    )
   })
 
-  test(`returns at most ${LIST_FOR_DRAFT_LIMIT}, the oldest`, async ({ tx }) => {
+  test(`returns at most ${LIST_FOR_DRAFT_LIMIT}, the oldest, and says the list was cut`, async ({
+    tx,
+  }) => {
     const { user, draft, session } = await authorWithDraft(tx)
     const newest = await insertAsset(tx, user.id, {
       draftId: draft.id,
@@ -94,8 +101,26 @@ describe('asset.listForDraft', () => {
 
     const listed = await caller.asset.listForDraft({ draftId: draft.id })
 
-    expect(listed).toHaveLength(LIST_FOR_DRAFT_LIMIT)
-    expect(listed.map((asset) => asset.id)).not.toContain(newest.id)
+    expect(listed.images).toHaveLength(LIST_FOR_DRAFT_LIMIT)
+    expect(listed.images.map((asset) => asset.id)).not.toContain(newest.id)
+    expect(listed.complete).toBe(false)
+  })
+
+  test(`exactly ${LIST_FOR_DRAFT_LIMIT} images is a complete list`, async ({ tx }) => {
+    const { user, draft, session } = await authorWithDraft(tx)
+    await insertAssetRows(tx, user.id, LIST_FOR_DRAFT_LIMIT, {
+      draftId: draft.id,
+      status: 'ready',
+      width: 1,
+      height: 1,
+      createdAt: hoursAgo(1),
+    })
+    const caller = await assetCaller(tx, session)
+
+    const listed = await caller.asset.listForDraft({ draftId: draft.id })
+
+    expect(listed.images).toHaveLength(LIST_FOR_DRAFT_LIMIT)
+    expect(listed.complete).toBe(true)
   })
 
   test('is refused signed out, and without storage', async ({ tx }) => {

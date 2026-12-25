@@ -14,7 +14,7 @@ import {
 
 const { body: _body, ...base } = NEW_DRAFT_FIELDS
 
-test('the saved fields are exactly these eight', () => {
+test('the saved fields are exactly these ten', () => {
   expect(SAVED_FIELDS).toEqual([
     'type',
     'title',
@@ -24,15 +24,15 @@ test('the saved fields are exactly these eight', () => {
     'tags',
     'visibility',
     'rewardsEnabled',
+    'coverAssetId',
+    'media',
   ])
 })
 
-test('the changes type has no cover, gallery or schedule', () => {
+test('the changes type has the cover and the gallery as asset ids, and no schedule', () => {
   const changes: SaveChanges = {}
-  // @ts-expect-error the cover is never sent by a draft save
   changes.coverAssetId = 'x'
-  // @ts-expect-error the gallery is never sent by a draft save
-  changes.media = []
+  changes.media = ['y']
   // @ts-expect-error the schedule is never sent by a draft save
   changes.scheduledAt = null
   expect(changes).toBeDefined()
@@ -51,6 +51,8 @@ describe('diffFieldsWithoutBody', () => {
     ['visibility', { visibility: 'space' }],
     ['rewardsEnabled', { rewardsEnabled: false }],
     ['tags by element', { tags: ['b'] }],
+    ['coverAssetId', { coverAssetId: 'cover-1' }],
+    ['media by element', { media: ['m-2'] }],
   ] satisfies Array<[string, Partial<SavedFieldsWithoutBody>]>)(
     '%s alone is the one change',
     (_name, change) => {
@@ -65,10 +67,21 @@ describe('diffFieldsWithoutBody', () => {
     })
   })
 
-  test('the tags sent are a copy', () => {
-    const current = { ...base, tags: ['a'] }
+  test('the tags and the gallery sent are copies', () => {
+    const current = { ...base, tags: ['a'], media: ['m'] }
     const changes = diffFieldsWithoutBody(current, base)
     expect(changes.tags).not.toBe(current.tags)
+    expect(changes.media).not.toBe(current.media)
+    expect(changes.media).toEqual(['m'])
+  })
+
+  test('a gallery of another length differs, an equal one does not', () => {
+    expect(
+      diffFieldsWithoutBody({ ...base, media: ['a', 'b'] }, { ...base, media: ['a'] }),
+    ).toEqual({
+      media: ['a', 'b'],
+    })
+    expect(diffFieldsWithoutBody({ ...base, media: ['a'] }, { ...base, media: ['a'] })).toEqual({})
   })
 
   test('no value is ever undefined', () => {

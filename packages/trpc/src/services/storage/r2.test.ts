@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+
 import { type StartedS3, startS3Container } from '@hux/testing/s3'
 
 import { AwsClient } from 'aws4fetch'
@@ -49,6 +51,51 @@ describeStorageContract('R2 on an S3-compatible server', () => ({
         imagesBaseUrl: IMAGES_BASE,
       },
       { now },
+    ),
+    putSigned: async (signed, body, contentType) => {
+      const response = await fetch(signed.url, {
+        method: 'PUT',
+        headers: { 'content-type': contentType },
+        body,
+      })
+      await response.body?.cancel()
+      return response.status
+    },
+  }),
+}))
+
+/**
+ * A fetch that treats its input as the framework's patched fetch does in a route handler
+ * (`next/dist/server/lib/patch-fetch.js`): a `Request` input is rebuilt from its body stream, so a
+ * body it carries leaves with no length; an address with an init is passed on as it is.
+ */
+const frameworkFetch: typeof globalThis.fetch = (input, init) => {
+  if (!(input instanceof Request)) return fetch(input, init)
+  return fetch(
+    new Request(input.url, {
+      method: input.method,
+      headers: input.headers,
+      body: input.body,
+      signal: init?.signal ?? input.signal,
+      duplex: 'half',
+    } as RequestInit),
+  )
+}
+
+describeStorageContract("R2 through the framework's fetch", () => ({
+  imagesBaseUrl: IMAGES_BASE,
+  create: (now) => ({
+    storage: createR2Storage(
+      {
+        endpoint: s3.endpoint,
+        region: s3.region,
+        accessKeyId: s3.accessKeyId,
+        secretAccessKey: s3.secretAccessKey,
+        uploadsBucket: UPLOADS,
+        imagesBucket: IMAGES,
+        imagesBaseUrl: IMAGES_BASE,
+      },
+      { now, fetch: frameworkFetch },
     ),
     putSigned: async (signed, body, contentType) => {
       const response = await fetch(signed.url, {
@@ -149,6 +196,32 @@ describe('createR2Storage', () => {
     expect(cancelled).toBe(true)
   })
 
+  test('gives fetch an address and an init whose body is the bytes, never a Request', async () => {
+    const calls: [unknown, RequestInit | undefined][] = []
+    const storage = createR2Storage(OFFLINE, {
+      fetch: (input, init) => {
+        calls.push([input, init])
+        return Promise.resolve(new Response(null, { status: 200 }))
+      },
+    })
+    const body = new Uint8Array([1, 2, 3, 4])
+
+    await storage.write('images', 'i/a.webp', body, {
+      contentType: 'image/webp',
+      cacheControl: 'public, max-age=60',
+    })
+    await storage.head('images', 'i/a.webp')
+
+    for (const [input] of calls) expect(input).not.toBeInstanceOf(Request)
+    const [address, init] = calls[0] ?? []
+    expect(String(address)).toBe('http://127.0.0.1:9/images/i/a.webp')
+    expect(init?.method).toBe('PUT')
+    expect(init?.body).toBe(body)
+    expect(new Headers(init?.headers).get('authorization')).toMatch(/^AWS4-HMAC-SHA256 /)
+    expect(new Headers(init?.headers).get('content-type')).toBe('image/webp')
+    expect(init?.signal).toBeInstanceOf(AbortSignal)
+  })
+
   test('never reaches the network on a key it refuses', async () => {
     const storage = createR2Storage(OFFLINE, {
       fetch: () => Promise.reject(new Error('should not be called')),
@@ -157,5 +230,78 @@ describe('createR2Storage', () => {
     await expect(storage.head('uploads', '../etc/passwd')).rejects.toMatchObject({
       name: 'InvalidKeyError',
     })
+  })
+})
+
+// The browser PUTs to the uploads bucket from the app's origin, so the bucket needs the CORS rule
+// in docs/internal/uploads.md. This checks that rule against the gateway: a preflight from the
+// app's origin is allowed for the signed header, another origin is not, and the signed PUT itself
+// answers with the origin allowed. The real bucket's rule is on the owner's list.
+describe('the uploads bucket CORS rule', () => {
+  const APP_ORIGIN = 'http://localhost:3000'
+  const BUCKET = 'contract-cors'
+
+  test('lets the app origin PUT a signed upload, and no other origin', async () => {
+    const admin = new AwsClient({
+      accessKeyId: s3.accessKeyId,
+      secretAccessKey: s3.secretAccessKey,
+      service: 's3',
+      region: s3.region,
+      retries: 0,
+    })
+    expect((await admin.fetch(`${s3.endpoint}/${BUCKET}`, { method: 'PUT' })).status).toBe(200)
+    const rule = `<CORSConfiguration><CORSRule><AllowedOrigin>${APP_ORIGIN}</AllowedOrigin><AllowedMethod>PUT</AllowedMethod><AllowedHeader>content-type</AllowedHeader><MaxAgeSeconds>3000</MaxAgeSeconds></CORSRule></CORSConfiguration>`
+    const set = await admin.fetch(`${s3.endpoint}/${BUCKET}?cors`, {
+      method: 'PUT',
+      body: rule,
+      headers: {
+        'content-md5': createHash('md5').update(rule).digest('base64'),
+        'content-type': 'application/xml',
+      },
+    })
+    expect(set.status).toBe(200)
+
+    const storage = createR2Storage({
+      endpoint: s3.endpoint,
+      region: s3.region,
+      accessKeyId: s3.accessKeyId,
+      secretAccessKey: s3.secretAccessKey,
+      uploadsBucket: BUCKET,
+      imagesBucket: IMAGES,
+      imagesBaseUrl: IMAGES_BASE,
+    })
+    const signed = await storage.signUpload({
+      key: 'u/cors',
+      contentType: 'image/png',
+      byteSize: 4,
+      expiresInSeconds: 300,
+    })
+
+    const preflight = (origin: string) =>
+      fetch(signed.url, {
+        method: 'OPTIONS',
+        headers: {
+          Origin: origin,
+          'Access-Control-Request-Method': 'PUT',
+          'Access-Control-Request-Headers': 'content-type',
+        },
+      })
+    const allowed = await preflight(APP_ORIGIN)
+    await allowed.body?.cancel()
+    expect(allowed.status).toBe(200)
+    expect(allowed.headers.get('access-control-allow-origin')).toBe(APP_ORIGIN)
+    expect(allowed.headers.get('access-control-allow-methods')).toContain('PUT')
+    const refused = await preflight('http://elsewhere.example')
+    await refused.body?.cancel()
+    expect(refused.status).toBe(403)
+
+    const sent = await fetch(signed.url, {
+      method: 'PUT',
+      body: new Uint8Array(4),
+      headers: { ...signed.headers, Origin: APP_ORIGIN },
+    })
+    await sent.body?.cancel()
+    expect(sent.status).toBe(200)
+    expect(sent.headers.get('access-control-allow-origin')).toBe(APP_ORIGIN)
   })
 })

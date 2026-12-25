@@ -57,7 +57,7 @@ export function PublishChecklist({ className }: PublishChecklistProps) {
     },
     {
       id: 'cover',
-      done: draft.coverUrl !== null,
+      done: draft.cover !== null,
       label: 'Cover image (optional)',
     },
   ]

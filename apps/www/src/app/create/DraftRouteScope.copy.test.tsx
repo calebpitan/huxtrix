@@ -159,6 +159,7 @@ function loadedAt(revision: number, title = 'On the server'): LoadedDraft {
     rewardsEnabled: true,
     coverAssetId: null,
     media: [],
+    images: null,
   }
 }
 

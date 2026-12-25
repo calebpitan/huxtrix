@@ -1,6 +1,6 @@
 'use client'
 
-import { type DragEvent, useCallback, useEffect, useRef, useState } from 'react'
+import { type DragEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 
 import { Plus } from 'lucide-react'
 
@@ -12,8 +12,22 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 interface ImageGridProps {
-  urls: string[]
+  /** One address per image; `null` for one that cannot be drawn now */
+  urls: (string | null)[]
+  /** Keys that follow each image when the grid is reordered; built from the addresses if left out */
+  keys?: string[]
   alt: string
+  /**
+   * The number the first cell goes by, "Image 3": a run of images inside a longer document counts
+   * from its place there. 1 when left out.
+   */
+  firstPlace?: number
+  /** Drawn over a cell: its image's upload state */
+  overlay?: (index: number) => ReactNode
+  /** An image has drawn, or failed to: a preview it replaced can go */
+  onImageSettled?: (index: number) => void
+  /** Whether a cell offers Remove; every cell does when left out */
+  removable?: (index: number) => boolean
   onRemove?: (index: number) => void
   onAdd?: () => void
   onMove?: (from: number, to: number) => void
@@ -33,7 +47,18 @@ function imageGridKeys(urls: string[]): string[] {
   })
 }
 
-export function ImageGrid({ urls, alt, onRemove, onAdd, onMove }: ImageGridProps) {
+export function ImageGrid({
+  urls,
+  keys: givenKeys,
+  alt,
+  firstPlace = 1,
+  overlay,
+  onImageSettled,
+  removable,
+  onRemove,
+  onAdd,
+  onMove,
+}: ImageGridProps) {
   const frameRef = useRef<HTMLDivElement>(null)
   const dragFromRef = useRef<number | null>(null)
   const suppressClickRef = useRef(false)
@@ -62,17 +87,19 @@ export function ImageGrid({ urls, alt, onRemove, onAdd, onMove }: ImageGridProps
       ? imageGridLayout(box.width, box.height, urls.length)
       : null
 
-  const keys = imageGridKeys(urls)
+  const keys = givenKeys ?? imageGridKeys(urls.map((url) => url ?? 'empty'))
+  // The viewer shows the images that draw; a cell's place among them is its index there.
+  const drawn = urls.filter((url): url is string => url !== null)
 
   const handleOpen = (cell: number) => {
     if (suppressClickRef.current) {
       suppressClickRef.current = false
       return
     }
-    setIndex(cell)
+    setIndex(urls.slice(0, cell).filter((url) => url !== null).length)
   }
 
-  const handleDragStart = (event: DragEvent<HTMLButtonElement>, cell: number) => {
+  const handleDragStart = (event: DragEvent<HTMLElement>, cell: number) => {
     event.stopPropagation()
     event.dataTransfer.effectAllowed = 'move'
     event.dataTransfer.setData('text/plain', String(cell))
@@ -132,12 +159,14 @@ export function ImageGrid({ urls, alt, onRemove, onAdd, onMove }: ImageGridProps
                 key={keys[cell]}
                 index={cell}
                 url={url}
-                label={alt ? `${alt} ${cell + 1}` : `Image ${cell + 1}`}
+                label={alt ? `${alt} ${cell + firstPlace}` : `Image ${cell + firstPlace}`}
+                overlay={overlay?.(cell)}
+                onSettled={onImageSettled}
                 size={layout.cell}
                 dragging={dragging === cell}
                 dropTarget={over === cell && dragging !== null && dragging !== cell}
                 onOpen={handleOpen}
-                onRemove={onRemove}
+                onRemove={removable && !removable(cell) ? undefined : onRemove}
                 onDragStart={onMove ? handleDragStart : undefined}
                 onDragOver={onMove ? handleDragOver : undefined}
                 onDrop={onMove ? handleDrop : undefined}
@@ -161,7 +190,7 @@ export function ImageGrid({ urls, alt, onRemove, onAdd, onMove }: ImageGridProps
       )}
       {index !== null && (
         <ImageViewer
-          urls={urls}
+          urls={drawn}
           alt={alt}
           index={index}
           onIndexChange={setIndex}

@@ -1,5 +1,4 @@
 import { Effect } from 'effect'
-import z from 'zod'
 
 import * as confirm from '../../../usecases/asset/confirm'
 import * as create from '../../../usecases/asset/create-upload'
@@ -38,7 +37,7 @@ const confirmAssetProcedure = protectedProcedure
 
 const listAssetsForDraft = protectedProcedure
   .input(list.listAssetsForDraftInput)
-  .output(z.array(AssetReadEntity))
+  .output(list.listAssetsForDraftOutput)
   .query(async ({ ctx, input }) => {
     return await ctx.runEffect(list.listAssetsForDraftUseCase(input, ctx.session.user.id))
   })

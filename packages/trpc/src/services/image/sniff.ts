@@ -1,44 +1,17 @@
-import type { ImageTypeName } from '../../server/errors/asset/type-mismatch'
-
-/** The types an upload may declare and be */
-export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'] as const
-
-export type ImageType = (typeof IMAGE_TYPES)[number]
-
-const allowed = new Set<string>(IMAGE_TYPES)
-
-export function isImageType(value: string): value is ImageType {
-  return allowed.has(value)
-}
-
-/** How a type is named to an author, and the extension a file of it ends in */
-export const IMAGE_TYPE_NAMES: Record<ImageType, { name: ImageTypeName; extension: string }> = {
-  'image/jpeg': { name: 'JPEG', extension: 'jpg' },
-  'image/png': { name: 'PNG', extension: 'png' },
-  'image/webp': { name: 'WebP', extension: 'webp' },
-  'image/gif': { name: 'GIF', extension: 'gif' },
-}
+/**
+ * The four types and the leading-bytes check are defined once in `@hux/content`, which the browser
+ * reads too.
+ */
+export {
+  IMAGE_TYPES,
+  IMAGE_TYPE_NAMES,
+  type ImageType,
+  isImageType,
+  sniffImageType,
+} from '@hux/content'
 
 const ascii = (bytes: Uint8Array, start: number, end: number) =>
   String.fromCharCode(...bytes.subarray(start, end))
-
-const startsWith = (bytes: Uint8Array, prefix: readonly number[]) =>
-  prefix.every((byte, index) => bytes[index] === byte)
-
-/**
- * The image type the leading bytes say, or `null` for anything else: SVG, HTML, HEIC, AVIF, TIFF,
- * an empty file. The declared type and the file name are never trusted.
- */
-export function sniffImageType(bytes: Uint8Array): ImageType | null {
-  if (startsWith(bytes, [0xff, 0xd8, 0xff])) return 'image/jpeg'
-  if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'image/png'
-  if (bytes.length >= 12 && ascii(bytes, 0, 4) === 'RIFF' && ascii(bytes, 8, 12) === 'WEBP') {
-    return 'image/webp'
-  }
-  const gif = ascii(bytes, 0, 6)
-  if (gif === 'GIF87a' || gif === 'GIF89a') return 'image/gif'
-  return null
-}
 
 /** The RIFF chunks from `start` to `end`, as `[fourcc, payload start, payload end]` */
 function* riffChunks(bytes: Uint8Array, start: number, end: number) {

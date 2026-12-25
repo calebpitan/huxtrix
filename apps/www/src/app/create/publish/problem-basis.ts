@@ -2,6 +2,8 @@ import type { PublishProblem } from '@hux/trpc'
 
 import type { Draft } from '@/compositions/editor/TextEditorProvider'
 import { draftBodiesEqual } from '@/compositions/editor/draft-body'
+import { sameRef } from '@/compositions/editor/draft-store'
+import type { ImageRef } from '@/lib/uploads/images'
 
 /**
  * The values a refusal was found in: the draft's type, and each checked field's value. A problem
@@ -12,15 +14,15 @@ export interface ProblemBasis {
   title: string
   spaceId: string | null
   tags: readonly string[]
-  coverUrl: string | null
-  media: readonly string[]
+  cover: ImageRef | null
+  media: readonly ImageRef[]
   body: Draft['body']
 }
 
 /** The basis of a refusal of `draft`, taken when it is shown (the draft is locked until then). */
 export function problemBasis(draft: Draft): ProblemBasis {
-  const { type, title, spaceId, tags, coverUrl, media, body } = draft
-  return { type, title, spaceId, tags, coverUrl, media, body }
+  const { type, title, spaceId, tags, cover, media, body } = draft
+  return { type, title, spaceId, tags, cover, media, body }
 }
 
 const sameList = (a: readonly string[], b: readonly string[]) =>
@@ -39,7 +41,7 @@ function valuesRead(problem: PublishProblem, type: Draft['type']): readonly Basi
       return type === 'post' ? ['body', 'media'] : ['body']
     // The image budget counts the body's images with an article's cover or a post's gallery.
     case 'body-too-many-images':
-      return type === 'post' ? ['body', 'media'] : ['body', 'coverUrl']
+      return type === 'post' ? ['body', 'media'] : ['body', 'cover']
     default:
       break
   }
@@ -53,7 +55,7 @@ function valuesRead(problem: PublishProblem, type: Draft['type']): readonly Basi
     case 'tags':
       return ['tags']
     case 'cover':
-      return ['coverUrl']
+      return ['cover']
     case 'media':
       return ['media']
     case 'body':
@@ -88,10 +90,15 @@ function unchanged(value: BasisValue, basis: ProblemBasis, draft: Draft): boolea
       return draft.spaceId === basis.spaceId
     case 'tags':
       return sameList(draft.tags, basis.tags)
-    case 'coverUrl':
-      return draft.coverUrl === basis.coverUrl
+    // An image is the same while it is the same upload or the same stored asset.
+    case 'cover':
+      return sameRef(draft.cover, basis.cover)
     case 'media':
-      return sameList(draft.media, basis.media)
+      return (
+        draft.media === basis.media ||
+        (draft.media.length === basis.media.length &&
+          draft.media.every((ref, index) => sameRef(ref, basis.media[index] ?? null)))
+      )
     case 'body':
       return sameBody(basis, draft.body)
     default: {
