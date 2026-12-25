@@ -1388,3 +1388,53 @@ describe('a retry in flight', () => {
     expect(harness.queue.sendBlocked()).toBe(false)
   })
 })
+
+describe('trouble ends when nothing is unsaved', () => {
+  async function offlineThenReverted() {
+    harness = savedDraft()
+    harness.setOnline(false)
+    harness.change('title', 'TitleX')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.queue.getStatus()).toMatchObject({ phase: 'offline', trouble: 'offline' })
+    harness.change('title', 'Title')
+    harness.setOnline(true)
+    await settle()
+  }
+
+  test('offline, the change reverted, online: saved, no trouble, nothing sent', async () => {
+    await offlineThenReverted()
+    expect(harness.calls).toHaveLength(0)
+    const status = harness.queue.getStatus()
+    expect(status).toMatchObject({ phase: 'saved', unsaved: false })
+    expect(status.trouble).toBeUndefined()
+  })
+
+  test('the next attempt after it is an ordinary one: saving, and leaving does not ask', async () => {
+    await offlineThenReverted()
+    harness.change('title', 'Title, edited')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.calls).toHaveLength(1)
+    expect(harness.queue.getStatus().phase).toBe('saving')
+    expect(harness.queue.getStatus().trouble).toBeUndefined()
+    expect(harness.queue.sendBlocked()).toBe(false)
+    expect(harness.queue.leaveRisk()).toBe(false)
+  })
+
+  test('a failure after it is trouble again', async () => {
+    await offlineThenReverted()
+    harness.change('title', 'Title, edited')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    await harness.last().answer({ kind: 'retry' })
+    expect(harness.queue.getStatus()).toMatchObject({ phase: 'failed', trouble: 'failed' })
+  })
+
+  test('a failed save whose change is reverted keeps its identical retry, and the trouble', async () => {
+    harness = savedDraft()
+    harness.change('title', 'TitleX')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    await harness.last().answer({ kind: 'retry' })
+    harness.change('title', 'Title')
+    // The request may have been applied: it goes again as it was, so the draft is not clean yet.
+    expect(harness.queue.getStatus()).toMatchObject({ phase: 'failed', trouble: 'failed' })
+  })
+})

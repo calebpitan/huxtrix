@@ -321,3 +321,57 @@ describe('a short post: a status only when its save failed, is offline or stoppe
     expect(screen.getByText('Could not save')).toBeTruthy()
   })
 })
+
+describe('after trouble that ends without a failure answered', () => {
+  test('offline, the change reverted, online: the notice leaves and "Saved" is said once', async () => {
+    const { session, calls, goOnline } = renderHeader({
+      draftId: ID,
+      copy: draftCopy({ title: 'Stored' }, 2),
+      online: false,
+    })
+    const announcer = watchAnnouncer()
+    act(() => {
+      session.updateDraft({ title: 'StoredX' })
+    })
+    await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
+    expect(queryAlert()).not.toBeNull()
+    expect(announcer.spoken).toHaveLength(1)
+
+    act(() => {
+      session.updateDraft({ title: 'Stored' })
+    })
+    await act(() => goOnline())
+    expect(calls).toHaveLength(0)
+    expect(queryAlert()).toBeNull()
+    expect(screen.getByText(/^Saved · /)).toBeTruthy()
+    expect(announcer.spoken).toEqual([announcer.spoken[0], SAVED_AGAIN_ANNOUNCEMENT])
+    announcer.stop()
+  })
+
+  test('a retry saved while a newer change waits: "Saved" once, when that change is saved', async () => {
+    const { session, calls, applied } = renderHeader({ draftId: ID, copy: draftCopy({}, 2) })
+    const announcer = watchAnnouncer()
+    act(() => {
+      session.updateDraft({ title: 'First' })
+    })
+    await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
+    await act(() => calls[0]?.answer({ kind: 'retry' }) ?? settleTimers())
+    await act(() => vi.advanceTimersByTimeAsync(RETRY_MAX_MS))
+    // Typed while the retry is out; the retry is then saved, and the new change waits.
+    act(() => {
+      session.updateDraft({ title: 'First, then more' })
+    })
+    const retry = calls[1]
+    if (!retry) throw new Error('expected the retry')
+    await act(() => retry.answer(applied(retry.request)))
+    expect(queryAlert()).toBeNull()
+    expect(announcer.spoken).toHaveLength(1)
+
+    await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
+    const next = calls[2]
+    if (!next) throw new Error('expected the next save')
+    await act(() => next.answer(applied(next.request)))
+    expect(announcer.spoken).toEqual([announcer.spoken[0], SAVED_AGAIN_ANNOUNCEMENT])
+    announcer.stop()
+  })
+})

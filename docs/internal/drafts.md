@@ -777,7 +777,20 @@ guard's index), and moves its URL to the new address with the same tree, so `use
 it, and every later router state writes it again. No navigation, no remount: the caret stays.
 Passing Next's keys through would skip Next's update, and the next router state would put `/create`
 back. Only the session the page shows changes the address. The create routes build their links from
-the session's id when it has one (`createPaths(draftId ?? scopeKey)`).
+the session's id when it has one (`createPaths(draftId ?? scopeKey)`). When the answer comes while
+the location is another entry (Back with the leave prompt open: the guard restores the entry only
+when the author stays), `DraftAutosave` keeps the id and addresses the entry once it is current
+again and records that id (`hux:newDraft`), never another entry. It learns that from the Navigation
+API's `currententrychange`, which every traversal fires; not from `popstate`, which
+`next-navigation-guard` stops (`stopImmediatePropagation`) for every pop it holds or undoes, ahead
+of any listener added after its provider. Where the browser has no Navigation API, it checks at each
+confirmed save of the draft (`store.subscribeSaved`). While the window is outside the create routes
+(the prompt open after Back), the new draft's scope holds: it draws what it drew and acts on nothing
+(no start-over, no re-address, no router call). A render cannot tell that traversal from a push, on
+which Next commits the route first and moves the window after (its history effect), so the window
+still shows the page left: a scope's first render therefore draws what the router's pathname says.
+Its effect runs after that history effect and acts on the window's state (`now()`), and only when
+the render held or agrees with it.
 
 **Which session a route shows**
 ([`DraftRouteScope`](../../apps/www/src/app/create/DraftRouteScope.tsx), which every create page and
@@ -791,8 +804,20 @@ editor about to be replaced:
 | the new draft's                   | `/create`      | the `null` session has an id (the "+") | nothing, then a new empty draft (`startNewDraft`); the saved one stays under its id                       |
 | the new draft's                   | `/create/<id>` | the `null` session has that id         | that session (the address its first save gave it)                                                         |
 | the new draft's                   | `/create/<id>` | anything else (Back after a remount)   | nothing; the page calls `router.replace(location.href)` and the server checks the id                      |
-| a stored draft's (`/create/<id>`) | —              | holds the id                           | that session; the copy is ignored                                                                         |
-| a stored draft's                  | —              | does not hold the id                   | `decideCopy` on the tab's revision record: nothing while it reads again (`router.refresh`), then the copy |
+| a stored draft's (`/create/<id>`) | —              | holds the draft (see below)            | that session; the copy is ignored                                                                         |
+| a stored draft's                  | —              | does not hold it                       | `decideCopy` on the tab's revision record: nothing while it reads again (`router.refresh`), then the copy |
+
+The store holds a stored draft when its session has something the copy may not: unsaved changes, a
+request of its own not answered yet, or a confirmed revision the tab's record asks no more than
+(`holdsMoreThanCopy`). A session that has only what a copy gave it is not held, though the store has
+it: the hydrating render opens one from the server's copy (the scope's server snapshot is `load`, so
+hydration draws what the server sent), and the first scope to draw in a pass opens one before the
+others render. So every scope of the draft reaches the same answer whatever order they render in.
+After a full load whose copy may be older than a save this tab sent, the client's render draws
+nothing and reads again; the session the hydrating render opened has no scope mounted by then, so
+`DraftStore.open` takes the newer copy in when it comes. Whether held or not, a copy newer than an
+unsettled record, or the end of the reads, has the page scope reset the record at the revision
+loaded (`load-and-reset`); a held session only skips the wait.
 
 **Back and Forward to the entry a draft was written on.** The new draft's queue mints its id on its
 first change; `DraftAutosave`'s `onMinted` records it in the current history entry's state
@@ -803,8 +828,16 @@ moves the address to `/create/<id>` (`readdress`) and that address's rules apply
 session, the handed-over one (a new draft left before its first answer is handed over under the
 minted id), or the server's (the stored draft; a free id opens an empty draft that saves at it; a
 deleted or published one as those already are). An entry that records nothing (the "+", a typed
-`/create`) opens an empty new draft. The alternative, Next waiting for `ensureStored()` before it
-pushes, was not taken: it covers Next only, not leaving for Home, Back, or the tab going.
+`/create`) opens an empty new draft. The mark is read through `useSyncExternalStore` with a server
+snapshot of `null`, so hydration renders what the server sent (the empty new draft) and the mark
+applies on the next render. How the address moves: when the store or the handover holds the draft
+(`store.holds(id)`, a Back inside the visit), silently with `addressCreatedDraft`, after the
+commit's effects so the router has patched `history` first; otherwise (a full load: a reload, a
+restored or duplicated tab, Back from another site) with `router.replace` to the draft's address,
+which moves the address through the router and asks the server in one step. A silent write on a full
+load would run before Next patches `history`: Next would never see the new address, and the page
+would stay blank. The alternative, Next waiting for `ensureStored()` before it pushes, was not
+taken: it covers Next only, not leaving for Home, Back, or the tab going.
 
 **Leaving.** [`navigation-guard.tsx`](../../apps/www/src/app/create/navigation-guard.tsx) asks only
 when work would be lost, in any of the layout's drafts:
@@ -877,12 +910,16 @@ attempt with no failure before it). So the header, the notice, the announcer, th
 (`sendBlocked`, a link click as much as Cancel) and `beforeunload` (`leaveRisk`) all read it as
 failed while a retry hangs for up to `REQUEST_TIMEOUT_MS`. `DraftSaveStatus.trouble` (`failed`,
 `offline`, `stopped`, or absent) says the same with offline kept across a reconnect's first attempt;
-the notice and the announcer read it. A `flush()` during the attempt answers its outcome.
+the notice and the announcer read it. A `flush()` during the attempt answers its outcome. There is
+no trouble when nothing is unsaved and the browser is online: a change reverted while offline (or
+any other way the queue becomes clean without a confirmed save) clears it, and the next attempt is
+`saving`.
 
 **One live region.** [`SaveAnnouncer`](../../apps/www/src/app/create/SaveAnnouncer.tsx), a hidden
 `role="status"` beside the notice, says the notice's narrow message once when saving runs into
-trouble (failed and offline count as one), once for a stop, and `SAVED_AGAIN_ANNOUNCEMENT` once when
-a save is confirmed after trouble. Typing, a save that works, and a retry say nothing. The status
+trouble (failed and offline count as one), once for a stop, and `SAVED_AGAIN_ANNOUNCEMENT` the first
+time the phase is `saved` after trouble, also when the trouble cleared a moment before (a retry
+saved while a newer change waited). Typing, a save that works, and a retry say nothing. The status
 lines and the notice are not live regions, and the notice stays the same node from the first failure
 until a save succeeds. [`SaveAlert`](../../apps/www/src/app/create/SaveAlert.tsx), under both
 headers, says why saving stopped at every width, with Try again for a stop the author can lift, a
@@ -1083,6 +1120,9 @@ constraint's name.
   aside.
 - A draft whose body could not be opened is never saved, and the page offers no control that edits
   it.
+- In a browser without the Navigation API, a new draft whose first save was answered behind the
+  leave prompt (Back, then Close) keeps the address `/create` until its next confirmed save, which
+  moves it to `/create/<id>`.
 - A change made in the last seconds before leaving goes out after the leave and is retried for
   `SAVE_AFTER_LEAVE_MS` (a minute). If nothing gets through it is dropped: no prompt opened, because
   nothing had failed yet, and a new draft in that state is in nobody's list. The recovery copy (#73)

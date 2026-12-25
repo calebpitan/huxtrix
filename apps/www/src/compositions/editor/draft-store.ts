@@ -961,4 +961,9 @@ export class DraftStore {
   get(key: DraftKey): DraftSession | undefined {
     return this.sessions.get(key) ?? this.takeOver(key)
   }
+
+  /** Whether the store or the tab's handover holds a session under `id`; takes nothing over. */
+  holds(id: string): boolean {
+    return this.sessions.has(id) || this.handover.has(id)
+  }
 }

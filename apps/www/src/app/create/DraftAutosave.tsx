@@ -10,10 +10,10 @@ import {
   browserQueueEnv,
   createDraftSaveTransport,
 } from '@/compositions/editor/draft-save-transport'
-import type { DraftSaving } from '@/compositions/editor/draft-store'
+import type { DraftSaving, DraftSession } from '@/compositions/editor/draft-store'
 import { getSavedRevisions } from '@/compositions/editor/saved-revisions'
 
-import { addressCreatedDraft, markNewDraftEntry } from './draft-address'
+import { addressCreatedDraft, markNewDraftEntry, readNewDraftMark } from './draft-address'
 
 /**
  * How long a draft's saves keep being retried after the author has left the create routes: the
@@ -22,6 +22,21 @@ import { addressCreatedDraft, markNewDraftEntry } from './draft-address'
  */
 export const SAVE_AFTER_LEAVE_MS = 60_000
 
+/** The part of the Navigation API used here; TypeScript's DOM types do not have it yet. */
+interface EntryChangeTarget {
+  addEventListener(type: 'currententrychange', listener: () => void): void
+  removeEventListener(type: 'currententrychange', listener: () => void): void
+}
+
+function navigationOf(win: Window): EntryChangeTarget | undefined {
+  if (!('navigation' in win)) return undefined
+  const navigation: unknown = win.navigation
+  if (typeof navigation !== 'object' || navigation === null) return undefined
+  if (!('addEventListener' in navigation) || !('removeEventListener' in navigation))
+    return undefined
+  return navigation as EntryChangeTarget
+}
+
 /** Turns saving on for the create layout's drafts, in the browser, while the layout is mounted. */
 export function DraftAutosave() {
   const store = useDraftStore()
@@ -29,6 +44,32 @@ export function DraftAutosave() {
   const activeRef = useActiveSessionRef()
 
   useEffect(() => {
+    // The page's new draft, saved while the location was another entry (Back with the leave prompt
+    // open: the guard restores the entry only when the author stays). Its entry is addressed when
+    // the location is that entry again: the one that records this draft's id. Not on `popstate`:
+    // the navigation guard stops every pop it holds or undoes before other listeners see it. The
+    // Navigation API's `currententrychange` fires for every traversal whatever a `popstate`
+    // listener does; where the browser has no Navigation API, the draft's next confirmed save.
+    let unaddressed: { session: DraftSession; id: string } | null = null
+    const addressWhenBack = () => {
+      if (!unaddressed) return
+      if (activeRef.current !== unaddressed.session) {
+        unaddressed = null
+        return
+      }
+      if (readNewDraftMark(window) !== unaddressed.id) return
+      if (addressCreatedDraft(unaddressed.id, window)) unaddressed = null
+    }
+    // After Next and the guard have handled the traversal: the restored entry is current then.
+    let entryTimer: ReturnType<typeof setTimeout> | undefined
+    const handleEntryChange = () => {
+      clearTimeout(entryTimer)
+      entryTimer = setTimeout(addressWhenBack, 0)
+    }
+    const navigation = navigationOf(window)
+    navigation?.addEventListener('currententrychange', handleEntryChange)
+    const unsubscribeSaved = store.subscribeSaved(addressWhenBack)
+
     const env = browserQueueEnv()
     const saving: DraftSaving = {
       transport: createDraftSaveTransport(client),
@@ -38,7 +79,8 @@ export function DraftAutosave() {
       newDraftId: () => env.newSaveId(),
       onCreated: (session, id) => {
         // Only the draft the page shows owns the address.
-        if (activeRef.current === session) addressCreatedDraft(id, window)
+        if (activeRef.current !== session) return
+        if (!addressCreatedDraft(id, window)) unaddressed = { session, id }
       },
       onMinted: (session, id) => {
         // The entry the draft is being written on: Back to it shows this draft.
@@ -59,6 +101,9 @@ export function DraftAutosave() {
     document.addEventListener('visibilitychange', handleVisibilityChange)
 
     return () => {
+      navigation?.removeEventListener('currententrychange', handleEntryChange)
+      unsubscribeSaved()
+      clearTimeout(entryTimer)
       window.removeEventListener('pagehide', handlePageHide)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
       store.disableSaving(SAVE_AFTER_LEAVE_MS)

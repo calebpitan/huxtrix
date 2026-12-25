@@ -592,6 +592,9 @@ export class DraftSaveQueue {
 
   /** Recomputes the status, tells the listeners if it changed, and answers pending flushes. */
   private update() {
+    // No trouble when nothing is unsaved and the browser is online: a change reverted while a save
+    // could not go is not a failure, and the next attempt is an ordinary one.
+    if (this.lastTrouble && !this.offline && !this.hasUnsaved()) this.lastTrouble = null
     const next = this.computeStatus()
     const previous = this.status
     const changed =

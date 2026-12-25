@@ -20,8 +20,8 @@ Save draft, in the header, saves every draft you have open in Create at once.
 An article's header shows Saving… while a save is on its way, Saved, with a green dot, while what
 you see is what is stored, and Could not save when a save failed, you are offline, or saving
 stopped. Once a save has failed, it keeps saying Could not save while the page tries again, until a
-save gets through. A short post shows nothing while saving works, and Could not save when it does
-not.
+save gets through, or, offline, until you undo the change before it could be sent. A short post
+shows nothing while saving works, and Could not save when it does not.
 
 When saving stops, a notice under the header says why: the draft is too long, it was changed
 elsewhere, it was deleted or published, or you were signed out. When you were signed out, Sign in
@@ -101,7 +101,6 @@ Signed out, the Drafts page asks you to sign in.
   for up to a minute. If none of those tries gets through, the change is lost, and you are not asked
   first, because nothing had failed yet when you left. A new draft in that state was never stored,
   so it is in no list. A way to recover such changes is planned (#73).
-- In development builds the leave prompt does not open for link clicks (#53); production builds ask.
 - Back to a page whose draft this tab no longer knows (the tab was closed, or the draft was never
   saved and its minute ran out) shows what the server has at that address: an empty draft at that id
   if nothing was ever stored.
