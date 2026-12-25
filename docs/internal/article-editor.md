@@ -128,9 +128,10 @@ toolbar's insert menu
 Equation, Link, and Inline Equation. Turn into
 ([`turn-into-toolbar-classic-button.tsx`](../../apps/www/src/components/ui/turn-into-toolbar-classic-button.tsx),
 `turnIntoMenuItems`, built from `turnIntoItems` in `turn-into-toolbar-button.tsx`) offers Text,
-Heading 1 to 3, the three lists, Code, and Quote. The insert menu and Turn into go through
+Heading 1 to 3, the three lists, Code, and Quote. All three go through
 [`transforms-classic.ts`](../../apps/www/src/components/editor/transforms-classic.ts), whose maps
-hold only those entries.
+hold only those entries, so a list made from the slash menu is the same `ul`, `ol`, or `taskList` of
+`li` and `lic` as one made from the insert menu, with the cursor in its item.
 [`editor-menus.test.tsx`](../../apps/www/src/compositions/editor/editor-menus.test.tsx) runs every
 entry of the three exported lists in an editor built from `ArticleEditorKit`: none may throw, open
 `prompt`, `alert` or `confirm`, or leave an element type the editor has no plugin for. It reads the
@@ -191,6 +192,11 @@ non-empty. Routes under `/create` stay inside the draft, so `/create/publish` do
   cannot show. They are removed, not registered: each is a later feature, and Date waits for #55,
   which needs the body table. `editor-menus.test.tsx` holds the rule, so an entry added without its
   plugin fails there.
+- **The menus share one transform module.** The slash menu used `transforms.ts`, written for the
+  indent lists of `@platejs/list`, while the editor registers `@platejs/list-classic`. Its lists
+  were paragraphs with `indent` and `listStyleType`, drawn without a bullet, number, or checkbox,
+  and the author lost focus after one. It now uses `transforms-classic.ts`, as the insert menu and
+  Turn into do. `transforms.ts` is left for the menus Plate fetched and the app does not mount.
 - **Old drafts are not migrated.** A draft saved with a removed block (`toggle`, `callout`, `toc`,
   `column_group`, a block `date`) or with the slash menu's old indent-style lists (`listStyleType`)
   opens as before: Plate draws each with its default element or as a paragraph, and it can be edited

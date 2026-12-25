@@ -1,7 +1,7 @@
 // The article editor's three menus, run entry by entry in the editor `ArticleEditorKit` builds.
 // The entries come from the menus' own lists and the registered types from the editor's own
 // plugins, so an entry added later, or a plugin taken out, is walked with no change here.
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 
 import { type Descendant, ElementApi, type Value } from 'platejs'
 import { Plate, PlateContent, type PlateEditor, createPlateEditor } from 'platejs/react'
@@ -173,6 +173,38 @@ describe('choosing an entry', () => {
       },
     )
   }
+})
+
+describe('the slash menu’s lists', () => {
+  const lists = ['Bulleted list', 'Numbered list', 'To-do list']
+
+  test.each(lists)(
+    '%s makes the insert menu’s list, with the cursor in its item',
+    async (label) => {
+      const insertEntry = insertMenuGroups
+        .flatMap(({ items }) => items)
+        .find((item) => item.label === label)
+      if (!insertEntry) throw new Error(`the insert menu has no ${label}`)
+      const fromInsertMenu = createPlateEditor({ plugins: ArticleEditorKit, value: [paragraph()] })
+      fromInsertMenu.tf.select(fromInsertMenu.api.end([0]))
+      insertEntry.onSelect(fromInsertMenu, insertEntry.value)
+
+      const editor = mountEditor([paragraph()])
+      act(() => {
+        editor.tf.insertText('/')
+      })
+      const option = await screen.findByRole('option', { name: label })
+      act(() => {
+        fireEvent.click(option)
+      })
+
+      expect(editor.children[0]).toEqual(fromInsertMenu.children[0])
+      expect(editor.selection).toEqual({
+        anchor: { path: [0, 0, 0, 0], offset: 0 },
+        focus: { path: [0, 0, 0, 0], offset: 0 },
+      })
+    },
+  )
 })
 
 describe('a draft saved before the menus changed', () => {

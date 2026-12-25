@@ -18,7 +18,7 @@ import { KEYS, type TComboboxInputElement } from 'platejs'
 import type { PlateEditor, PlateElementProps } from 'platejs/react'
 import { PlateElement } from 'platejs/react'
 
-import { insertBlock, insertInlineElement } from '@/components/editor/transforms'
+import { insertBlock, insertInlineElement } from '@/components/editor/transforms-classic'
 
 import {
   InlineCombobox,
@@ -75,19 +75,19 @@ export const slashMenuGroups: Group[] = [
         icon: <ListIcon />,
         keywords: ['unordered', 'ul', '-'],
         label: 'Bulleted list',
-        value: KEYS.ul,
+        value: KEYS.ulClassic,
       },
       {
         icon: <ListOrdered />,
         keywords: ['ordered', 'ol', '1'],
         label: 'Numbered list',
-        value: KEYS.ol,
+        value: KEYS.olClassic,
       },
       {
         icon: <Square />,
         keywords: ['checklist', 'task', 'checkbox', '[]'],
         label: 'To-do list',
-        value: KEYS.listTodo,
+        value: KEYS.taskList,
       },
       {
         icon: <Code2 />,
