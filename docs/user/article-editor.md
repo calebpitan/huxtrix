@@ -61,14 +61,16 @@ On a wide window, a header sits at the top of that column.
 - Preview shows an eye beside the word and has no fill of its own. It hides the format pill and
   shows the title, the subtitle, and the writing as they read. The button changes to Edit. Save
   draft and Next stay.
-- Save draft has no fill until you point at it. It shows Saved, with a green dot, until you change
-  the draft.
+- Save draft has no fill until you point at it. It saves at once every draft you have open in
+  Create. The status line shows Saving… while a save is on its way, Saved, with a green dot, while
+  what you see is what is stored, and Could not save when a save failed, you are offline, or saving
+  stopped.
 - Next is a filled button with an arrow after the word. It opens the publish page. Coming back still
   shows what you typed. That page is described in [Publish](publish.md).
 
-Choosing Post hides the status line, Preview, and the format pill. Save draft still marks the draft
-saved. Post asks “Post this?”. Confirming posts and leaves you on Create. Cancel leaves the draft as
-it is.
+Choosing Post hides the status line (it comes back when a save fails), Preview, and the format pill.
+Save draft still saves. Post asks “Post this?”. Confirming posts and leaves you on Create. Cancel
+leaves the draft as it is.
 
 On a phone the top bar is Cancel and Next. After you choose Post, that button is Post and asks the
 same question. On the publish page that bar is Back and Publish. The mode choice, the word count,
@@ -92,12 +94,13 @@ the home page.
 
 Preview, Save draft, and Next stay in the column header.
 
-Leaving the page with writing in the body asks you to save a draft or discard it. Moving between
-Create and the publish page keeps the draft and does not ask.
+Your draft saves itself as you write, and gets its own address with the first save. How saving, its
+notices, leaving, and Back and Forward work is in [Drafts](drafts.md).
 
 A saved draft whose text this page can’t read opens to a notice instead of the editor: “Your title
 can’t be opened here”, and that nothing has been changed. The page then offers only Cancel, so
-nothing you do there can change the draft. Its publish page takes you back to the notice.
+nothing you do there can change the draft. Its publish page takes you back to the notice. It shows
+no save status and leaving it never asks, since nothing there is saved.
 
 ## Decisions
 
@@ -112,7 +115,8 @@ nothing you do there can change the draft. Its publish page takes you back to th
 
 ## Limits
 
-Save draft and Post do not store the article. The cover image is not stored either. Pictures in the
-writing are not stored either. Choosing Post opens the short post composer. This side panel is
-replaced by the short post panel on a wide window. The publish page is described in
-[Publish](publish.md). Nothing is saved on its own. On a narrow window the panel is hidden.
+Post does not store the post yet. The cover image is not saved with the draft, and pictures in the
+writing are not stored either. If a draft's writing cannot be opened, nothing you change in that
+draft is saved. Choosing Post opens the short post composer. This side panel is replaced by the
+short post panel on a wide window. The publish page is described in [Publish](publish.md). On a
+narrow window the panel is hidden.

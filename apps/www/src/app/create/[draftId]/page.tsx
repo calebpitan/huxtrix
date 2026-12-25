@@ -1,5 +1,4 @@
-import { DraftScope } from '@/compositions/editor'
-
+import { DraftRouteScope } from '../DraftRouteScope'
 import { createMetadata, draftRouteMetadata, enterDraftRoute, loadedOf } from '../draft-route'
 import { CreatorMain } from '../main'
 
@@ -17,8 +16,8 @@ export default async function CreateDraftPage({ params }: CreateDraftPageProps) 
   const route = await enterDraftRoute(draftId, 'edit')
 
   return (
-    <DraftScope draftId={draftId} loaded={loadedOf(route)} page>
+    <DraftRouteScope draftId={draftId} loaded={loadedOf(route)} page>
       <CreatorMain />
-    </DraftScope>
+    </DraftRouteScope>
   )
 }

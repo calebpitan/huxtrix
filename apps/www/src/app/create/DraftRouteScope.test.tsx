@@ -1,0 +1,290 @@
+import { act, render, screen } from '@testing-library/react'
+
+import { afterEach, describe, expect, test, vi } from 'vitest'
+
+import { TextEditorProvider, useTextEditor } from '@/compositions/editor/TextEditorProvider'
+import { SAVE_DELAY_MS } from '@/compositions/editor/draft-save-queue'
+import { initialDraft } from '@/compositions/editor/draft-store'
+import type { LoadedDraft } from '@/compositions/editor/loaded-draft'
+import { STALE_COPY_READ_DELAYS_MS, getSavedRevisions } from '@/compositions/editor/saved-revisions'
+
+import { createFakeSaving } from '../../../test/draft-saving'
+import { createStoreProbe } from '../../../test/editor'
+import { router, setNavigation } from '../../../test/next-navigation'
+import { DraftRouteScope } from './DraftRouteScope'
+import { NEW_DRAFT_MARK_KEY, markNewDraftEntry } from './draft-address'
+
+const { StoreProbe, heldStore } = createStoreProbe()
+
+vi.mock('next/navigation', async () =>
+  (await import('../../../test/next-navigation')).mockNextNavigation(),
+)
+
+/** The id the fake saving mints for the first new draft */
+const SAVED = '01JFNEW0000000000000000001'
+
+function DraftProbe() {
+  const { draft, draftId } = useTextEditor()
+  return <output data-testid="draft">{`${draftId ?? 'new'}:${draft.title}`}</output>
+}
+
+function renderScope(props: { draftId: string | null; loaded?: LoadedDraft; page?: boolean }) {
+  const view = (next: typeof props) => (
+    <TextEditorProvider>
+      <StoreProbe />
+      <DraftRouteScope {...next}>
+        <DraftProbe />
+      </DraftRouteScope>
+    </TextEditorProvider>
+  )
+  const result = render(view(props))
+  return { ...result, rerenderWith: (next: typeof props) => result.rerender(view(next)) }
+}
+
+/** Types `title` into the new draft and lets its first save be applied: it is saved as `SAVED`. */
+async function saveNewDraft(title: string) {
+  const fake = createFakeSaving()
+  heldStore().enableSaving(fake.saving)
+  const session = heldStore().open(null)
+  act(() => {
+    session.updateDraft({ title })
+  })
+  await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
+  const call = fake.calls[0]
+  if (!call) throw new Error('The first save was not sent')
+  await act(() => call.answer(fake.applied(call.request)))
+  expect(session.getSnapshot().draftId).toBe(SAVED)
+}
+
+function loadedAt(id: string, revision: number, title = 'Stored'): LoadedDraft {
+  return {
+    id,
+    revision,
+    type: 'article',
+    title,
+    subtitle: '',
+    body: [],
+    bodyFormat: 1,
+    spaceId: null,
+    tags: [],
+    visibility: 'everyone',
+    rewardsEnabled: true,
+    coverAssetId: null,
+    media: [],
+  }
+}
+
+afterEach(() => {
+  vi.useRealTimers()
+  // The entries a test wrote must not reach the next one.
+  window.history.replaceState(null, '', '/')
+})
+
+describe('the new draft', () => {
+  test('at /create with nothing saved: shows the empty draft', () => {
+    setNavigation({ pathname: '/create' })
+    renderScope({ draftId: null, page: true })
+    expect(screen.getByTestId('draft').textContent).toBe('new:')
+  })
+
+  test('re-addressed to /create/<id> by its first save: the same session, not remounted', async () => {
+    vi.useFakeTimers()
+    setNavigation({ pathname: '/create' })
+    const view = renderScope({ draftId: null, page: true })
+    await saveNewDraft('Kept')
+    const before = screen.getByTestId('draft')
+
+    setNavigation({ pathname: `/create/${SAVED}` })
+    view.rerenderWith({ draftId: null, page: true })
+
+    expect(screen.getByTestId('draft')).toBe(before)
+    expect(before.textContent).toBe(`${SAVED}:Kept`)
+    expect(router.replace).not.toHaveBeenCalled()
+  })
+
+  test('back at /create after a save (the "+" link): starts an empty draft, keeps the saved one', async () => {
+    vi.useFakeTimers()
+    setNavigation({ pathname: '/create' })
+    const view = renderScope({ draftId: null, page: true })
+    await saveNewDraft('Saved one')
+    const saved = heldStore().get(null)
+
+    // The link pushes a new entry: it records no draft.
+    window.history.pushState(null, '', '/create')
+    setNavigation({ pathname: '/create' })
+    view.rerenderWith({ draftId: null, page: true })
+
+    expect(screen.getByTestId('draft').textContent).toBe('new:')
+    expect(heldStore().get(null)).not.toBe(saved)
+    expect(heldStore().get(SAVED)).toBe(saved)
+  })
+
+  test('at a draft address the store does not hold as the new draft: nothing editable; the page asks the server', () => {
+    setNavigation({ pathname: `/create/${SAVED}` })
+    renderScope({ draftId: null, page: true })
+
+    expect(screen.queryByTestId('draft')).toBeNull()
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith(window.location.href)
+  })
+
+  test('the same, in a slot: nothing editable, and only the page asks', () => {
+    setNavigation({ pathname: `/create/${SAVED}` })
+    renderScope({ draftId: null })
+
+    expect(screen.queryByTestId('draft')).toBeNull()
+    expect(router.replace).not.toHaveBeenCalled()
+  })
+})
+
+describe('Back or Forward to the /create entry a draft was written on', () => {
+  /**
+   * Saving as the app wires it for the history: the minted id is recorded in the entry the draft
+   * is written on (`DraftAutosave`'s `onMinted`). Here every session is the page's.
+   */
+  function enableSavingWithMarks() {
+    const fake = createFakeSaving()
+    fake.saving.onMinted = (_session, id) => {
+      markNewDraftEntry(id, window)
+    }
+    heldStore().enableSaving(fake.saving)
+    return fake
+  }
+
+  test('Next before the first save was answered, then Back: the draft, not an empty editor', async () => {
+    vi.useFakeTimers()
+    window.history.replaceState(null, '', '/create')
+    setNavigation({ pathname: '/create' })
+    const view = renderScope({ draftId: null, page: true })
+    const fake = enableSavingWithMarks()
+    act(() => {
+      heldStore().get(null)?.updateDraft({ title: 'Typed on /create' })
+    })
+    const entry: unknown = window.history.state
+    expect(entry).toMatchObject({ [NEW_DRAFT_MARK_KEY]: SAVED })
+
+    // Next pushes the publish step; the first save is answered there.
+    window.history.pushState(null, '', '/create/publish')
+    await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
+    const [call] = fake.calls
+    if (!call) throw new Error('expected the first save')
+    await act(() => call.answer(fake.applied(call.request)))
+
+    // Back: the entry still says /create.
+    window.history.replaceState(entry, '', '/create')
+    setNavigation({ pathname: '/create' })
+    view.rerenderWith({ draftId: null, page: true })
+    expect(window.location.pathname).toBe(`/create/${SAVED}`)
+    expect(router.replace).not.toHaveBeenCalled()
+
+    setNavigation({ pathname: `/create/${SAVED}` })
+    view.rerenderWith({ draftId: null, page: true })
+    expect(screen.getByTestId('draft').textContent).toBe(`${SAVED}:Typed on /create`)
+  })
+
+  test('Back before the answer: the same draft, as it is, at /create', () => {
+    vi.useFakeTimers()
+    window.history.replaceState(null, '', '/create')
+    setNavigation({ pathname: '/create' })
+    const view = renderScope({ draftId: null, page: true })
+    enableSavingWithMarks()
+    act(() => {
+      heldStore().get(null)?.updateDraft({ title: 'Not answered yet' })
+    })
+    const entry: unknown = window.history.state
+    window.history.pushState(null, '', '/create/publish')
+
+    window.history.replaceState(entry, '', '/create')
+    view.rerenderWith({ draftId: null, page: true })
+    expect(window.location.pathname).toBe('/create')
+    expect(screen.getByTestId('draft').textContent).toBe('new:Not answered yet')
+  })
+
+  test('a new layout (left for Home, then Back): the entry asks for the address of its draft', () => {
+    // The entry records a draft this store does not hold: the store is new.
+    window.history.replaceState({ [NEW_DRAFT_MARK_KEY]: SAVED }, '', '/create')
+    setNavigation({ pathname: '/create' })
+    const view = renderScope({ draftId: null, page: true })
+    expect(window.location.pathname).toBe(`/create/${SAVED}`)
+    expect(screen.queryByTestId('draft')).toBeNull()
+
+    // Then the server's rules for that address apply: here, the page asks the server.
+    setNavigation({ pathname: `/create/${SAVED}` })
+    view.rerenderWith({ draftId: null, page: true })
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith(window.location.href)
+  })
+
+  test('the "+" and a typed /create (an entry that records no draft): an empty new draft', async () => {
+    vi.useFakeTimers()
+    window.history.replaceState(null, '', '/create')
+    setNavigation({ pathname: '/create' })
+    const view = renderScope({ draftId: null, page: true })
+    await saveNewDraft('Saved one')
+    window.history.pushState(null, '', '/create')
+    view.rerenderWith({ draftId: null, page: true })
+    expect(screen.getByTestId('draft').textContent).toBe('new:')
+    expect(window.location.pathname).toBe('/create')
+  })
+})
+
+describe('a stored draft', () => {
+  test('no record of a save: loads the copy', () => {
+    const id = '01JFROUTE00000000000000010'
+    renderScope({ draftId: id, loaded: loadedAt(id, 2), page: true })
+    expect(screen.getByTestId('draft').textContent).toBe(`${id}:Stored`)
+  })
+
+  test('a copy older than a save this tab sent: nothing editable, read again, then load', async () => {
+    vi.useFakeTimers()
+    const id = '01JFROUTE00000000000000011'
+    const record = getSavedRevisions()
+    record.settle(id, 2)
+    record.markUnsettled(id)
+
+    const view = renderScope({ draftId: id, loaded: loadedAt(id, 2), page: true })
+    expect(screen.queryByTestId('draft')).toBeNull()
+
+    for (const delay of STALE_COPY_READ_DELAYS_MS) {
+      await act(() => vi.advanceTimersByTimeAsync(delay))
+      view.rerenderWith({ draftId: id, loaded: loadedAt(id, 2), page: true })
+    }
+    expect(router.refresh).toHaveBeenCalledTimes(STALE_COPY_READ_DELAYS_MS.length)
+
+    // The bound has passed: what the server has is loaded, and the tab's record follows it.
+    expect(screen.getByTestId('draft').textContent).toBe(`${id}:Stored`)
+    expect(record.get(id)).toEqual({ revision: 2, unsettled: false })
+  })
+
+  test('a newer copy arriving on a read again is loaded at once', async () => {
+    vi.useFakeTimers()
+    const id = '01JFROUTE00000000000000012'
+    const record = getSavedRevisions()
+    record.settle(id, 3)
+
+    const view = renderScope({ draftId: id, loaded: loadedAt(id, 2, 'Old'), page: true })
+    expect(screen.queryByTestId('draft')).toBeNull()
+    await act(() => vi.advanceTimersByTimeAsync(STALE_COPY_READ_DELAYS_MS[0]))
+    expect(router.refresh).toHaveBeenCalledOnce()
+
+    view.rerenderWith({ draftId: id, loaded: loadedAt(id, 3, 'New'), page: true })
+    expect(screen.getByTestId('draft').textContent).toBe(`${id}:New`)
+  })
+
+  test('a draft the store already holds is shown at once, whatever the record says', () => {
+    const id = '01JFROUTE00000000000000013'
+    const view = renderScope({ draftId: null, page: true })
+    heldStore().open(id, {
+      revision: 5,
+      read: () => ({
+        draft: { ...initialDraft, title: 'Held' },
+        revision: 5,
+        stored: { coverAssetId: null, media: [] },
+        bodyIssue: null,
+      }),
+    })
+    getSavedRevisions().settle(id, 9)
+
+    view.rerenderWith({ draftId: id, loaded: loadedAt(id, 5), page: true })
+    expect(screen.getByTestId('draft').textContent).toBe(`${id}:Held`)
+    expect(router.refresh).not.toHaveBeenCalled()
+  })
+})

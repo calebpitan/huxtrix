@@ -46,7 +46,8 @@ On a narrow window the right side is hidden. The card stays. The top bar is Canc
 
 ## Limits
 
-Save draft and Post do not store the post. The pictures are not stored either. A post holds at
-most 10. The post cannot hold a heading or a code block until you turn it into an article. Switching
-back to Post and changing the text drops the pictures that moved into the article. On a narrow
-window there is no feed preview and no Preview button. Nothing is saved on its own.
+The post's text saves itself as you write, like an article (see
+[Article editor](article-editor.md)). Post does not store the post yet, and the pictures are not
+saved with the draft. A post holds at most 10. The post cannot hold a heading or a code block until
+you turn it into an article. Switching back to Post and changing the text drops the pictures that
+moved into the article. On a narrow window there is no feed preview and no Preview button.

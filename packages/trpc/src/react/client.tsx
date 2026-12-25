@@ -2,28 +2,18 @@
 
 import React from 'react'
 
-import { getLogger } from '@hux/logger'
 import type { QueryClient } from '@tanstack/react-query'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { createTRPCClient, httpBatchLink, loggerLink } from '@trpc/client'
+import { createTRPCClient } from '@trpc/client'
 import { createTRPCContext } from '@trpc/tanstack-react-query'
 
-import superjson from 'superjson'
-
-import { TRPC_MAX_BATCH_SIZE } from '../limits'
 import type { AppRouter } from '../server/routers/app'
+import { createAppLinks } from './links'
 import { makeQueryClient } from './query-client'
 
-export const { TRPCProvider, useTRPC } = createTRPCContext<AppRouter>()
+export const { TRPCProvider, useTRPC, useTRPCClient } = createTRPCContext<AppRouter>()
 
 let browserQueryClient: QueryClient
-
-/**
- * Where the browser sends API calls: a path on the page's own origin, never a host. The server
- * mounts the API at the same path, in two other places: the route folder `app/api/trpc/[trpc]` and
- * its `endpoint` in `apps/www/src/app/api/trpc/[trpc]/route.ts`.
- */
-const TRPC_PATH = '/api/trpc'
 
 function getQueryClient() {
   if (typeof window === 'undefined') {
@@ -54,31 +44,7 @@ export function TRPCReactProvider({ children }: TRPCReactProviderProps) {
   //       render if it suspends and there is no boundary
   const queryClient = getQueryClient()
   const [trpcClient] = React.useState(() =>
-    createTRPCClient<AppRouter>({
-      links: [
-        loggerLink({
-          enabled: () => process.env.NODE_ENV === 'development',
-          logger(event) {
-            const log = getLogger()
-            const fields = { path: event.path, type: event.type, direction: event.direction }
-            if (event.direction === 'down' && event.result instanceof Error) {
-              log.error('tRPC client request failed', event.result, fields)
-              return
-            }
-            log.debug('tRPC client request', {
-              ...fields,
-              elapsedMs: event.direction === 'down' ? event.elapsedMs : undefined,
-            })
-          },
-        }),
-        httpBatchLink({
-          transformer: superjson,
-          url: TRPC_PATH,
-          // The server refuses a larger batch; the link splits one instead.
-          maxItems: TRPC_MAX_BATCH_SIZE,
-        }),
-      ],
-    }),
+    createTRPCClient<AppRouter>({ links: createAppLinks() }),
   )
 
   return (

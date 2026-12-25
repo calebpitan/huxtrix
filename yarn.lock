@@ -2645,6 +2645,7 @@ __metadata:
     server-only: "npm:^0.0.1"
     tailwind-merge: "npm:^3.3.0"
     tailwind-scrollbar-hide: "npm:^4.0.0"
+    ulid: "npm:^3.0.1"
     zod: "npm:^4.6.7"
   languageName: unknown
   linkType: soft

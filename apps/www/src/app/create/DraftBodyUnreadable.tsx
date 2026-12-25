@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 
 import { useTextEditor } from '@/compositions/editor/TextEditorProvider'
+import { isDraftOpenable } from '@/compositions/editor/draft-store'
 
 import { rememberDraftsReturn } from './drafts-return'
 
@@ -12,10 +13,11 @@ import { rememberDraftsReturn } from './drafts-return'
  * (`bodyIssue` is set) is inert: the page shows {@link DraftBodyUnreadable} and offers only the way
  * out, because every other control (the type switch, Preview, Save draft, Next, Post, Publish, the
  * space chooser, the publish form) could write over a body this page never read. Every create
- * control reads it here, so the rule is decided once.
+ * control reads it here, and the store's save paths read the same `isDraftOpenable`, so the rule
+ * is decided once.
  */
 export function useDraftOpenable() {
-  return useTextEditor().bodyIssue === null
+  return isDraftOpenable(useTextEditor())
 }
 
 export interface DraftBodyUnreadableProps {

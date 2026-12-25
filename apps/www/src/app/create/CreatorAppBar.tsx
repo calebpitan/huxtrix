@@ -11,8 +11,9 @@ import { useTextEditor } from '@/compositions/editor/TextEditorProvider'
 import { useDraftOpenable } from './DraftBodyUnreadable'
 import { DraftsLink } from './DraftsLink'
 import { ConfirmPostDialog } from './confirm-post-dialog'
-import { createPaths, createRouteOf } from './paths'
+import { createRouteOf } from './paths'
 import { usePublishRequest } from './publish/request'
+import { useDraftPaths } from './use-draft-paths'
 
 /**
  * The create routes' app bar: Cancel or Back, and Next, Post or Publish. A draft the page cannot
@@ -29,7 +30,7 @@ export function CreatorAppBar() {
   const onCreate = route?.step === 'edit'
   const onPublish = route?.step === 'publish'
   const primaryIsPost = onCreate && editor.draft.type === 'post'
-  const paths = createPaths(editor.scopeKey)
+  const paths = useDraftPaths()
   const openable = useDraftOpenable()
 
   const handleLeading = useCallback(() => {

@@ -16,9 +16,10 @@ A post draft calls `router.replace('/create')` in a layout effect and renders no
 does not paint.
 
 [`PublishHeader`](../../apps/www/src/app/create/publish/header.tsx) is `hidden` below `lg`, the same
-breakpoint as the create header. Back to editing routes to `/create`. Draft saved is the provider’s
-`saved` snapshot: a green dot and those words, with no word count, and only while the live draft
-still matches the last save.
+breakpoint as the create header. Back to editing routes to the draft's address
+(`useDraftPaths().edit`). Draft saved is the session's save status, as in the editor's header: a
+green dot and those words, with no word count, only while the server holds everything on the page
+(see [Drafts](drafts.md), "Autosave").
 [`SaveDraftButton`](../../apps/www/src/app/create/save-draft-button.tsx) is the same control as on
 `/create`. Publish stays enabled and calls `requestPublish()`.
 

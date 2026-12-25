@@ -34,6 +34,7 @@ something that person can see or do. A technical development feature does not ge
 - [Drafts](user/drafts.md)
 - [Short post](user/short-post.md)
 - [Publish](user/publish.md)
+- [Drafts](user/drafts.md)
 - [Reading a post](user/posts.md)
 - [Profile](user/profile.md)
 - [Navigation](user/navigation.md)
