@@ -8,6 +8,13 @@
  * first change to a saved field, and only then. A session whose stored body could not be opened
  * never makes one, so nothing ever saves it.
  */
+import {
+  type KeptCopyFields,
+  type SavedCopy,
+  confirmedOfCopy,
+  copyMatches,
+  readSavedCopy,
+} from './conflict-copy'
 import { type DraftBody, draftBodiesEqual, draftBodyNodes } from './draft-body'
 import {
   DraftSaveQueue,
@@ -95,6 +102,12 @@ export interface DraftSessionSnapshot {
   readonly bodyIssue: DraftBodyIssue | null
   /** The save queue's status, or `null` while the session has no queue (nothing changed yet). */
   readonly save: DraftSaveStatus | null
+  /**
+   * Raised each time the session's draft is replaced by a copy (`replaceWithCopy`, `loadSilently`),
+   * and never on an edit. The editors read their value once, so they are keyed by it: a new value
+   * is a new editor.
+   */
+  readonly contentEpoch: number
 }
 
 export const initialDraft: Draft = {
@@ -157,6 +170,7 @@ function snapshotFrom(draftId: string | null, copy: DraftCopy | undefined): Draf
       stored: NO_STORED_ASSETS,
       bodyIssue: null,
       save: null,
+      contentEpoch: 0,
     }
   }
   return {
@@ -169,6 +183,7 @@ function snapshotFrom(draftId: string | null, copy: DraftCopy | undefined): Draf
     stored: copy.stored,
     bodyIssue: copy.bodyIssue,
     save: null,
+    contentEpoch: 0,
   }
 }
 
@@ -313,13 +328,19 @@ interface SessionHost {
   saving(): DraftSaving | null
   created(session: DraftSession, id: string): void
   saved(session: DraftSession, answer: SavedAnswer): void
+  /** The session now shows what the server holds at `event.revision`, with no save of its own */
+  replaced(event: DraftSavedEvent): void
 }
 
 const NO_HOST: SessionHost = {
   saving: () => null,
   created: () => undefined,
   saved: () => undefined,
+  replaced: () => undefined,
 }
+
+/** What a choice in the conflict dialog answers: done, or why not, as a flush answers. */
+export type ConflictChoiceResult = { ok: true } | Exclude<FlushResult, { ok: true }>
 
 /**
  * One draft held in memory: an external store for `useSyncExternalStore`, with the writers the
@@ -342,6 +363,8 @@ export class DraftSession {
 
   private host: SessionHost
   private queue: DraftSaveQueue | null = null
+  /** The conflict copy last compared with the draft (`settleMatchingConflict`) */
+  private comparedConflict: unknown = undefined
   /** `pauseQueue` was called: a queue made meanwhile starts paused */
   private paused = false
   private unsubscribeQueue: (() => void) | undefined
@@ -575,8 +598,82 @@ export class DraftSession {
     const queue = this.queue
     if (!queue) return
     const save = queue.getStatus()
+    if (this.settleMatchingConflict(queue, save)) return
     // Settled: what the editor holds is what the server holds, for every saved field.
     this.set(save.unsaved ? { save } : { save, savedDraft: snapshotDraft(this.draftRef.current) })
+  }
+
+  /**
+   * A conflict whose saved copy holds exactly what this draft holds (two tabs made the same change,
+   * or a recovered copy that had landed) has nothing to choose between: the queue is rebased on the
+   * copy at once, the record reset, and no dialog shows. Answers whether it did that.
+   */
+  private settleMatchingConflict(queue: DraftSaveQueue, save: DraftSaveStatus): boolean {
+    if (save.phase !== 'stopped' || save.reason !== 'conflict') return false
+    if (save.conflict === this.comparedConflict) return false
+    this.comparedConflict = save.conflict
+    const copy = readSavedCopy(save.conflict)
+    const saving = this.host.saving()
+    if (!copy || !saving) return false
+    const draft = this.draftRef.current
+    const limits = saving.limits.bodyLimits
+    if (!copyMatches(savedFieldsOf(draft), bodyNodes(draft.body), copy, limits)) return false
+    this.rebaseNow(queue, copy, saving)
+    // Nothing differs: the flush finds nothing to send, and marks the draft saved.
+    void queue.flush()
+    return true
+  }
+
+  /** Makes `copy` what the queue builds on; the next save sends what differs, on its revision. */
+  private rebaseNow(queue: DraftSaveQueue, copy: SavedCopy, saving: DraftSaving) {
+    queue.rebase({
+      revision: copy.revision,
+      confirmed: confirmedOfCopy(copy, saving.limits.bodyLimits),
+    })
+    saving.record?.reset(copy.id, copy.revision)
+    this.set({ revision: copy.revision })
+  }
+
+  /**
+   * "Keep this version" (#72): the saved copy becomes what the queue builds on, and what this draft
+   * holds is saved over it, as an ordinary save: only what differs, on the copy's revision. Waits
+   * for a request in flight first. Answers as the flush does: a second conflict stops the queue
+   * again, with the newer copy.
+   */
+  async keepThisVersion(copy: SavedCopy): Promise<ConflictChoiceResult> {
+    const queue = this.saveQueue
+    const saving = this.host.saving()
+    if (!queue || !saving) return { ok: false, reason: 'disposed' }
+    await queue.whenIdle()
+    if (this.queue !== queue) return { ok: false, reason: 'disposed' }
+    // Once rebased (a first try that failed) or saved past the copy, this is a plain flush: a
+    // second rebase would take back what the server confirmed since.
+    if (queue.revision < copy.revision) this.rebaseNow(queue, copy, saving)
+    const result = await queue.flush()
+    return result.ok ? { ok: true } : result
+  }
+
+  /**
+   * "Use the saved copy" (#72): the session's draft becomes `copy`, as a fresh load of it would be
+   * (a body this editor cannot open gives the unreadable notice, and nothing saves over it). The
+   * queue goes, as for `loadSilently`; the next change makes one based on the copy. Nothing is
+   * sent. The tab's record and the drafts lists learn the copy's revision.
+   */
+  async replaceWithCopy(copy: DraftCopy, savedAt: Date): Promise<void> {
+    await this.whenIdle()
+    const { draftId } = this.snapshot
+    this.takeCopy(copy)
+    for (const listener of this.listeners) listener()
+    if (draftId === null) return
+    this.host.saving()?.record?.reset(draftId, copy.revision)
+    this.host.replaced({
+      id: draftId,
+      revision: copy.revision,
+      created: false,
+      title: copy.draft.title,
+      type: copy.draft.type,
+      savedAt,
+    })
   }
 
   readonly subscribe = (listener: () => void) => {
@@ -650,12 +747,19 @@ export class DraftSession {
   loadSilently(copy: DraftCopy) {
     // Only called while nothing is unsaved: the queue holds nothing, and the next change makes a
     // queue confirmed at the copy's revision.
+    this.takeCopy(copy)
+  }
+
+  /** The one way a session's draft is replaced by a copy: `contentEpoch` is raised. Notifies no one. */
+  private takeCopy(copy: DraftCopy) {
     this.storing?.abort()
     this.unsubscribeQueue?.()
     this.unsubscribeQueue = undefined
     this.queue?.dispose()
     this.queue = null
-    this.snapshot = snapshotFrom(this.snapshot.draftId, copy)
+    this.comparedConflict = undefined
+    const contentEpoch = this.snapshot.contentEpoch + 1
+    this.snapshot = { ...snapshotFrom(this.snapshot.draftId, copy), contentEpoch }
     this.draftRef.current = this.snapshot.draft
   }
 
@@ -663,6 +767,22 @@ export class DraftSession {
     this.snapshot = { ...this.snapshot, ...partial }
     for (const listener of this.listeners) listener()
   }
+}
+
+/**
+ * Stores `session` (its first save), answering as a flush does: once it is stored, or at once when
+ * the save failed, went offline or was refused. A failed save is left to the queue, which retries
+ * the same request; calling this again sends that request now.
+ */
+async function storeOrReport(
+  session: DraftSession,
+  timeoutMs: number,
+): Promise<ConflictChoiceResult> {
+  // Makes the queue and asks for the first save; the flush below reports how it went.
+  session.ensureStored().catch(() => undefined)
+  const result = await session.flush({ timeoutMs })
+  if (!result.ok) return result
+  return result.revision >= 1 ? { ok: true } : { ok: false, reason: 'disposed' }
 }
 
 /**
@@ -731,16 +851,82 @@ export class DraftStore {
       this.saving?.onCreated?.(session, id)
     },
     saved: (_session, answer) => {
-      const event: DraftSavedEvent = {
+      this.announceSaved({
         id: answer.id,
         revision: answer.revision,
         created: answer.created,
         title: answer.confirmed.title,
         type: answer.confirmed.type,
         savedAt: answer.savedAt,
-      }
-      for (const listener of [...this.savedListeners]) listener(event)
+      })
     },
+    replaced: (event) => {
+      this.announceSaved(event)
+    },
+  }
+
+  private announceSaved(event: DraftSavedEvent) {
+    for (const listener of [...this.savedListeners]) listener(event)
+  }
+
+  /** The copies "Keep both" made, by the session whose conflict they answer */
+  private readonly keptCopies = new WeakMap<
+    DraftSession,
+    { revision: number; copy: DraftSession; stored: boolean }
+  >()
+
+  /**
+   * "Keep both" (#72): this draft keeps what this device holds, and the saved copy becomes a new
+   * draft. Step 1 is one first save of `fields` at a new id, through a session no scope shows and
+   * the store does not hold (its save id is the same across retries, and its first save is the
+   * store's `created` event); step 2 is `keepThisVersion`. The copy made for a revision is
+   * remembered until both steps are done, so trying again after step 2 failed makes no second copy.
+   * A refusal of step 1 leaves nothing behind, and nothing of the original was written.
+   */
+  async keepBoth(
+    session: DraftSession,
+    copy: SavedCopy,
+    fields: KeptCopyFields,
+    options: { timeoutMs?: number } = {},
+  ): Promise<ConflictChoiceResult & { copyId?: string }> {
+    const saving = this.saving
+    if (!saving) return { ok: false, reason: 'disposed' }
+
+    let kept = this.keptCopies.get(session)
+    if (kept && kept.revision !== copy.revision) {
+      if (!kept.stored) kept.copy.disposeQueue()
+      kept = undefined
+    }
+    if (!kept) {
+      const id = saving.newDraftId()
+      const draft: Draft = { ...initialDraft, ...fields, tags: [...fields.tags] }
+      const copySession = new DraftSession(
+        id,
+        { draft, revision: 0, stored: NO_STORED_ASSETS, bodyIssue: null },
+        this.host,
+      )
+      kept = { revision: copy.revision, copy: copySession, stored: false }
+      this.keptCopies.set(session, kept)
+    }
+
+    const copyId = kept.copy.key ?? undefined
+    if (!kept.stored) {
+      const first = await storeOrReport(kept.copy, options.timeoutMs ?? REQUEST_TIMEOUT_MS)
+      if (!first.ok) {
+        // Refused: nothing was applied, so the next try starts again with a new save.
+        if (first.reason === 'stopped') {
+          kept.copy.disposeQueue()
+          this.keptCopies.delete(session)
+        }
+        return first
+      }
+      kept.stored = true
+      kept.copy.disposeQueue()
+    }
+
+    const second = await session.keepThisVersion(copy)
+    if (second.ok) this.keptCopies.delete(session)
+    return { ...second, copyId }
   }
 
   /**

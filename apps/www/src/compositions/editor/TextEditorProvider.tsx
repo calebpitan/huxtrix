@@ -46,6 +46,11 @@ export interface TextEditorContextType {
   bodyIssue: DraftBodyIssue | null
   /** The key the scope was opened with. Editor ids are built from it, never from `draftId`. */
   scopeKey: DraftKey
+  /**
+   * Raised each time the draft is replaced by a copy (the conflict's "Use the saved copy"), never
+   * on an edit. The editors read their value once, so they are keyed by it.
+   */
+  contentEpoch: number
 }
 
 type Events = keyof EventHandlerMap

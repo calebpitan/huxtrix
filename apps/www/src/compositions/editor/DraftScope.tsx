@@ -99,6 +99,7 @@ function DraftScopeSession({ draftId, loaded, initial, page = false, children }:
       revision: snapshot.revision,
       bodyIssue: snapshot.bodyIssue,
       scopeKey: draftId,
+      contentEpoch: snapshot.contentEpoch,
     }),
     [controller, draftId, session, snapshot],
   )

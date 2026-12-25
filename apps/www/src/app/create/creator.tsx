@@ -37,10 +37,11 @@ export function PostCreator() {
       <SaveAlert />
       <SaveAnnouncer />
       <div className="min-h-0 flex-1">
+        {/* Keyed by the content epoch: a draft replaced by a copy is a new editor with its value. */}
         {editor.draft.type === 'post' ? (
-          <PostComposer />
+          <PostComposer key={editor.contentEpoch} />
         ) : (
-          <ArticleEditor onChange={(value) => editor.setContent(value)} />
+          <ArticleEditor key={editor.contentEpoch} onChange={(value) => editor.setContent(value)} />
         )}
       </div>
     </div>
