@@ -600,7 +600,10 @@ guard's index), and moves its URL to the new address with the same tree, so `use
 it, and every later router state writes it again. No navigation, no remount: the caret stays.
 Passing Next's keys through would skip Next's update, and the next router state would put `/create`
 back. Only the session the page shows changes the address. The create routes build their links from
-the session's id when it has one (`createPaths(draftId ?? scopeKey)`).
+the session's id when it has one (`createPaths(draftId ?? scopeKey)`). When the answer comes while
+the location is another entry (Back with the leave prompt open: the guard restores the entry only
+when the author stays), `DraftAutosave` keeps the id and addresses the entry on the next `popstate`
+whose entry records that id (`hux:newDraft`), never another entry.
 
 **Which session a route shows**
 ([`DraftRouteScope`](../../apps/www/src/app/create/DraftRouteScope.tsx), which every create page and
@@ -700,12 +703,16 @@ attempt with no failure before it). So the header, the notice, the announcer, th
 (`sendBlocked`, a link click as much as Cancel) and `beforeunload` (`leaveRisk`) all read it as
 failed while a retry hangs for up to `REQUEST_TIMEOUT_MS`. `DraftSaveStatus.trouble` (`failed`,
 `offline`, `stopped`, or absent) says the same with offline kept across a reconnect's first attempt;
-the notice and the announcer read it. A `flush()` during the attempt answers its outcome.
+the notice and the announcer read it. A `flush()` during the attempt answers its outcome. There is
+no trouble when nothing is unsaved and the browser is online: a change reverted while offline (or
+any other way the queue becomes clean without a confirmed save) clears it, and the next attempt is
+`saving`.
 
 **One live region.** [`SaveAnnouncer`](../../apps/www/src/app/create/SaveAnnouncer.tsx), a hidden
 `role="status"` beside the notice, says the notice's narrow message once when saving runs into
-trouble (failed and offline count as one), once for a stop, and `SAVED_AGAIN_ANNOUNCEMENT` once when
-a save is confirmed after trouble. Typing, a save that works, and a retry say nothing. The status
+trouble (failed and offline count as one), once for a stop, and `SAVED_AGAIN_ANNOUNCEMENT` the first
+time the phase is `saved` after trouble, also when the trouble cleared a moment before (a retry
+saved while a newer change waited). Typing, a save that works, and a retry say nothing. The status
 lines and the notice are not live regions, and the notice stays the same node from the first failure
 until a save succeeds. [`SaveAlert`](../../apps/www/src/app/create/SaveAlert.tsx), under both
 headers, says why saving stopped at every width, with Try again for a stop the author can lift, a

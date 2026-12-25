@@ -130,3 +130,34 @@ test('the layout unmounts: unsaved drafts are sent at once, retried for the wind
   expect(trpc.callsTo('draft.save')).toHaveLength(sent)
   expect(session?.saveQueue).toBeNull()
 })
+
+test('saved while Back had left the entry (the leave prompt open): addressed once the entry is back, never another', async () => {
+  const { trpc } = renderAutosave()
+  act(() => {
+    heldStore().get(null)?.updateDraft({ title: 'Typed, then Back' })
+  })
+  const entry: unknown = window.history.state
+  await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
+  const [save] = trpc.callsTo('draft.save')
+  const input = save?.input as { id: string }
+
+  // Back: the location is the previous entry while the prompt is open.
+  window.history.replaceState({ other: true }, '', '/')
+  await act(async () => {
+    save?.resolve({ status: 'applied', id: input.id, revision: 1 })
+    await vi.advanceTimersByTimeAsync(0)
+  })
+  expect(window.location.pathname).toBe('/')
+
+  // Another /create entry pops in first (it records no draft): left alone.
+  window.history.replaceState(null, '', '/create')
+  window.dispatchEvent(new PopStateEvent('popstate', { state: null }))
+  await act(() => vi.advanceTimersByTimeAsync(0))
+  expect(window.location.pathname).toBe('/create')
+
+  // The author stays: the guard restores the draft's entry.
+  window.history.replaceState(entry, '', '/create')
+  window.dispatchEvent(new PopStateEvent('popstate', { state: entry }))
+  await act(() => vi.advanceTimersByTimeAsync(0))
+  expect(window.location.pathname).toBe(`/create/${input.id}`)
+})

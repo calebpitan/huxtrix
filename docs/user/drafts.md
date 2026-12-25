@@ -20,8 +20,8 @@ Save draft, in the header, saves every draft you have open in Create at once.
 An article's header shows Saving… while a save is on its way, Saved, with a green dot, while what
 you see is what is stored, and Could not save when a save failed, you are offline, or saving
 stopped. Once a save has failed, it keeps saying Could not save while the page tries again, until a
-save gets through. A short post shows nothing while saving works, and Could not save when it does
-not.
+save gets through, or, offline, until you undo the change before it could be sent. A short post
+shows nothing while saving works, and Could not save when it does not.
 
 When saving stops, a notice under the header says why: the draft is too long, it was changed
 elsewhere, it was deleted or published, or you were signed out. When you were signed out, Sign in
