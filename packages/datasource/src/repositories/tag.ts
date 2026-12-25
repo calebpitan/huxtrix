@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 
 import { TagEntity, TagEntityMapper } from '../entities/tag'
 import { TagDict, TagModel } from '../schema/tag/model'
@@ -14,6 +14,13 @@ const LOAD_OPTIONS = {} as const satisfies LoadOptions<'tag'>
  * slug never holds U+10FFFF, which is not a letter, a mark, or a digit.
  */
 const RANGE_END = '\u{10FFFF}'
+
+const encoder = new TextEncoder()
+
+/** Byte order of the UTF-8 spelling, the order `text_pattern_ops` keeps `uq_tags_slug` in. */
+function byteOrder(a: string, b: string): number {
+  return Buffer.compare(encoder.encode(a), encoder.encode(b))
+}
 
 /** Repository for the tag catalog. */
 export class TagRepository<S extends DatabaseSession> extends RepositoryFactory(
@@ -54,6 +61,35 @@ export class TagRepository<S extends DatabaseSession> extends RepositoryFactory(
       )
       .orderBy(sql`${table.slug} USING ~<~`)
       .limit(limit)
+  }
+
+  /**
+   * For publish: the tags with these slugs, made where missing, in the order given. A slug is what
+   * `normalizeTag` returns; a new tag's name is its slug. A soft-deleted tag is reused as it is.
+   *
+   * The missing ones are inserted in one statement, sorted by slug in byte order, with `ON
+   * CONFLICT (slug) DO NOTHING`. Two publishes that make the same new tags therefore take their
+   * index entries in the same order whatever order their authors typed them in: the second waits
+   * for the first and inserts nothing, and neither deadlocks. Served by `uq_tags_slug`.
+   */
+  async ensure(slugs: readonly string[]): Promise<TagEntity[]> {
+    const unique = [...new Set(slugs)]
+    if (unique.length === 0) return []
+    const table = TagModel.table
+
+    const sorted = [...unique].sort(byteOrder)
+    await this.session
+      .insert(table)
+      .values(sorted.map((slug) => ({ slug, name: slug })))
+      .onConflictDoNothing({ target: table.slug })
+
+    const rows = await this.session.select().from(table).where(inArray(table.slug, unique))
+    const bySlug = new Map(rows.map((row) => [row.slug, TagEntityMapper.from(row)]))
+    return unique.map((slug) => {
+      const tag = bySlug.get(slug)
+      if (!tag) throw new Error(`TagRepository.ensure: no row for ${slug} after the insert`)
+      return tag
+    })
   }
 
   /** The tag with this slug, or undefined. */

@@ -4,8 +4,9 @@
 
 A published post is read at `/<username>/<segment>`: an article at `/<username>/<slug>`, a short
 post at `/<username>/<ID>`. This file covers how one is read, who may read it, how its body is drawn
-safely, and what each refusal answers. Publishing is in [Publish](publish.md); the tables are in
-[Drafts, posts, and assets](drafts.md).
+safely, and what each refusal answers. A post is created by `post.publish` from a draft: a new id,
+the draft's body as it was, and for an article a slug of the title and eight random characters; see
+[Publish](publish.md). The tables are in [Drafts, posts, and assets](drafts.md).
 
 ## Implementation
 
@@ -109,9 +110,11 @@ Plate's static renderer. Equations go through `katexHtml`
   shared links converge on one address, and `alternates.canonical` names it.
 - **A slug, once published, is the address.** Nothing changes a published post's slug; a later
   ticket that lets an author edit one must keep the old address answering with a 308.
-- **A slug never equals `edit`, and never looks like an id.** For #78: a slug only holds `[a-z0-9-]`
-  (`ck_posts_slug_format`), so it never matches an upper-case id; it must also never be `edit`,
-  which is the profile editor's segment.
+- **A slug never equals `edit`, and never looks like an id.** A slug only holds `[a-z0-9-]`
+  (`ck_posts_slug_format`) and always ends in `-` and eight characters (`articleSlug`), so it is
+  never an id in either case, nor `edit`, the profile editor's segment.
+  `[username]/slug-segments.test.ts` walks the route folders for any other segment a slug could
+  match.
 - **Members-only is a 403, not a 404.** The reader learns the post exists and why they cannot see
   it, which the 403 page explains with Sign in or Switch account.
 - **The read is shared, not repeated.** React's `cache` keys it by the decoded segments, so the
@@ -160,9 +163,6 @@ draws it again. The budgets in `packages/content/src/body/limits.ts` bound that 
 
 ### Other limits
 
-- An author's members-only article whose slug equals the lower-case id of their own public short
-  post answers 403 at that address, since the slug wins; the upper-case id still reads the short
-  post.
 - The username is exact case and has no `@`, as on the profile page: `/Ada/<slug>` and
   `/@ada/<slug>` are the profile 404. A case-insensitive lookup with a redirect, for both routes, is
   a follow-up.

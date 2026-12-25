@@ -9,6 +9,7 @@ import { AppBarPortal, TopBarContent } from '@/compositions/appbar'
 import { useTextEditor } from '@/compositions/editor/TextEditorProvider'
 
 import { useDraftOpenable } from './DraftBodyUnreadable'
+import { DraftsLink } from './DraftsLink'
 import { ConfirmPostDialog } from './confirm-post-dialog'
 import { createRouteOf } from './paths'
 import { usePublishRequest } from './publish/request'
@@ -72,6 +73,8 @@ export function CreatorAppBar() {
           <Button className="text-base" variant="link" onClick={handleLeading}>
             {onPublish ? 'Back' : 'Cancel'}
           </Button>
+
+          {onCreate && openable && <DraftsLink />}
 
           {openable && (
             <Button

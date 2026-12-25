@@ -164,37 +164,50 @@ export function getSavedRevisions(): SavedRevisions {
 
 /**
  * How long a page waits for a newer copy than the one it was handed, as the delays before each
- * read again. About 2 s in all, whoever would settle the record: after a reload no queue in the
- * page will ever settle it, and a save that keeps failing after the author left may never.
+ * read again (three reads, the last sent 2 s in), then `STALE_COPY_ANSWER_WAIT_MS` for the last
+ * read's answer. At most 3 s in all, whoever would settle the record: after a reload no queue in
+ * the page will ever settle it, and a save that keeps failing after the author left may never.
  */
 export const STALE_COPY_READ_DELAYS_MS = [400, 600, 1_000] as const
+
+/**
+ * How long a page waits for the answer to its last read again (`router.refresh` gives no promise
+ * to wait on). The wait ends early when the answer comes, so a newer copy it brings is loaded.
+ */
+export const STALE_COPY_ANSWER_WAIT_MS = 1_000
 
 export type CopyDecision =
   /** Load the copy */
   | { kind: 'load' }
   /** Do not load it yet: read the draft again after `delayMs` */
   | { kind: 'read-again'; delayMs: number }
+  /** The last read is sent: wait for its answer, at most `delayMs`, with no read after it */
+  | { kind: 'await-answer'; delayMs: number }
   /** The bound has passed: load what the server has, and make it what the tab knows */
   | { kind: 'load-and-reset' }
 
 /**
  * Whether a page may load a server copy of a draft at `copyRevision` (0 when the server holds no
- * row), given the tab's record of it and how many times it has read the draft again already.
+ * row), given the tab's record of it, how many times it has read the draft again already, and
+ * whether the last read has been answered (or its wait has ended).
  *
  * - No record, or a settled record the copy is not older than: load.
  * - An unsettled record: only a copy newer than the recorded revision can hold the unanswered save.
- * - Otherwise read again, at most `STALE_COPY_READ_DELAYS_MS.length` times, then load anyway.
+ * - Otherwise read again, at most `STALE_COPY_READ_DELAYS_MS.length` times, wait for the last
+ *   read's answer, then load anyway.
  */
 export function decideCopy(
   record: SavedRevision | undefined,
   copyRevision: number,
   readsSoFar: number,
+  lastAnswered = false,
 ): CopyDecision {
   if (!record) return { kind: 'load' }
   if (!record.unsettled && copyRevision >= record.revision) return { kind: 'load' }
   if (record.unsettled && copyRevision > record.revision) return { kind: 'load-and-reset' }
 
   const delayMs = STALE_COPY_READ_DELAYS_MS[readsSoFar]
-  if (delayMs === undefined) return { kind: 'load-and-reset' }
-  return { kind: 'read-again', delayMs }
+  if (delayMs !== undefined) return { kind: 'read-again', delayMs }
+  if (!lastAnswered) return { kind: 'await-answer', delayMs: STALE_COPY_ANSWER_WAIT_MS }
+  return { kind: 'load-and-reset' }
 }

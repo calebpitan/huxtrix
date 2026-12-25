@@ -9,7 +9,7 @@ import { Effect, Exit, ManagedRuntime } from 'effect'
 import { DatabaseDep } from '../services/injection'
 import { Context, createContext, createContextInner } from './createContext'
 import { SessionServices, createSessionContext } from './createRuntime'
-import { errorReasonOf } from './errors/reasons'
+import { errorReasonOf, publishProblemsOf } from './errors/reasons'
 import { describeFailure, safeInputAnswer } from './failureLog'
 import { mapEffectError } from './mapEffectError'
 import { type ProcedureMeta, completedLogLevel, runsInTransaction } from './meta'
@@ -71,7 +71,12 @@ const t = initTRPC
     errorFormatter({ shape, error }) {
       // A refused input's message is zod's issue list, whose paths can hold the caller's text.
       const { message, stack } = safeInputAnswer(error, shape.message, shape.data.stack)
-      const data = { ...shape.data, reason: errorReasonOf(error) }
+      const data = {
+        ...shape.data,
+        reason: errorReasonOf(error),
+        // Codes only: a refused publish's problems, each from a closed list. Null otherwise.
+        problems: publishProblemsOf(error),
+      }
       if (stack === undefined) delete data.stack
       else data.stack = stack
       return { ...shape, message, data }

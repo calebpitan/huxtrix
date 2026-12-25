@@ -31,7 +31,7 @@ const singleParagraphPlugin = createPlatePlugin({
   },
 }))
 
-const PostComposerKit = [
+export const PostComposerKit = [
   ParagraphPlugin.withComponent(ParagraphElement),
   CodePlugin.configure({
     node: { component: CodeLeaf },

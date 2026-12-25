@@ -104,7 +104,8 @@ the home page.
   section you are writing in is marked in that line, and its words are stronger. Clicking a heading
   moves the cursor there and brings that heading into view. With no headings it says “No headings
   yet”.
-- Drafts says “No drafts yet”.
+- Drafts lists your three most recently edited drafts, other than the one you are writing, with when
+  each was last edited. Click one to open it. View all opens every draft; see [Drafts](drafts.md).
 
 Preview, Save draft, and Next stay in the column header.
 
@@ -134,5 +135,4 @@ draft yet. A draft that was never saved cannot upload its cover or pictures yet:
 the draft, then retry to upload this image." Pictures have no alt text or caption. If a draft's
 writing cannot be opened, nothing you change in that draft is saved. Choosing Post opens the short
 post composer. This side panel is replaced by the short post panel on a wide window. The publish
-page is described in [Publish](publish.md). Drafts are not listed. On a narrow window the panel is
-hidden.
+page is described in [Publish](publish.md). On a narrow window the panel is hidden.

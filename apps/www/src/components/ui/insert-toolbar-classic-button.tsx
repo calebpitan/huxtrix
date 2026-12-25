@@ -45,6 +45,10 @@ interface Item {
   icon: React.ReactNode;
   value: string;
   onSelect: (editor: PlateEditor, value: string) => void;
+  /**
+   * `false` for an entry that opens an input of its own, which takes focus from the editor. Such an
+   * entry runs only once the menu has gone, so that the closing menu cannot take focus from it.
+   */
   focusEditor?: boolean;
   label?: string;
 }
@@ -155,6 +159,7 @@ export const insertMenuGroups: Group[] = [
     group: 'Inline',
     items: [
       {
+        focusEditor: false,
         icon: <Link2Icon />,
         label: 'Link',
         value: KEYS.link,
@@ -182,16 +187,18 @@ export function InsertToolbarButton(props: DropdownMenuProps) {
 
   const handleInsertEntry = (item: Item) => {
     chosenRef.current = item;
-    item.onSelect(editor, item.value);
+    if (item.focusEditor !== false) item.onSelect(editor, item.value);
   };
 
   // A closing menu shrinks away under the pointer, and Radix then focuses the menu content just
-  // before it unmounts. Focus the editor only once the menu has gone, as Turn into does, unless the
-  // entry opened something that keeps its own focus.
+  // before it unmounts. Focus the editor only once the menu has gone, as Turn into does. An entry
+  // with an input of its own runs then, from the editor's selection, so its input keeps focus.
   const handleFocusAfterClose = (event: Event) => {
     event.preventDefault();
-    if (chosenRef.current?.focusEditor !== false) editor.tf.focus();
+    const chosen = chosenRef.current;
     chosenRef.current = null;
+    editor.tf.focus();
+    if (chosen?.focusEditor === false) chosen.onSelect(editor, chosen.value);
   };
 
   return (

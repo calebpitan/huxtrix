@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 
 import { expect, test, vi } from 'vitest'
 
@@ -6,9 +6,10 @@ import { DraftScope } from '@/compositions/editor/DraftScope'
 import { TextEditorProvider } from '@/compositions/editor/TextEditorProvider'
 import type { LoadedDraft } from '@/compositions/editor/loaded-draft'
 
-import { mockNextNavigation } from '../../../test/next-navigation'
+import { mockNextNavigation, setNavigation } from '../../../test/next-navigation'
 import { createTestTRPC } from '../../../test/trpc'
 import { PostCreator } from './creator'
+import { draftsReturnPath, forgetDraftsReturn } from './drafts-return'
 import { CreatePlateController } from './plate-controller'
 
 vi.mock('next/navigation', () => mockNextNavigation())
@@ -105,4 +106,15 @@ test('an untitled draft the editor cannot open is "This draft"', () => {
   renderCreator({ ...loaded, title: '', bodyFormat: 99 })
 
   expect(screen.getByRole('heading', { name: 'This draft can’t be opened here' })).toBeTruthy()
+})
+
+test('the notice is the way out: a link to the drafts page, whose Back returns here', () => {
+  forgetDraftsReturn()
+  setNavigation({ pathname: `/create/${loaded.id}` })
+  renderCreator({ ...loaded, bodyFormat: 99 })
+
+  const link = screen.getByRole('link', { name: 'See your drafts' })
+  expect(link.getAttribute('href')).toBe('/create/drafts')
+  fireEvent.click(link)
+  expect(draftsReturnPath()).toBe(`/create/${loaded.id}`)
 })

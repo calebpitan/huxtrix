@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm'
+import { and, asc, eq, isNull } from 'drizzle-orm'
 
 import { PostTagModel } from '../schema/postTag/model'
 import { TagModel } from '../schema/tag/model'
@@ -39,13 +39,17 @@ export class PostTagRepository<S extends DatabaseSession> {
     return rows.map((row) => row.tagId)
   }
 
-  /** The names of the post's tags, in the author's order. At most the tag limit, by its check. */
+  /**
+   * The names of the post's tags, in the author's order. At most the tag limit, by its check. A
+   * tag the site removed (`deleted_at` set) is left out, as `TagRepository.suggest` leaves it out;
+   * the link stays, so the tag shows again once restored.
+   */
   async tagNamesOf(postId: string): Promise<string[]> {
     const rows = await this.#session
       .select({ name: tags.name })
       .from(postTags)
       .innerJoin(tags, eq(tags.id, postTags.tagId))
-      .where(eq(postTags.postId, postId))
+      .where(and(eq(postTags.postId, postId), isNull(tags.deletedAt)))
       .orderBy(asc(postTags.position))
 
     return rows.map((row) => row.name)

@@ -1,4 +1,5 @@
 import {
+  POST_IMAGE_LIMIT,
   type ReadableImageSource,
   SLUG_MAX_LENGTH,
   isValidSlug,
@@ -36,10 +37,10 @@ export const PostAddressInput = z.object({
 export type PostAddressInput = z.infer<typeof PostAddressInput>
 
 /**
- * The most images read for one post. A body that names more shows the rest as missing. The
- * article editor has no image limit today; a post with this many is far past any real one.
+ * The most images read for one post: `POST_IMAGE_LIMIT` in `@hux/content`, which publish refuses
+ * past, so a published post never names more than are read.
  */
-export const POST_IMAGE_READ_LIMIT = 200
+export const POST_IMAGE_READ_LIMIT = POST_IMAGE_LIMIT
 
 /** A post id as it appears in an address: a ULID, either case. Length is checked first. */
 const ULID_SEGMENT = /^[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}$/

@@ -190,8 +190,13 @@ text. A quote is left as it is: a block inserted in a quoted paragraph goes afte
 quote. Each choice is one undo step. Both toolbar menus focus the editor in the content's
 `onCloseAutoFocus`, once the menu has gone: focusing it in `onSelect` lost focus when the closing
 menu shrank from under the pointer, because Radix then focused the menu content just before it
-unmounted. The insert menu skips that for an entry with `focusEditor: false` (Equation and Inline
-Equation), whose own input keeps focus.
+unmounted. An insert entry with `focusEditor: false` (Equation, Inline Equation, and Link) opens an
+input of its own, so it runs only then, after the editor has focus: the equation popover or the link
+box opens with its input focused. Run from `onSelect`, the closing menu took focus from that input,
+which closed the equation popover and left typing in the paragraph under the link box.
+[`toolbar-menus-focus.test.tsx`](../../apps/www/src/compositions/editor/toolbar-menus-focus.test.tsx)
+holds the closing menu on screen as a browser does while it animates, focuses its content as the
+pointer leave does, and checks where focus is once it has gone.
 [`editor-menus.test.tsx`](../../apps/www/src/compositions/editor/editor-menus.test.tsx) runs every
 entry of the three exported lists in an editor built from `ArticleEditorKit`: none may throw, open
 `prompt`, `alert` or `confirm`, or leave an element type the editor has no plugin for. It reads the
@@ -226,7 +231,8 @@ list does not hold counts as no space. The posting row shows the space icon, nam
 string. Maths & Science (`maths-and-science`) omits the count. Joined is a static label. Guidelines
 render only after a space is chosen. Tech (`tech`) uses three fixed lines. Every other space uses
 one shared placeholder. The outline reads top-level `h1`, `h2`, and `h3` nodes from the article
-editor. Drafts is the heading and “No drafts yet”.
+editor. Drafts lists the author's three latest drafts other than the open one; see “Where drafts are
+listed” in [Drafts](drafts.md).
 
 [`draft-text.ts`](../../apps/www/src/compositions/editor/draft-text.ts) turns the title, subtitle,
 and Plate body into a word count and the status string. Preview passes `readOnly` to Plate, hides
@@ -455,11 +461,11 @@ alt text and no caption. Image in the menus does nothing in a draft that cannot 
 single picture does not open the viewer. The grip on a group moves only the first picture. Cell drag
 reorders within the group. Tables, toggles, callouts, columns, a table of contents, embeds, dates,
 and AI are not offered. Post does not show the format pill. The short-post composer is documented in
-[Short post](short-post.md). The publish step is documented in [Publish](publish.md). Drafts are not
-queried or listed. Space guidelines and Joined are not membership records. The panel is hidden below
-`xl`, and there is no bottom sheet. On `/create` the phone bar has Cancel and Next, or Cancel and
-Post, and leaves out the mode choice, the word count, Preview, and Save draft. On `/create/publish`
-it is Back and Publish. The format pill does not dock above the keyboard.
+[Short post](short-post.md). The publish step is documented in [Publish](publish.md). Space
+guidelines and Joined are not membership records. The panel is hidden below `xl`, and there is no
+bottom sheet. On `/create` the phone bar has Cancel and Next, or Cancel and Post, and leaves out the
+mode choice, the word count, Preview, and Save draft. On `/create/publish` it is Back and Publish.
+The format pill does not dock above the keyboard.
 
 The sign-in check runs when a request loads the page or a navigation enters `/create` from outside
 it. Next does not render a layout again when the visitor moves between the routes under it, so a
