@@ -36,6 +36,12 @@ import { PUBLISH_CONFLICT_LOADED, showLatestAfterPublishConflict } from './publi
 import { publishNotice } from './publish-notice'
 import { type PublishOutcome, runPublish } from './run-publish'
 
+/** Whether saving the session's draft stopped at a newer saved copy: the conflict dialog is up. */
+function isConflictStopped(session: DraftSession): boolean {
+  const save = session.getSnapshot().save
+  return save?.phase === 'stopped' && save.reason === 'conflict'
+}
+
 /** What one draft's last publish left for the page to show. */
 export interface PublishView {
   problems: PublishProblem[]
@@ -346,9 +352,18 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
     [client, locks, queryClient, show, spaces, state, store, trpc, uploads],
   )
 
+  // One modal at a time: a conflict met while the confirmation is open closes it, and the conflict
+  // dialog (#72) is the only one up.
+  useEffect(() => {
+    if (!confirm) return
+    return confirm.subscribe(() => {
+      if (isConflictStopped(confirm)) setConfirm(null)
+    })
+  }, [confirm])
+
   const requestPublish = useCallback(() => {
     const session = activeRef.current
-    if (!session || locks.isLocked(session)) return
+    if (!session || locks.isLocked(session) || isConflictStopped(session)) return
     const problems = localPublishProblems(session.draftRef.current, { spaces, spacesState: state })
     if (problems.length > 0) {
       show(session, { kind: 'refused', problems, local: true })

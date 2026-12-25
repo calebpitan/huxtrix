@@ -873,6 +873,9 @@ test('a notice that is not about saving stays after a later save of the draft', 
   await confirmFrom(pageButton())
   await waitFor(() => expect(publishCalls(trpc)).toHaveLength(1))
   act(() => publishCalls(trpc)[0]?.reject('conflict', { reason: 'publish-conflict' }))
+  // The saved copy cannot be read, so the notice says to reload (#72 loads it in place otherwise).
+  await waitFor(() => expect(trpc.callsTo('draft.get')).toHaveLength(1))
+  act(() => trpc.callsTo('draft.get')[0]?.reject('Failed to fetch'))
   await waitFor(() => expect(summary()?.textContent).toMatch(/Nothing was published/))
 
   press('Type')

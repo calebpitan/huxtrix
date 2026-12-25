@@ -19,6 +19,7 @@ import { createFakeSaving } from '../../../test/draft-saving'
 import { createStoreProbe } from '../../../test/editor'
 import { mockNextNavigation, setNavigation } from '../../../test/next-navigation'
 import { createTestTRPC } from '../../../test/trpc'
+import { CreatePrimaryButton } from './create-primary-button'
 import { PostCreator } from './creator'
 import { CreatePlateController } from './plate-controller'
 import { PublishRequestProvider } from './publish/request'
@@ -77,7 +78,7 @@ function SessionProbe({ onSession }: { onSession: (session: DraftSession) => voi
   return null
 }
 
-async function chooseSavedCopyOn(page: ReactNode, copy: Partial<SavedCopy> = {}) {
+function renderPage(page: ReactNode) {
   const fake = createFakeSaving()
   const { StoreProbe, heldStore } = createStoreProbe()
   const held: { session?: DraftSession } = {}
@@ -96,6 +97,11 @@ async function chooseSavedCopyOn(page: ReactNode, copy: Partial<SavedCopy> = {})
     { wrapper: createTestTRPC().wrapper },
   )
   heldStore().enableSaving(fake.saving)
+  return { fake, held }
+}
+
+async function chooseSavedCopyOn(page: ReactNode, copy: Partial<SavedCopy> = {}) {
+  const { fake, held } = renderPage(page)
 
   act(() => held.session?.updateDraft({ subtitle: 'Edited here' }))
   await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
@@ -135,6 +141,36 @@ test('a short post replaced by its saved copy is a new composer with the copy’
 
   expect(screen.getByText('Words saved elsewhere.')).toBeTruthy()
   expect(screen.queryByText('Words on this device.')).toBeNull()
+})
+
+test('a conflict met while the confirmation is open closes it: one modal at a time', async () => {
+  setNavigation({ pathname: `/create/${ID}/publish` })
+  loaded.spaceId = '01M9Y2C500074A10NRQBD1ETSP'
+  const page = (
+    <>
+      <CreatePrimaryButton />
+      <PublishStep />
+    </>
+  )
+  const { fake, held } = renderPage(page)
+  loaded.spaceId = null
+
+  act(() => held.session?.updateDraft({ title: 'Mine, edited' }))
+  fireEvent.click(screen.getByRole('button', { name: /^Publish$/ }))
+  expect(await screen.findByRole('dialog', { name: 'Publish this?' })).toBeTruthy()
+
+  await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
+  await act(() => fake.calls[0]?.answer(conflictWith(savedCopy(ID))))
+
+  const dialog = await screen.findByRole('alertdialog')
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Publish this?', hidden: true })).toBeNull(),
+  )
+  fireEvent.click(within(dialog).getByRole('button', { name: CONFLICT_COPY.useSaved.label }))
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+
+  const heading = screen.getByRole('heading', { level: 1, name: 'Ready to publish?' })
+  await waitFor(() => expect(document.activeElement).toBe(heading))
+  expect(screen.queryByRole('dialog', { hidden: true })).toBeNull()
 })
 
 test('on the publish step, focus goes to its heading', async () => {
