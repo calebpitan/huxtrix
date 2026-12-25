@@ -627,8 +627,20 @@ editor about to be replaced:
 | the new draft's                   | `/create`      | the `null` session has an id (the "+") | nothing, then a new empty draft (`startNewDraft`); the saved one stays under its id                       |
 | the new draft's                   | `/create/<id>` | the `null` session has that id         | that session (the address its first save gave it)                                                         |
 | the new draft's                   | `/create/<id>` | anything else (Back after a remount)   | nothing; the page calls `router.replace(location.href)` and the server checks the id                      |
-| a stored draft's (`/create/<id>`) | —              | holds the id                           | that session; the copy is ignored                                                                         |
-| a stored draft's                  | —              | does not hold the id                   | `decideCopy` on the tab's revision record: nothing while it reads again (`router.refresh`), then the copy |
+| a stored draft's (`/create/<id>`) | —              | holds the draft (see below)            | that session; the copy is ignored                                                                         |
+| a stored draft's                  | —              | does not hold it                       | `decideCopy` on the tab's revision record: nothing while it reads again (`router.refresh`), then the copy |
+
+The store holds a stored draft when its session has something the copy may not: unsaved changes, a
+request of its own not answered yet, or a confirmed revision the tab's record asks no more than
+(`holdsMoreThanCopy`). A session that has only what a copy gave it is not held, though the store has
+it: the hydrating render opens one from the server's copy (the scope's server snapshot is `load`, so
+hydration draws what the server sent), and the first scope to draw in a pass opens one before the
+others render. So every scope of the draft reaches the same answer whatever order they render in.
+After a full load whose copy may be older than a save this tab sent, the client's render draws
+nothing and reads again; the session the hydrating render opened has no scope mounted by then, so
+`DraftStore.open` takes the newer copy in when it comes. Whether held or not, a copy newer than an
+unsettled record, or the end of the reads, has the page scope reset the record at the revision
+loaded (`load-and-reset`); a held session only skips the wait.
 
 **Back and Forward to the entry a draft was written on.** The new draft's queue mints its id on its
 first change; `DraftAutosave`'s `onMinted` records it in the current history entry's state

@@ -32,8 +32,8 @@ export interface DraftRouteScopeProps {
  * - The new draft's scope at a draft's address (Back to the entry its first save re-addressed)
  *   when the store does not hold that draft as the new one: the page asks the server for the
  *   address, which checks the id.
- * - A draft the store does not hold yet, whose copy may be older than a save this tab sent: the
- *   page reads it again (`decideCopy`), then loads it.
+ * - A stored draft whose session has nothing the copy may not (`holdsMoreThanCopy`), whose copy
+ *   may be older than a save this tab sent: the page reads it again (`decideCopy`), then loads it.
  */
 export function DraftRouteScope({ draftId, loaded, page = false, children }: DraftRouteScopeProps) {
   const store = useDraftStore()
@@ -191,10 +191,34 @@ interface StoredDraftRouteScopeProps {
   children: ReactNode
 }
 
-/** `decideCopy`'s answer as a string, so the snapshot compares by value. */
-function copyDecisionKey(draftId: string, revision: number, reads: number): string {
+/**
+ * Whether the store's session of the draft has something the copy may not: unsaved changes, a
+ * request of its own not answered yet, or a confirmed revision the tab's record asks no more than.
+ * A session that has only what a copy gave it (opened a moment ago by the hydrating render or by
+ * another scope in the same pass) is not held: it answers as the copy does, so every scope of the
+ * draft reaches the same answer whatever order they render in.
+ */
+function holdsMoreThanCopy(store: DraftStore, draftId: string): boolean {
+  const session = store.get(draftId)
+  if (!session) return false
+  if (session.hasUnsavedChanges) return true
+  const decision = decideCopy(getSavedRevisions().get(draftId), session.getSnapshot().revision, 0)
+  return decision.kind !== 'read-again'
+}
+
+/**
+ * `decideCopy`'s answer as a string, so the snapshot compares by value. A held session draws at
+ * once (`DraftStore.open` keeps what it holds), but a newer copy still resets the record.
+ */
+function copyDecisionKey(
+  store: DraftStore,
+  draftId: string,
+  revision: number,
+  reads: number,
+): string {
   const decision = decideCopy(getSavedRevisions().get(draftId), revision, reads)
-  return decision.kind === 'read-again' ? `read-again:${decision.delayMs}` : decision.kind
+  if (decision.kind !== 'read-again') return decision.kind
+  return holdsMoreThanCopy(store, draftId) ? 'load' : `read-again:${decision.delayMs}`
 }
 
 function subscribeRecord(listener: () => void) {
@@ -211,11 +235,12 @@ function StoredDraftRouteScope({
   const router = useRouter()
   const [reads, setReads] = useState(0)
   const revision = loaded?.revision ?? 0
-  // A held session keeps what it holds whatever the copy (see `DraftStore.open`): nothing to wait for.
-  const held = store.get(draftId) !== undefined
+  // The server renders the copy and hydration draws what it sent; the client's render then decides.
+  // The session the hydrating render opened from this copy is not held (`holdsMoreThanCopy`): when a
+  // newer copy comes, no scope is mounted on it, and `DraftStore.open` takes the newer one in.
   const decision = useSyncExternalStore(
     subscribeRecord,
-    () => (held ? 'load' : copyDecisionKey(draftId, revision, reads)),
+    () => copyDecisionKey(store, draftId, revision, reads),
     () => 'load',
   )
 
