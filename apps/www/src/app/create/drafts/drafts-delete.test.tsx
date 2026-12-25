@@ -118,6 +118,7 @@ test.for([
   expect(router.refresh).toHaveBeenCalledOnce()
   expect(trpc.queryClient.getQueryState(DRAFT_LIST_KEY)?.isInvalidated).toBe(true)
   expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Drafts' }))
+  expect(screen.getByRole('status').textContent).toBe('Deleted “On engines”.')
 })
 
 test('a failed delete leaves the row, says so, and lets the draft save again', async () => {
@@ -132,6 +133,7 @@ test('a failed delete leaves the row, says so, and lets the draft save again', a
     'Couldn’t delete “On engines”. Try again.',
   )
   expect(rowIds()).toEqual([`/create/${one.id}`, `/create/${two.id}`])
+  expect(screen.getByRole('status').textContent).toBe('')
   expect(paused.resume).toHaveBeenCalledOnce()
   expect(paused.drop).not.toHaveBeenCalled()
   expect(isDraftDeleted(one.id)).toBe(false)

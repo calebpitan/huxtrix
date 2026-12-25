@@ -86,23 +86,54 @@ describe('the page and its slots', () => {
   })
 })
 
-describe('Back', () => {
-  test('goes back to where the author came from inside the create pages', () => {
-    rememberDraftsReturn('/create/01JF000000000000000000000A')
-    render(<DraftsAppBar />)
+// Below lg the app bar holds Back and New draft; from lg it is hidden and the page holds them,
+// beside its heading. jsdom has no widths: each form is drawn alone, and the page's pair is shown
+// from lg by class.
+const appBarControls = () => {
+  render(<DraftsAppBar />)
+  return topbar
+}
+const pageControls = () => {
+  render(<DraftsList />)
+  const header = screen.getByRole('heading', { name: 'Drafts', level: 1 }).parentElement
+  if (!header) throw new Error('no header')
+  return header
+}
 
-    fireEvent.click(within(topbar).getByRole('button', { name: 'Back' }))
+describe.for([
+  ['the app bar, below lg', appBarControls],
+  ['the page, from lg', pageControls],
+] as const)('Back and New draft in %s', ([, controls]) => {
+  test('Back goes back to where the author came from inside the create pages', () => {
+    rememberDraftsReturn('/create/01JF000000000000000000000A')
+
+    fireEvent.click(within(controls()).getByRole('button', { name: 'Back' }))
     expect(router.back).toHaveBeenCalledOnce()
     expect(router.push).not.toHaveBeenCalled()
   })
 
-  test('opens /create only when the page was loaded with nowhere to go back to', () => {
-    render(<DraftsAppBar />)
-
-    fireEvent.click(within(topbar).getByRole('button', { name: 'Back' }))
+  test('Back opens /create only when the page was loaded with nowhere to go back to', () => {
+    fireEvent.click(within(controls()).getByRole('button', { name: 'Back' }))
     expect(router.push).toHaveBeenCalledExactlyOnceWith('/create')
     expect(router.back).not.toHaveBeenCalled()
   })
+
+  test('New draft opens /create', () => {
+    const link = within(controls()).getByRole('link', { name: 'New draft' })
+    expect(link.getAttribute('href')).toBe('/create')
+  })
+})
+
+test("the page's own Back and New draft show from lg only, where the app bar is hidden", () => {
+  const header = pageControls()
+  for (const control of [
+    within(header).getByRole('button', { name: 'Back' }),
+    within(header).getByRole('link', { name: 'New draft' }),
+  ]) {
+    expect(control.className.split(' ')).toEqual(
+      expect.arrayContaining(['hidden', 'lg:inline-flex']),
+    )
+  }
 })
 
 describe('the list', () => {

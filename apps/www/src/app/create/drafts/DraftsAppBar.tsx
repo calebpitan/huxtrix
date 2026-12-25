@@ -2,28 +2,20 @@
 
 import { Fragment } from 'react'
 
-import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 
 import { Button } from '@/components/ui/button'
 import { AppBarPortal, TopBarContent } from '@/compositions/appbar'
 
-import { draftsReturnPath } from '../drafts-return'
+import { useDraftsBack } from './use-drafts-back'
 
 /**
- * The drafts page's app bar: Back, and the page's name. Nothing in it reads a draft: no draft is
- * open on this page.
- *
- * Back goes where the author came from inside the create pages, never to a new draft behind their
- * back: `router.back()` when a link to this page remembered an address (see `drafts-return.ts`);
- * `/create` only when there is none, because the page was loaded or typed in.
+ * The drafts page's app bar, below `lg`: Back, the page's name, and New draft. Nothing in it reads
+ * a draft: no draft is open on this page. From `lg` the page shows the same two controls beside
+ * its heading (see `DraftsList`). Back's rule is `useDraftsBack`.
  */
 export function DraftsAppBar() {
-  const router = useRouter()
-
-  const handleBack = () => {
-    if (draftsReturnPath() === null) router.push('/create')
-    else router.back()
-  }
+  const handleBack = useDraftsBack()
 
   return (
     <Fragment>
@@ -33,8 +25,9 @@ export function DraftsAppBar() {
             Back
           </Button>
           <span className="font-bold tracking-tight">Drafts</span>
-          {/* Balances Back, so the name sits in the middle. */}
-          <span aria-hidden className="w-16" />
+          <Button asChild className="text-base" variant="link">
+            <Link href="/create">New draft</Link>
+          </Button>
         </TopBarContent>
       </AppBarPortal>
 
