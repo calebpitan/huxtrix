@@ -76,8 +76,8 @@ On a wide window, a header sits at the top of that column.
   shows what you typed. That page is described in [Publish](publish.md).
 
 Choosing Post hides the status line (it comes back when a save fails), Preview, and the format pill.
-Save draft still saves. Post asks “Post this?”. Confirming posts and leaves you on Create. Cancel
-leaves the draft as it is.
+Save draft still saves. Post asks “Post this?”. Confirming posts and opens the post. Cancel leaves
+the draft as it is.
 
 On a phone the top bar is Cancel and Next. After you choose Post, that button is Post and asks the
 same question. On the publish page that bar is Back and Publish. The mode choice, the word count,

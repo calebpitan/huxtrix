@@ -1,6 +1,6 @@
 import type { StopReason } from '@/compositions/editor/draft-save-queue'
 
-import { UPLOAD_FAILED_TEXT } from './problem-copy'
+import { IMAGE_UPLOADING_TEXT, UPLOAD_FAILED_TEXT } from './problem-copy'
 import type { NotSaved, PublishOutcome } from './run-publish'
 
 const NOT_SAVED = 'Your latest changes couldn’t be saved, so nothing was published. Try again.'
@@ -12,7 +12,9 @@ const SAVING_STOPPED =
  * stop itself; this says what it meant for the publish.
  */
 const STOPPED: Record<StopReason, string> = {
-  conflict: 'This draft changed in another tab or on another device. Review it, then publish.',
+  // The save alert above says what to do about the conflict itself.
+  conflict:
+    'Your latest changes couldn’t be saved because this draft changed somewhere else, so nothing was published.',
   'signed-out': 'You’re signed out, so nothing was published. Sign in, then publish.',
   'bad-input': NOT_SAVED,
   'draft-published': 'This draft was already published.',
@@ -26,6 +28,14 @@ const STOPPED: Record<StopReason, string> = {
   'input-too-deep': SAVING_STOPPED,
   'request-too-large': SAVING_STOPPED,
 }
+
+/**
+ * `post.publish` answered that the draft is at another revision than this tab's: another tab or
+ * device saved it since. Nothing here is unsaved, so nothing on the page shows the change; a reload
+ * loads the newer copy (until #72 loads it in place).
+ */
+const PUBLISH_CONFLICT =
+  'Nothing was published: this draft was changed in another tab or on another device. Reload the page to see the latest version, then publish.'
 
 function notSavedText(result: NotSaved): string {
   switch (result.why) {
@@ -57,12 +67,14 @@ export function publishNotice(outcome: PublishOutcome): string | null {
         : `This can’t be published yet: ${outcome.problems.length} things need fixing.`
     case 'upload-failed':
       return UPLOAD_FAILED_TEXT
+    case 'uploads-pending':
+      return IMAGE_UPLOADING_TEXT
     case 'not-saved':
       return notSavedText(outcome)
     case 'nothing':
       return 'There’s nothing to publish yet.'
     case 'conflict':
-      return STOPPED.conflict
+      return PUBLISH_CONFLICT
     case 'not-found':
       return STOPPED['draft-not-found']
     case 'signed-out':

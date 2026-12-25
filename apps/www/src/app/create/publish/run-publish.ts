@@ -2,21 +2,49 @@ import type { PublishProblem } from '@hux/trpc'
 import { TRPCClientError } from '@trpc/client'
 
 import type { Draft } from '@/compositions/editor/TextEditorProvider'
-import { type DraftBody, draftBodiesEqual } from '@/compositions/editor/draft-body'
 import {
   type FlushResult,
   REQUEST_TIMEOUT_MS,
   type StopReason,
 } from '@/compositions/editor/draft-save-queue'
 import type { PausedDraft, SessionFlushResult } from '@/compositions/editor/draft-store'
-import type { PublishUploads } from '@/compositions/editor/publish-uploads'
+import type {
+  ImageField,
+  PublishUploads,
+  SettledImages,
+} from '@/compositions/editor/publish-uploads'
 
 /** How long publish waits for the last save (`session.flush`): one save request's timeout. */
 export const PUBLISH_FLUSH_TIMEOUT_MS = REQUEST_TIMEOUT_MS
 /** How long publish waits for `post.publish` before it counts as no answer. */
 export const PUBLISH_REQUEST_TIMEOUT_MS = REQUEST_TIMEOUT_MS
+/**
+ * How long publish waits for the draft's uploads to settle before it gives up and says an image is
+ * still uploading: one save request's timeout. An upload that takes longer is a large file on a slow
+ * link; the author is better told, with the draft unlocked, than held with no end.
+ */
+export const PUBLISH_UPLOADS_TIMEOUT_MS = REQUEST_TIMEOUT_MS
 /** Flushes after the pause found something unsaved, before publish gives up. */
 export const PUBLISH_FLUSH_RETRIES = 2
+
+/**
+ * A signal that aborts `ms` from now, on the page's own timers (so a test's fake timers run it),
+ * and its `clear`, which stops the timer once the wait is over.
+ */
+function timeoutSignal(ms: number) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => {
+    controller.abort(new DOMException('The wait timed out.', 'TimeoutError'))
+  }, ms)
+  return { signal: controller.signal, clear: () => clearTimeout(timer) }
+}
+
+/** Rejects with the signal's reason when it aborts: for a wait that must end even if ignored. */
+function whenAborted(signal: AbortSignal): Promise<never> {
+  return new Promise((_, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason as Error), { once: true })
+  })
+}
 
 /** What `post.publish` answers. */
 export interface PublishAnswer {
@@ -36,7 +64,10 @@ export type PublishOutcome =
   | { kind: 'published'; draftId: string; answer: PublishAnswer }
   /** The local check or the server refused; nothing was published */
   | { kind: 'refused'; problems: PublishProblem[]; local: boolean }
-  | { kind: 'upload-failed'; failed: number }
+  /** Uploads the draft shows will not be saved: how many, and where (may be empty) */
+  | { kind: 'upload-failed'; failed: number; fields: ImageField[] }
+  /** The uploads did not settle within `PUBLISH_UPLOADS_TIMEOUT_MS` */
+  | { kind: 'uploads-pending' }
   | ({ kind: 'not-saved' } & NotSaved)
   /** A new draft with nothing saved: there is nothing to publish */
   | { kind: 'nothing' }
@@ -52,7 +83,6 @@ export type PublishOutcome =
 export interface PublishSession {
   readonly draftRef: { readonly current: Draft }
   getSnapshot(): { draftId: string | null; revision: number }
-  setContent(body: DraftBody): void
   flush(options?: { timeoutMs?: number }): Promise<SessionFlushResult>
 }
 
@@ -61,8 +91,6 @@ export interface PublishDeps {
   /** Takes the session's publish lock; `false` when it is held (`PublishLocks.lock`) */
   lock(): boolean
   unlock(): void
-  /** What the composer shows, for a short post; `undefined` when none is mounted */
-  composerValue(): DraftBody | undefined
   /** The strict check on the draft as held, before anything is saved or sent */
   localProblems(draft: Draft): PublishProblem[]
   uploads: PublishUploads
@@ -130,13 +158,14 @@ function notSaved(result: Exclude<SessionFlushResult, { ok: true }>): NotSaved {
  *
  * 1. The lock: a second press anywhere in the tab answers `busy`, and from now on no saved field
  *    changes from this tab, so nothing typed can fall between the last save and the request.
- * 2. A short post's composer value becomes the body, if it differs.
- * 3. The local check: what it finds is answered at once, with no save and no request.
- * 4. The uploads settle; a failed one stops here.
- * 5. The last save (`flush`). A new draft with nothing saved has nothing to publish.
- * 6. Saving pauses (`pauseSaving`). If the pause still finds something unsaved, saving resumes for
+ * 2. The local check: what it finds is answered at once, with no save and no request. Nothing here
+ *    writes the body: publish stores the body as written, or refuses it.
+ * 3. The uploads settle, within `PUBLISH_UPLOADS_TIMEOUT_MS`; a failed one stops here.
+ * 4. The last save (`flush`). A new draft with nothing saved has nothing to publish.
+ * 5. Saving pauses (`pauseSaving`). If the pause still finds something unsaved, saving resumes for
  *    one more flush, at most `PUBLISH_FLUSH_RETRIES` times.
- * 7. `post.publish` at the revision the session holds after the pause.
+ * 6. `post.publish` at the revision the session holds after the pause, within
+ *    `PUBLISH_REQUEST_TIMEOUT_MS`.
  *
  * A success drops the draft's sessions and keeps the lock: the page leaves for the post. Every
  * other outcome resumes saving and releases the lock. None depends on a page still being there.
@@ -153,17 +182,24 @@ export async function runPublish(deps: PublishDeps): Promise<PublishOutcome> {
   }
 
   try {
-    const before = session.draftRef.current
-    if (before.type === 'post') {
-      const shown = deps.composerValue()
-      if (shown !== undefined && !draftBodiesEqual(shown, before.body)) session.setContent(shown)
-    }
-
     const problems = deps.localProblems(session.draftRef.current)
     if (problems.length > 0) return release({ kind: 'refused', problems, local: true })
 
-    const { failed } = await deps.uploads.settle(session.getSnapshot().draftId)
-    if (failed > 0) return release({ kind: 'upload-failed', failed })
+    const bound = timeoutSignal(PUBLISH_UPLOADS_TIMEOUT_MS)
+    let settled: SettledImages
+    try {
+      settled = await Promise.race([
+        deps.uploads.settle(session.getSnapshot().draftId, bound.signal),
+        whenAborted(bound.signal),
+      ])
+    } catch (error) {
+      if (bound.signal.aborted) return release({ kind: 'uploads-pending' })
+      throw error
+    } finally {
+      bound.clear()
+    }
+    const { failed, fields } = settled
+    if (failed > 0) return release({ kind: 'upload-failed', failed, fields })
 
     const flushed = await session.flush({ timeoutMs: PUBLISH_FLUSH_TIMEOUT_MS })
     if (!flushed.ok) return release({ kind: 'not-saved', ...notSaved(flushed) })
@@ -183,11 +219,12 @@ export async function runPublish(deps: PublishDeps): Promise<PublishOutcome> {
 
     const { revision } = session.getSnapshot()
     let answer: PublishAnswer
+    const request = timeoutSignal(PUBLISH_REQUEST_TIMEOUT_MS)
     try {
-      answer = await deps.send(
-        { draftId: id, revision },
-        AbortSignal.timeout(PUBLISH_REQUEST_TIMEOUT_MS),
-      )
+      answer = await Promise.race([
+        deps.send({ draftId: id, revision }, request.signal),
+        whenAborted(request.signal),
+      ])
     } catch (error) {
       const outcome = outcomeOfError(error)
       if (outcome.kind === 'not-found') {
@@ -196,6 +233,8 @@ export async function runPublish(deps: PublishDeps): Promise<PublishOutcome> {
         paused = null
       }
       return release(outcome)
+    } finally {
+      request.clear()
     }
 
     paused.drop()
