@@ -829,6 +829,14 @@ an answer is a new copy reaching the page (a different `loaded`): it ends the la
 With no answer the wait ends 1 s after the third read, so at most 3 s in all, and the page loads the
 copy it has.
 
+The scope decides only until it loads. It keeps its first `load` or `load-and-reset` after
+hydration, for the draft, with the revision it loaded (a latch in its state; the hydrating render,
+which draws what the server sent, does not set it). The reset runs once, at that moment. From then
+on the record belongs to the save queue alone: the scope never resets it after a save, never reads
+again and never draws nothing. Without the latch a page that had waited out the reads reset the
+record to its copy's revision after every save, so a reload with a save in flight loaded the older
+copy at once.
+
 **Back and Forward to the entry a draft was written on.** The new draft's queue mints its id on its
 first change; `DraftAutosave`'s `onMinted` records it in the current history entry's state
 (`markNewDraftEntry`, under `hux:newDraft`, written as `addressCreatedDraft` writes, so Next's and

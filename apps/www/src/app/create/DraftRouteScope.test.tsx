@@ -390,6 +390,7 @@ describe('a stored draft after a full load (hydration), the record ahead of the 
   function stored(loaded: LoadedDraft) {
     return (
       <TextEditorProvider>
+        <StoreProbe />
         <DraftRouteScope draftId={loaded.id} loaded={loaded}>
           <DraftProbe />
         </DraftRouteScope>
@@ -403,10 +404,12 @@ describe('a stored draft after a full load (hydration), the record ahead of the 
   const titles = () => screen.queryAllByTestId('draft').map((node) => node.textContent)
 
   /** Renders `loaded` on the server, then hydrates it; the record is unsettled at its revision. */
-  async function hydrateStored(loaded: LoadedDraft) {
+  async function hydrateStored(loaded: LoadedDraft, options: { record?: 'as-it-is' } = {}) {
     const record = getSavedRevisions()
-    record.settle(loaded.id, loaded.revision)
-    record.markUnsettled(loaded.id)
+    if (options.record !== 'as-it-is') {
+      record.settle(loaded.id, loaded.revision)
+      record.markUnsettled(loaded.id)
+    }
     window.history.replaceState(null, '', `/create/${loaded.id}`)
     setNavigation({ pathname: `/create/${loaded.id}` })
     const container = document.createElement('div')
@@ -419,14 +422,20 @@ describe('a stored draft after a full load (hydration), the record ahead of the 
     })
     if (!root) throw new Error('Not hydrated')
     const hydrated = root
-    hydratedRoots.push(() => {
+    const end = () => {
       act(() => {
         hydrated.unmount()
       })
       container.remove()
-    })
+    }
+    hydratedRoots.push(end)
     return {
       record,
+      /** The page goes (a reload): its root unmounts now. */
+      end: () => {
+        hydratedRoots.splice(hydratedRoots.indexOf(end), 1)
+        end()
+      },
       render: (next: LoadedDraft) =>
         act(() => {
           hydrated.render(stored(next))
@@ -501,6 +510,91 @@ describe('a stored draft after a full load (hydration), the record ahead of the 
     expect(titles()).toEqual([`${id}:Old`, `${id}:Old`])
     expect(page.record.get(id)).toEqual({ revision: 2, unsettled: false })
     expect(router.refresh).toHaveBeenCalledTimes(3)
+  })
+
+  /** Waits out the three reads with the copy at `revision`; the bound passes and it is loaded. */
+  async function waitOut(
+    page: { render: (next: LoadedDraft) => void },
+    id: string,
+    revision: number,
+  ) {
+    const [first, second, third] = STALE_COPY_READ_DELAYS_MS
+    for (const delay of [first, second]) {
+      await act(() => vi.advanceTimersByTimeAsync(delay))
+      page.render(loadedAt(id, revision, 'Old'))
+    }
+    await act(() => vi.advanceTimersByTimeAsync(third))
+    await act(() => vi.advanceTimersByTimeAsync(STALE_COPY_ANSWER_WAIT_MS))
+    expect(titles()).toEqual([`${id}:Old`, `${id}:Old`])
+  }
+
+  /** Types into the draft and lets its save go out: the call, unanswered. */
+  async function typeAndSend(id: string, title: string) {
+    const fake = createFakeSaving()
+    heldStore().enableSaving({ ...fake.saving, record: getSavedRevisions() })
+    act(() => {
+      heldStore().get(id)?.updateDraft({ title })
+    })
+    await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
+    const call = fake.calls[0]
+    if (!call) throw new Error('The save was not sent')
+    return { call, fake }
+  }
+
+  test("loaded on the third read's answer: from then on the record is the save queue's", async () => {
+    vi.useFakeTimers()
+    const id = '01JFROUTE00000000000000025'
+    const page = await hydrateStored(loadedAt(id, 2, 'Old'))
+    const [first, second, third] = STALE_COPY_READ_DELAYS_MS
+    for (const delay of [first, second]) {
+      await act(() => vi.advanceTimersByTimeAsync(delay))
+      page.render(loadedAt(id, 2, 'Old'))
+    }
+    await act(() => vi.advanceTimersByTimeAsync(third))
+    page.render(loadedAt(id, 3, 'New'))
+    expect(page.record.get(id)).toEqual({ revision: 3, unsettled: false })
+
+    const { call, fake } = await typeAndSend(id, 'New, typed')
+    expect(page.record.get(id)).toEqual({ revision: 3, unsettled: true })
+    await act(() => call.answer(fake.applied(call.request)))
+    expect(page.record.get(id)).toEqual({ revision: 4, unsettled: false })
+    expect(titles()).toEqual([`${id}:New, typed`, `${id}:New, typed`])
+    expect(router.refresh).toHaveBeenCalledTimes(3)
+  })
+
+  test("loaded at the bound: from then on the record is the save queue's", async () => {
+    vi.useFakeTimers()
+    const id = '01JFROUTE00000000000000026'
+    const page = await hydrateStored(loadedAt(id, 2, 'Old'))
+    await waitOut(page, id, 2)
+    expect(page.record.get(id)).toEqual({ revision: 2, unsettled: false })
+
+    const { call, fake } = await typeAndSend(id, 'Old, typed')
+    expect(page.record.get(id)).toEqual({ revision: 2, unsettled: true })
+    await act(() => call.answer(fake.applied(call.request)))
+    expect(page.record.get(id)).toEqual({ revision: 3, unsettled: false })
+    expect(titles()).toEqual([`${id}:Old, typed`, `${id}:Old, typed`])
+    expect(router.refresh).toHaveBeenCalledTimes(3)
+  })
+
+  test('a reload of such a page while its save is out waits for the copy that holds the save', async () => {
+    vi.useFakeTimers()
+    const id = '01JFROUTE00000000000000027'
+    const first = await hydrateStored(loadedAt(id, 2, 'Old'))
+    await waitOut(first, id, 2)
+    await typeAndSend(id, 'Typed')
+    first.end()
+    vi.mocked(router.refresh).mockClear()
+
+    // The save has not landed: the server's copy is still at 2.
+    const second = await hydrateStored(loadedAt(id, 2, 'Old'), { record: 'as-it-is' })
+    expect(titles()).toEqual([])
+    await act(() => vi.advanceTimersByTimeAsync(STALE_COPY_READ_DELAYS_MS[0]))
+    expect(router.refresh).toHaveBeenCalledOnce()
+
+    second.render(loadedAt(id, 3, 'Typed'))
+    expect(titles()).toEqual([`${id}:Typed`, `${id}:Typed`])
+    expect(second.record.get(id)).toEqual({ revision: 3, unsettled: false })
   })
 })
 
