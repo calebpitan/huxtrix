@@ -275,8 +275,11 @@ again), and the draft stops that the table below marks.
   | `storage-unavailable`, signed out (401), the window over (`confirm-timeout`)                                                                                            | Retry confirms the same upload              |
 
   `asset-processing-timeout` is stored on the row as its refusal, so confirming the same id again
-  can only repeat it; Retry sends the bytes as a new upload. A reason is looked up as an own key, so
-  a reason like `constructor` off the wire is `server`.
+  can only repeat it; Retry sends the bytes as a new upload. That costs the author one of the day's
+  `UPLOADS_PER_DAY` (200) uploads, the same as any Retry that opens a new upload; at the limit,
+  Retry answers `upload-limit-reached`. It stays retryable because a timeout can pass on a second
+  try (another instance, a less busy one). A reason is looked up as an own key, so a reason like
+  `constructor` off the wire is `server`.
 
 - **Offline.** No call and no wait runs while the browser is offline; a wait resumes where it
   stopped, and time offline does not count toward the confirm's 180 s. A clock that jumps is checked

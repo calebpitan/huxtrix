@@ -20,8 +20,10 @@ function fakeSession() {
   const session: DraftSessionLike = {
     getSnapshot: () => snapshot,
     subscribe(listener) {
-      listeners.add(listener)
-      return () => listeners.delete(listener)
+      // One entry per call, so two subscriptions of the same function count twice
+      const entry = () => listener()
+      listeners.add(entry)
+      return () => listeners.delete(entry)
     },
     ensureStored,
   }
@@ -73,6 +75,90 @@ describe('the tables', () => {
   })
 })
 
+// The lines a reader relies on, written out here rather than read from the tables they check.
+const WAIT_FOR_PHASE = [
+  ['new', { kind: 'saving' }],
+  ['waiting', { kind: 'saving' }],
+  ['saving', { kind: 'saving' }],
+  ['saved', { kind: 'saving' }],
+  ['failed', { kind: 'retrying' }],
+  ['offline', { kind: 'offline' }],
+] as const
+
+const REFUSAL_FOR_STOP = [
+  ['draft-limit-reached', 'draft-limit-reached'],
+  ['signed-out', 'signed-out'],
+  ['draft-too-large', 'draft-too-large'],
+  ['request-too-large', 'draft-too-large'],
+  ['draft-body-invalid', 'draft-body-invalid'],
+  ['draft-body-too-deep', 'draft-body-invalid'],
+  ['input-too-deep', 'draft-body-invalid'],
+  ['bad-input', 'draft-body-invalid'],
+  ['draft-image-not-usable', 'failed'],
+  ['draft-not-found', 'failed'],
+  ['draft-published', 'failed'],
+  ['draft-space-not-found', 'failed'],
+  ['conflict', 'failed'],
+] as const
+
+const REFUSAL_FOR_NOT_STORED = [
+  ...REFUSAL_FOR_STOP,
+  ['not-openable', 'draft-body-invalid'],
+  ['saving-off', 'failed'],
+] as const
+
+describe('each line, through the gate', () => {
+  test.for(WAIT_FOR_PHASE)('the phase %s shows %o', ([phase, wait]) => {
+    const fake = fakeSession()
+    fake.set({ draftId: null, save: { phase } })
+    expect(draftGateOf(fake.session).wait).toEqual(wait)
+  })
+
+  test('no save yet shows saving', () => {
+    expect(draftGateOf(fakeSession().session).wait).toEqual({ kind: 'saving' })
+  })
+
+  test.for(REFUSAL_FOR_STOP)('a save stopped for %s shows %s', ([reason, refusal]) => {
+    const fake = fakeSession()
+    fake.set({ draftId: null, save: { phase: 'stopped', reason } })
+    expect(draftGateOf(fake.session).wait).toEqual({ kind: 'stopped', reason: refusal })
+  })
+
+  test.for(REFUSAL_FOR_NOT_STORED)(
+    'ensureStored refused with %s shows %s',
+    async ([reason, refusal]) => {
+      const fake = fakeSession()
+      fake.ensureStored.mockImplementationOnce(() =>
+        Promise.reject(new DraftNotStoredError(reason)),
+      )
+      const gate = draftGateOf(fake.session)
+      gate.ensureStored()
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(gate.wait).toEqual({ kind: 'stopped', reason: refusal })
+    },
+  )
+
+  test('a refusal with a reason this side does not know shows failed', async () => {
+    const fake = fakeSession()
+    fake.ensureStored.mockImplementationOnce(() =>
+      Promise.reject(new DraftNotStoredError('toString')),
+    )
+    const gate = draftGateOf(fake.session)
+    gate.ensureStored()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(gate.wait).toEqual({ kind: 'stopped', reason: 'failed' })
+  })
+
+  test('the pinned lists cover every phase and reason the tables have', () => {
+    expect(WAIT_FOR_PHASE.map(([phase]) => phase).sort()).toEqual(Object.keys(WAIT_BY_PHASE).sort())
+    expect(REFUSAL_FOR_NOT_STORED.map(([reason]) => reason).sort()).toEqual(
+      Object.keys(STOP_BY_REASON).sort(),
+    )
+  })
+})
+
 describe('draftGateOf', () => {
   test('follows the first save, and gives the id once it is answered', () => {
     const fake = fakeSession()
@@ -115,16 +201,35 @@ describe('draftGateOf', () => {
     expect(gate.wait).toEqual({ kind: 'saving' })
   })
 
-  test('an abort or another error from ensureStored is not a stop', async () => {
+  test.for([
+    ['an abort', new DOMException('stopped', 'AbortError')],
+    ['another error', new Error('the network fell over')],
+  ] as const)('%s from ensureStored is not a stop', async ([, error]) => {
     const fake = fakeSession()
-    fake.ensureStored.mockImplementationOnce(() =>
-      Promise.reject(new DOMException('stopped', 'AbortError')),
-    )
+    fake.ensureStored.mockImplementationOnce(() => Promise.reject(error))
     const gate = draftGateOf(fake.session)
+    const heard = vi.fn()
+    gate.subscribe(heard)
     gate.ensureStored()
     await Promise.resolve()
     await Promise.resolve()
     expect(gate.wait).toEqual({ kind: 'saving' })
+    expect(heard).not.toHaveBeenCalled()
+  })
+
+  test('a save stopped wins over a rejection, and the rejection over the phase', async () => {
+    const fake = fakeSession()
+    fake.ensureStored.mockImplementationOnce(() =>
+      Promise.reject(new DraftNotStoredError('not-openable')),
+    )
+    fake.set({ draftId: null, save: { phase: 'offline' } })
+    const gate = draftGateOf(fake.session)
+    gate.ensureStored()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(gate.wait).toEqual({ kind: 'stopped', reason: 'draft-body-invalid' })
+    fake.set({ draftId: null, save: { phase: 'stopped', reason: 'draft-limit-reached' } })
+    expect(gate.wait).toEqual({ kind: 'stopped', reason: 'draft-limit-reached' })
   })
 
   test('listens to the session only while someone listens to the gate', () => {

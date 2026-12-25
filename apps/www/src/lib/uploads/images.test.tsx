@@ -176,6 +176,9 @@ describe('the listing', () => {
     expect(heard).toHaveBeenCalled()
     expect(images.resolve({ assetId: 'b' })).toMatchObject({ phase: 'stored' })
     expect(images.resolve({ assetId: 'c' })).toMatchObject({ phase: 'missing' })
+
+    images.setListing({ images: [], complete: false })
+    expect(images.resolve({ assetId: 'c' })).toMatchObject({ phase: 'unknown' })
   })
 })
 
@@ -188,8 +191,13 @@ describe('dispose', () => {
     const uploadId = images.add(imageFile())
     await tick()
     heard.mockClear()
+    const signal = confirm.mock.calls[0]?.[1]
+    expect(signal?.aborted).toBe(false)
     images.dispose()
     await tick()
+    expect(signal?.aborted).toBe(true)
+    expect(heard).not.toHaveBeenCalled()
+    images.setListing({ images: [], complete: true })
     expect(heard).not.toHaveBeenCalled()
     expect(images.resolve({ uploadId })).toMatchObject({ phase: 'upload' })
   })
