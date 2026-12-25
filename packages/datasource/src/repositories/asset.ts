@@ -366,6 +366,38 @@ export class AssetRepository<S extends DatabaseSession> {
   }
 
   /**
+   * For publish, before {@link attachToPost}: the status of each of `ids` that is the owner's,
+   * uploaded for `draftId`, and on no post. An id that is not listed is someone else's, another
+   * draft's, already a post's, or gone: publish says the image is not usable, the same answer for
+   * each, so the answer tells nothing about another person's images. The rows are locked `FOR
+   * SHARE` until the transaction ends, so a ready image is not deleted before it is attached. Call
+   * it after the draft's row is locked, the order a draft save takes them in.
+   */
+  async statusesForDraft(
+    ids: readonly string[],
+    ownerId: string,
+    draftId: string,
+  ): Promise<Map<string, AssetStatus>> {
+    if (ids.length === 0) return new Map()
+
+    const rows = await this.#session
+      .select({ id: assets.id, status: assets.status })
+      .from(assets)
+      .where(
+        and(
+          inArray(assets.id, [...ids]),
+          eq(assets.ownerId, ownerId),
+          eq(assets.draftId, draftId),
+          isNull(assets.postId),
+        ),
+      )
+      .orderBy(asc(assets.id))
+      .for('share')
+
+    return new Map(rows.map((row) => [row.id, row.status]))
+  }
+
+  /**
    * For publish: marks the draft's images as the post's. An asset belongs to one draft and then to
    * one post, so only a row that is the owner's, `ready`, uploaded for `draftId`, and not attached
    * to a post yet is marked; any other id in `assetIds` is skipped. Returns the ids it marked, for

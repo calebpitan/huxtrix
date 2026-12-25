@@ -350,3 +350,80 @@ describe('PostRepository.findPublished, the database decides by its own clock', 
     ).toMatchObject({ verdict: 'readable', post: { id: post.id } })
   })
 })
+
+describe('PostRepository.createUnlessSlugTaken', () => {
+  const article = (authorId: string, spaceId: string, slug: string) => ({
+    authorId,
+    draftId: ulid(),
+    type: 'article' as const,
+    title: 'A title',
+    slug,
+    spaceId,
+    body: [{ type: 'p', children: [{ text: 'Hi' }] }],
+    bodyFormat: 1,
+    bodyText: 'Hi',
+  })
+
+  test("writes the post, and yields with nothing written on the author's taken slug", async ({
+    tx,
+  }) => {
+    const user = await insertUser(tx)
+    const space = await insertSpace(tx)
+    const repo = new PostRepository(tx)
+
+    const first = await repo.createUnlessSlugTaken(article(user.id, space.id, 'taken-00000000'))
+    expect(first).toMatchObject({ authorId: user.id, slug: 'taken-00000000' })
+
+    const second = article(user.id, space.id, 'taken-00000000')
+    expect(await repo.createUnlessSlugTaken(second)).toBeUndefined()
+    expect(await repo.findByDraftId(user.id, second.draftId)).toBeUndefined()
+
+    const other = await insertUser(tx)
+    expect(
+      await repo.createUnlessSlugTaken(article(other.id, space.id, 'taken-00000000')),
+    ).toMatchObject({ authorId: other.id })
+  })
+
+  test('a short post has no slug and never yields', async ({ tx }) => {
+    const user = await insertUser(tx)
+    const repo = new PostRepository(tx)
+    const post = () => ({
+      authorId: user.id,
+      draftId: ulid(),
+      type: 'post' as const,
+      body: [{ type: 'p', children: [{ text: 'Hi' }] }],
+      bodyFormat: 1,
+      bodyText: 'Hi',
+    })
+
+    expect(await repo.createUnlessSlugTaken(post())).toMatchObject({ slug: null })
+    expect(await repo.createUnlessSlugTaken(post())).toMatchObject({ slug: null })
+  })
+
+  test('any other refusal raises: a second post for the same draft', async ({ tx }) => {
+    const user = await insertUser(tx)
+    const space = await insertSpace(tx)
+    const first = article(user.id, space.id, 'one-00000000')
+    await new PostRepository(tx).createUnlessSlugTaken(first)
+
+    const error = await tx
+      .transaction((sp) =>
+        new PostRepository(sp).createUnlessSlugTaken({
+          ...article(user.id, space.id, 'two-00000000'),
+          draftId: first.draftId,
+        }),
+      )
+      .catch((reason: unknown) => reason)
+
+    expect(constraintViolation(error)).toEqual({ code: '23505', constraint: 'uq_posts_draft_id' })
+  })
+
+  test('the conflict names the partial index, by its columns and its predicate', ({ tx }) => {
+    const { sql: text } = new PostRepository(tx)
+      .createUnlessSlugTakenQuery(article(ulid(), ulid(), 'x-00000000'))
+      .toSQL()
+    expect(text.slice(text.indexOf('on conflict'))).toBe(
+      'on conflict ("author_id","slug") where "posts"."slug" IS NOT NULL do nothing',
+    )
+  })
+})
