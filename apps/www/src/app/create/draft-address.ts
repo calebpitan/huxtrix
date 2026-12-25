@@ -24,6 +24,42 @@ export function addressCreatedDraft(id: string, win: AddressWindow): boolean {
   // Only the new draft's routes, `/create` and `/create/publish`, are re-addressed.
   if (route?.draftId !== null) return false
 
+  const path = createPaths(id)[route.step]
+  win.history.replaceState(
+    stateWithoutNext(win),
+    '',
+    `${path}${win.location.search}${win.location.hash}`,
+  )
+  return true
+}
+
+/** The key under which a `/create` entry records which new draft it showed. */
+export const NEW_DRAFT_MARK_KEY = 'hux:newDraft'
+
+/**
+ * Records in the current history entry the id of the new draft written on it (the one minted for
+ * its first save), so Back or Forward to the entry shows that draft, at its id, even after the
+ * layout, the store or the page went (see `DraftRouteScope`). The history state outlives all of
+ * them, a reload included. The address stays; the state is written as `addressCreatedDraft` writes
+ * it, so Next and the navigation guard keep theirs.
+ */
+export function markNewDraftEntry(id: string, win: AddressWindow) {
+  if (readNewDraftMark(win) === id) return
+  const state = { ...stateWithoutNext(win), [NEW_DRAFT_MARK_KEY]: id }
+  const { pathname, search, hash } = win.location
+  win.history.replaceState(state, '', `${pathname}${search}${hash}`)
+}
+
+/** The id the current history entry records (see `markNewDraftEntry`), or `null`. */
+export function readNewDraftMark(win: AddressWindow): string | null {
+  const current: unknown = win.history.state
+  if (typeof current !== 'object' || current === null) return null
+  const mark = (current as Record<string, unknown>)[NEW_DRAFT_MARK_KEY]
+  return typeof mark === 'string' ? mark : null
+}
+
+/** The current state without Next's own keys: see `addressCreatedDraft`. */
+function stateWithoutNext(win: AddressWindow): Record<string, unknown> {
   const current: unknown = win.history.state
   const state: Record<string, unknown> = {}
   if (typeof current === 'object' && current !== null) {
@@ -31,8 +67,5 @@ export function addressCreatedDraft(id: string, win: AddressWindow): boolean {
       if (key !== '__NA' && key !== '_N') state[key] = value
     }
   }
-
-  const path = createPaths(id)[route.step]
-  win.history.replaceState(state, '', `${path}${win.location.search}${win.location.hash}`)
-  return true
+  return state
 }

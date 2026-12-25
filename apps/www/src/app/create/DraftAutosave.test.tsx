@@ -10,6 +10,7 @@ import { bodyOf } from '../../../test/draft-saving'
 import { createStoreProbe } from '../../../test/editor'
 import { createTestTRPC } from '../../../test/trpc'
 import { DraftAutosave, SAVE_AFTER_LEAVE_MS } from './DraftAutosave'
+import { NEW_DRAFT_MARK_KEY } from './draft-address'
 
 const { StoreProbe, heldStore } = createStoreProbe()
 
@@ -54,14 +55,24 @@ test('the first save of the new draft goes as draft.save with an upper-case ULID
   const input = save?.input as { id: string; baseRevision: number }
   expect(input.id).toMatch(ULID)
   expect(input.baseRevision).toBe(0)
-  expect(replaceState).not.toHaveBeenCalled()
+  // The entry the draft is written on records its id at once, the address stays (Back to it).
+  expect(replaceState).toHaveBeenCalledExactlyOnceWith(
+    { keep: 1, [NEW_DRAFT_MARK_KEY]: input.id },
+    '',
+    '/create',
+  )
+  replaceState.mockClear()
 
   await act(async () => {
     save?.resolve({ status: 'applied', id: input.id, revision: 1 })
     await vi.advanceTimersByTimeAsync(0)
   })
 
-  expect(replaceState).toHaveBeenCalledExactlyOnceWith({ keep: 1 }, '', `/create/${input.id}`)
+  expect(replaceState).toHaveBeenCalledExactlyOnceWith(
+    { keep: 1, [NEW_DRAFT_MARK_KEY]: input.id },
+    '',
+    `/create/${input.id}`,
+  )
   expect(window.location.pathname).toBe(`/create/${input.id}`)
 })
 

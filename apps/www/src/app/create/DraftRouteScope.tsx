@@ -10,6 +10,7 @@ import type { DraftStore } from '@/compositions/editor/draft-store'
 import type { LoadedDraft } from '@/compositions/editor/loaded-draft'
 import { decideCopy, getSavedRevisions } from '@/compositions/editor/saved-revisions'
 
+import { addressCreatedDraft, readNewDraftMark } from './draft-address'
 import { createRouteOf } from './paths'
 
 export interface DraftRouteScopeProps {
@@ -60,11 +61,42 @@ interface NewDraftRouteScopeProps {
   children: ReactNode
 }
 
-/** What the new draft's scope does at `pathname`. */
+/**
+ * The draft this `/create` entry was written on, when it is not the new draft shown now unsaved:
+ * the id the entry records (see `markNewDraftEntry`). `null` on the server, and for an entry that
+ * records none (the "+", a typed `/create`). Read in render: while hydrating, the store is new and
+ * holds no new draft, so the answer is the one the first client render needs anyway.
+ */
+function draftOfEntry(store: DraftStore): string | null {
+  if (typeof window === 'undefined') return null
+  const recorded = readNewDraftMark(window)
+  if (recorded === null) return null
+  const shown = store.get(null)
+  const snapshot = shown?.getSnapshot()
+  // The new draft shown now is this entry's, still without its id: it shows as it is.
+  if (snapshot?.draftId === null && shown?.saveQueue?.id === recorded) return null
+  return recorded
+}
+
+/**
+ * What the new draft's scope does at `pathname`:
+ *
+ * - `show` the new draft.
+ * - `readdress`: Back (or Forward) to a `/create` entry a draft was written on, which is not the
+ *   new draft shown now unsaved: the author pressed Next or left before its first save was
+ *   answered, so the save did not address this entry. The entry moves to that draft's address, and
+ *   the rules of that address apply: the store's session, the handed-over one, or the server's
+ *   (the stored draft, or a deleted or published one).
+ * - `start-over`: the author asked for a new draft (the "+") after the new one was saved.
+ * - `ask-server`: a draft's address the new draft does not hold: the server checks the id.
+ */
 function newDraftState(store: DraftStore, pathname: string) {
   const addressed = createRouteOf(pathname)?.draftId ?? null
   const heldId = store.get(null)?.getSnapshot().draftId ?? null
-  if (addressed === null) return heldId === null ? 'show' : 'start-over'
+  if (addressed === null) {
+    if (draftOfEntry(store) !== null) return 'readdress'
+    return heldId === null ? 'show' : 'start-over'
+  }
   return heldId === addressed ? 'show' : 'ask-server'
 }
 
@@ -79,9 +111,17 @@ function NewDraftRouteScope({ store, pathname, page, children }: NewDraftRouteSc
   const state = newDraftState(store, pathname)
 
   useEffect(() => {
+    // Every scope of the new draft sees these; the first one acts, the others then read the
+    // address it left (the pathname they were given may be the old one).
+    if (state === 'readdress') {
+      const id = draftOfEntry(store)
+      if (id !== null && newDraftState(store, window.location.pathname) === 'readdress') {
+        addressCreatedDraft(id, window)
+      }
+      return
+    }
     if (state === 'start-over') {
-      // Every scope of the new draft sees it; the first one starts over, the others then show.
-      if (newDraftState(store, pathname) === 'start-over') store.startNewDraft()
+      if (newDraftState(store, window.location.pathname) === 'start-over') store.startNewDraft()
       return
     }
     if (state === 'ask-server' && page) router.replace(window.location.href)

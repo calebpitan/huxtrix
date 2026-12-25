@@ -13,7 +13,7 @@ import {
 import type { DraftSaving } from '@/compositions/editor/draft-store'
 import { getSavedRevisions } from '@/compositions/editor/saved-revisions'
 
-import { addressCreatedDraft } from './draft-address'
+import { addressCreatedDraft, markNewDraftEntry } from './draft-address'
 
 /**
  * How long a draft's saves keep being retried after the author has left the create routes: the
@@ -39,6 +39,10 @@ export function DraftAutosave() {
       onCreated: (session, id) => {
         // Only the draft the page shows owns the address.
         if (activeRef.current === session) addressCreatedDraft(id, window)
+      },
+      onMinted: (session, id) => {
+        // The entry the draft is being written on: Back to it shows this draft.
+        if (activeRef.current === session) markNewDraftEntry(id, window)
       },
     }
     store.enableSaving(saving)

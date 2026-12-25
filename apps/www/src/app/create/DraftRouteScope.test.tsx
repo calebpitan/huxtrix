@@ -12,6 +12,7 @@ import { createFakeSaving } from '../../../test/draft-saving'
 import { createStoreProbe } from '../../../test/editor'
 import { router, setNavigation } from '../../../test/next-navigation'
 import { DraftRouteScope } from './DraftRouteScope'
+import { NEW_DRAFT_MARK_KEY, markNewDraftEntry } from './draft-address'
 
 const { StoreProbe, heldStore } = createStoreProbe()
 
@@ -75,6 +76,8 @@ function loadedAt(id: string, revision: number, title = 'Stored'): LoadedDraft {
 
 afterEach(() => {
   vi.useRealTimers()
+  // The entries a test wrote must not reach the next one.
+  window.history.replaceState(null, '', '/')
 })
 
 describe('the new draft', () => {
@@ -106,6 +109,8 @@ describe('the new draft', () => {
     await saveNewDraft('Saved one')
     const saved = heldStore().get(null)
 
+    // The link pushes a new entry: it records no draft.
+    window.history.pushState(null, '', '/create')
     setNavigation({ pathname: '/create' })
     view.rerenderWith({ draftId: null, page: true })
 
@@ -128,6 +133,96 @@ describe('the new draft', () => {
 
     expect(screen.queryByTestId('draft')).toBeNull()
     expect(router.replace).not.toHaveBeenCalled()
+  })
+})
+
+describe('Back or Forward to the /create entry a draft was written on', () => {
+  /**
+   * Saving as the app wires it for the history: the minted id is recorded in the entry the draft
+   * is written on (`DraftAutosave`'s `onMinted`). Here every session is the page's.
+   */
+  function enableSavingWithMarks() {
+    const fake = createFakeSaving()
+    fake.saving.onMinted = (_session, id) => {
+      markNewDraftEntry(id, window)
+    }
+    heldStore().enableSaving(fake.saving)
+    return fake
+  }
+
+  test('Next before the first save was answered, then Back: the draft, not an empty editor', async () => {
+    vi.useFakeTimers()
+    window.history.replaceState(null, '', '/create')
+    setNavigation({ pathname: '/create' })
+    const view = renderScope({ draftId: null, page: true })
+    const fake = enableSavingWithMarks()
+    act(() => {
+      heldStore().get(null)?.updateDraft({ title: 'Typed on /create' })
+    })
+    const entry: unknown = window.history.state
+    expect(entry).toMatchObject({ [NEW_DRAFT_MARK_KEY]: SAVED })
+
+    // Next pushes the publish step; the first save is answered there.
+    window.history.pushState(null, '', '/create/publish')
+    await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
+    const [call] = fake.calls
+    if (!call) throw new Error('expected the first save')
+    await act(() => call.answer(fake.applied(call.request)))
+
+    // Back: the entry still says /create.
+    window.history.replaceState(entry, '', '/create')
+    setNavigation({ pathname: '/create' })
+    view.rerenderWith({ draftId: null, page: true })
+    expect(window.location.pathname).toBe(`/create/${SAVED}`)
+    expect(router.replace).not.toHaveBeenCalled()
+
+    setNavigation({ pathname: `/create/${SAVED}` })
+    view.rerenderWith({ draftId: null, page: true })
+    expect(screen.getByTestId('draft').textContent).toBe(`${SAVED}:Typed on /create`)
+  })
+
+  test('Back before the answer: the same draft, as it is, at /create', () => {
+    vi.useFakeTimers()
+    window.history.replaceState(null, '', '/create')
+    setNavigation({ pathname: '/create' })
+    const view = renderScope({ draftId: null, page: true })
+    enableSavingWithMarks()
+    act(() => {
+      heldStore().get(null)?.updateDraft({ title: 'Not answered yet' })
+    })
+    const entry: unknown = window.history.state
+    window.history.pushState(null, '', '/create/publish')
+
+    window.history.replaceState(entry, '', '/create')
+    view.rerenderWith({ draftId: null, page: true })
+    expect(window.location.pathname).toBe('/create')
+    expect(screen.getByTestId('draft').textContent).toBe('new:Not answered yet')
+  })
+
+  test('a new layout (left for Home, then Back): the entry asks for the address of its draft', () => {
+    // The entry records a draft this store does not hold: the store is new.
+    window.history.replaceState({ [NEW_DRAFT_MARK_KEY]: SAVED }, '', '/create')
+    setNavigation({ pathname: '/create' })
+    const view = renderScope({ draftId: null, page: true })
+    expect(window.location.pathname).toBe(`/create/${SAVED}`)
+    expect(screen.queryByTestId('draft')).toBeNull()
+
+    // Then the server's rules for that address apply: here, the page asks the server.
+    setNavigation({ pathname: `/create/${SAVED}` })
+    view.rerenderWith({ draftId: null, page: true })
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith(window.location.href)
+  })
+
+  test('the "+" and a typed /create (an entry that records no draft): an empty new draft', async () => {
+    vi.useFakeTimers()
+    window.history.replaceState(null, '', '/create')
+    setNavigation({ pathname: '/create' })
+    const view = renderScope({ draftId: null, page: true })
+    await saveNewDraft('Saved one')
+    window.history.pushState(null, '', '/create')
+    view.rerenderWith({ draftId: null, page: true })
+    expect(screen.getByTestId('draft').textContent).toBe('new:')
+    expect(window.location.pathname).toBe('/create')
   })
 })
 
