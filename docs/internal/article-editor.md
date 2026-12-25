@@ -134,7 +134,18 @@ hold only those entries, so a list made from the slash menu is the same `ul`, `o
 `li` and `lic` as one made from the insert menu, with the cursor in its item. The insert menu's
 Divider leaves the cursor on an empty paragraph after the `hr`, reusing an empty one that is already
 there, as the `---` shortcut does: a cursor left on the void `hr` dropped every key typed. The
-divider and that paragraph are one undo step.
+divider and that paragraph are one undo step. With the cursor in a list item, at any depth and in
+any of the three lists, or in a code line, a block from the slash or insert menu goes after the
+outermost list or after the code block, at that block's own level (which can be inside a quote),
+with the cursor in it; the item or code line is left as it was, empty or not. Inserted inside, it
+was torn apart: `normalizeListItem` in `@platejs/list-classic` moves any child of an `li` that is
+not a `lic` or a list in front of the `lic`'s text, and Slate then drops that text. A list chosen in
+a list still nests in the item. A list chosen in a code line is a new list after the code block,
+with one empty item. Turn into from a code line first turns the code block into paragraphs, one per
+line, with `unwrapCodeBlock`, and then applies to the line the cursor is in; Turn into Code toggles
+the block back as before. Link and Inline Equation do nothing in a code line, which holds plain
+text. A quote is left as it is: a block inserted in a quoted paragraph goes after it, inside the
+quote. Each choice is one undo step.
 [`editor-menus.test.tsx`](../../apps/www/src/compositions/editor/editor-menus.test.tsx) runs every
 entry of the three exported lists in an editor built from `ArticleEditorKit`: none may throw, open
 `prompt`, `alert` or `confirm`, or leave an element type the editor has no plugin for. It reads the

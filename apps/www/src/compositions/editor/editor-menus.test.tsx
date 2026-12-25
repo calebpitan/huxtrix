@@ -1,6 +1,8 @@
 // The article editor's three menus, run entry by entry in the editor `ArticleEditorKit` builds.
 // The entries come from the menus' own lists and the registered types from the editor's own
 // plugins, so an entry added later, or a plugin taken out, is walked with no change here.
+import { LinkPlugin } from '@platejs/link/react'
+import { insertInlineEquation } from '@platejs/math'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 
 import { type Descendant, ElementApi, type Value } from 'platejs'
@@ -25,6 +27,14 @@ vi.mock('@platejs/math/react', () => ({
   useEquationElement: vi.fn(),
   useEquationInput: vi.fn(() => ({ props: {} })),
 }))
+
+// jsdom has no layout. The link box places itself at the selection's rectangle.
+if (!('getBoundingClientRect' in Range.prototype)) {
+  Object.defineProperty(Range.prototype, 'getBoundingClientRect', { value: () => new DOMRect() })
+}
+if (!('getClientRects' in Range.prototype)) {
+  Object.defineProperty(Range.prototype, 'getClientRects', { value: () => [] })
+}
 
 const text = (value = '') => [{ text: value }]
 const paragraph = (value = '') => ({ type: 'p', children: text(value) })
@@ -284,5 +294,273 @@ describe('a draft saved before the menus changed', () => {
       }),
     ).not.toThrow()
     expect(elementTypes(editor.children).filter((type) => type !== 'p')).toEqual([])
+  })
+})
+
+describe('an entry chosen with the cursor inside a list, a code block, a quote or a heading', () => {
+  const li = (value: string, ...lists: Descendant[]) => ({
+    type: 'li',
+    children: [{ type: 'lic', children: text(value) }, ...lists],
+  })
+  const after = paragraph('after')
+
+  interface Start {
+    name: string
+    value: Value
+    /** The text the cursor is at the end of */
+    at: number[]
+    /** The list or code block the cursor is in, at its own level */
+    container?: number[]
+    kind?: 'list' | 'code'
+  }
+
+  const STARTS: Start[] = [
+    {
+      name: 'a list item with text',
+      value: [{ type: 'ul', children: [li('item')] }, after],
+      at: [0, 0, 0, 0],
+      container: [0],
+      kind: 'list',
+    },
+    {
+      name: 'the first of two items',
+      value: [{ type: 'ul', children: [li('first item'), li('second item')] }, after],
+      at: [0, 0, 0, 0],
+      container: [0],
+      kind: 'list',
+    },
+    {
+      name: 'a nested item',
+      value: [
+        { type: 'ol', children: [li('outer', { type: 'ul', children: [li('inner')] })] },
+        after,
+      ],
+      at: [0, 0, 1, 0, 0, 0],
+      container: [0],
+      kind: 'list',
+    },
+    {
+      name: 'a to-do item',
+      value: [
+        {
+          type: 'taskList',
+          children: [{ ...li('task'), checked: false }],
+        },
+        after,
+      ],
+      at: [0, 0, 0, 0],
+      container: [0],
+      kind: 'list',
+    },
+    {
+      name: 'an empty list item',
+      value: [{ type: 'ul', children: [li('')] }, after],
+      at: [0, 0, 0, 0],
+      container: [0],
+      kind: 'list',
+    },
+    {
+      name: 'a code line with text',
+      value: [
+        {
+          type: 'code_block',
+          children: [
+            { type: 'code_line', children: text('one') },
+            { type: 'code_line', children: text('two') },
+          ],
+        },
+        after,
+      ],
+      at: [0, 1, 0],
+      container: [0],
+      kind: 'code',
+    },
+    {
+      name: 'an empty code line',
+      value: [{ type: 'code_block', children: [{ type: 'code_line', children: text() }] }, after],
+      at: [0, 0, 0],
+      container: [0],
+      kind: 'code',
+    },
+    {
+      name: 'a quoted paragraph',
+      value: [{ type: 'blockquote', children: [paragraph('quoted')] }, after],
+      at: [0, 0, 0],
+    },
+    {
+      name: 'a heading',
+      value: [{ type: 'h1', children: text('title') }, after],
+      at: [0, 0],
+    },
+  ]
+
+  type EntryKind = 'block' | 'list' | 'inline' | 'turn-into' | 'turn-into-code'
+  interface KindedEntry extends MenuEntry {
+    kind: EntryKind
+  }
+
+  const LIST_TYPES = new Set(['ul', 'ol', 'taskList'])
+  const INLINE_TYPES = new Set(['a', 'inline_equation'])
+  const kindOf = (value: string): EntryKind =>
+    LIST_TYPES.has(value) ? 'list' : INLINE_TYPES.has(value) ? 'inline' : 'block'
+
+  const turnIntoKind = (value: string): EntryKind =>
+    value === 'code_block' ? 'turn-into-code' : 'turn-into'
+
+  const ENTRIES: KindedEntry[] = [
+    ...slashMenuGroups.flatMap(({ group, items }) =>
+      items.map((item) => ({
+        name: `the slash menu: ${group} › ${item.label ?? item.value}`,
+        kind: kindOf(item.value),
+        run: (editor: PlateEditor) => item.onSelect(editor, item.value),
+      })),
+    ),
+    ...insertMenuGroups.flatMap(({ group, items }) =>
+      items
+        // Image opens the file picker and inserts only once a file is chosen.
+        .filter((item) => item.value !== 'img')
+        .map((item) => ({
+          name: `the insert menu: ${group} › ${item.label ?? item.value}`,
+          kind: kindOf(item.value),
+          run: (editor: PlateEditor) => {
+            item.onSelect(editor, item.value)
+            editor.tf.focus()
+          },
+        })),
+    ),
+    ...turnIntoMenuItems.map((item) => ({
+      name: `Turn into: ${item.label}`,
+      kind: turnIntoKind(item.value),
+      run: (editor: PlateEditor) => setBlockType(editor, item.value),
+    })),
+  ]
+
+  function mountAt(start: Start): PlateEditor {
+    const editor = mountEditor(structuredClone(start.value))
+    act(() => {
+      editor.tf.select(editor.api.end(start.at))
+    })
+    return editor
+  }
+
+  function texts(nodes: Descendant[]): string[] {
+    return nodes.flatMap((node) =>
+      ElementApi.isElement(node) ? texts(node.children) : [node.text],
+    )
+  }
+
+  /** Each place a list item or a code block holds what it may not. */
+  function misplaced(nodes: Descendant[], path: number[] = []): string[] {
+    return nodes.flatMap((node, index) => {
+      if (!ElementApi.isElement(node)) return []
+      const here = [...path, index]
+      const wrong: string[] = []
+      if (node.type === 'li') {
+        node.children.forEach((child, i) => {
+          const type = ElementApi.isElement(child) ? child.type : 'text'
+          const allowed = i === 0 ? type === 'lic' : LIST_TYPES.has(type)
+          if (!allowed) wrong.push(`${here.join('.')} li holds ${type}`)
+        })
+      }
+      if (node.type === 'code_block') {
+        for (const line of node.children) {
+          const plain =
+            ElementApi.isElement(line) &&
+            line.type === 'code_line' &&
+            line.children.every((child) => !ElementApi.isElement(child))
+          if (!plain) wrong.push(`${here.join('.')} code_block holds more than plain code lines`)
+        }
+      }
+      return [...wrong, ...misplaced(node.children, here)]
+    })
+  }
+
+  const isUnder = (path: number[], ancestor: number[]) =>
+    ancestor.every((index, i) => path[i] === index)
+
+  const pairs = STARTS.flatMap((start) =>
+    ENTRIES.map((entry) => [`${start.name}, ${entry.name}`, start, entry] as const),
+  )
+
+  test.each(pairs)('%s keeps the text and makes a valid body', (_name, start, entry) => {
+    const editor = mountAt(start)
+    const startTexts = texts(editor.children).filter(Boolean)
+
+    act(() => entry.run(editor))
+
+    // (1) Nothing the author wrote is lost.
+    const result = texts(editor.children).join('\n')
+    for (const value of startTexts) expect(result).toContain(value)
+    // (2) No list item or code block holds what it may not.
+    expect(misplaced(editor.children)).toEqual([])
+    // (3) The value is what the editor's own rules leave it as.
+    const settled = structuredClone(editor.children)
+    act(() => editor.tf.normalize({ force: true }))
+    expect(editor.children).toEqual(settled)
+
+    // (4) The next letter typed lands where the entry put the cursor.
+    act(() => editor.tf.insertText('Z'))
+    expect(texts(editor.children).join('')).toContain('Z')
+    const cursorBlock = editor.api.block()
+    if (!cursorBlock) throw new Error('no block holds the cursor')
+    const [block, blockPath] = cursorBlock
+    const container = start.container
+    if (container && start.kind) {
+      const inContainer = isUnder(blockPath, container)
+      if (entry.kind === 'inline' && start.kind === 'code') {
+        expect(block.type).toBe('code_line')
+      } else if (entry.kind === 'block' || (entry.kind === 'list' && start.kind === 'code')) {
+        expect(inContainer).toBe(false)
+      } else if (entry.kind === 'turn-into' && start.kind === 'code') {
+        expect(editor.api.some({ at: blockPath, match: { type: 'code_block' } })).toBe(false)
+      }
+    }
+  })
+
+  test.each(pairs)('%s is one undo step', (_name, start, entry) => {
+    const editor = mountAt(start)
+    const before = structuredClone(editor.children)
+    act(() => entry.run(editor))
+    act(() => editor.undo())
+    expect(editor.children).toEqual(before)
+  })
+})
+
+describe('an inline entry with the cursor in a code line', () => {
+  const codeBlock = [
+    { type: 'code_block', children: [{ type: 'code_line', children: text('code') }] },
+    paragraph('after'),
+  ]
+
+  // The math package is mocked here (see the top of the file), so the spy shows whether the
+  // entry reached it at all.
+  test.each(['the slash menu', 'the insert menu'])(
+    '%s’s Inline Equation does nothing there',
+    (menu) => {
+      const groups = menu === 'the slash menu' ? slashMenuGroups : insertMenuGroups
+      const entry = groups
+        .flatMap(({ items }) => items)
+        .find((item) => item.label === 'Inline Equation')
+      if (!entry) throw new Error(`${menu} has no Inline Equation`)
+      vi.mocked(insertInlineEquation).mockClear()
+
+      const editor = mountEditor(structuredClone(codeBlock))
+      act(() => entry.onSelect(editor, entry.value))
+
+      expect(insertInlineEquation).not.toHaveBeenCalled()
+      expect(editor.children.slice(0, 2)).toEqual(codeBlock)
+    },
+  )
+
+  test('the insert menu’s Link opens no link box there', () => {
+    const entry = insertMenuGroups
+      .flatMap(({ items }) => items)
+      .find((item) => item.label === 'Link')
+    if (!entry) throw new Error('the insert menu has no Link')
+    const editor = mountEditor(structuredClone(codeBlock))
+    act(() => entry.onSelect(editor, entry.value))
+
+    expect(editor.getOption(LinkPlugin, 'mode')).toBeFalsy()
+    expect(editor.children.slice(0, 2)).toEqual(codeBlock)
   })
 })
