@@ -290,6 +290,26 @@ describe('Back or Forward to the /create entry a draft was written on', () => {
 })
 
 describe('a stored draft', () => {
+  test('another draft in the same place starts its own wait', async () => {
+    vi.useFakeTimers()
+    const first = '01JFROUTE00000000000000030'
+    const second = '01JFROUTE00000000000000031'
+    const record = getSavedRevisions()
+    for (const id of [first, second]) {
+      record.settle(id, 2)
+      record.markUnsettled(id)
+    }
+    const view = renderScope({ draftId: first, loaded: loadedAt(first, 2), page: true })
+    await act(() => vi.advanceTimersByTimeAsync(STALE_COPY_READ_DELAYS_MS[0]))
+    expect(router.refresh).toHaveBeenCalledOnce()
+
+    // The page moves to another draft while the first one waits: its wait starts from the first read.
+    view.rerenderWith({ draftId: second, loaded: loadedAt(second, 2), page: true })
+    expect(screen.queryByTestId('draft')).toBeNull()
+    await act(() => vi.advanceTimersByTimeAsync(STALE_COPY_READ_DELAYS_MS[0]))
+    expect(router.refresh).toHaveBeenCalledTimes(2)
+  })
+
   test('no record of a save: loads the copy', () => {
     const id = '01JFROUTE00000000000000010'
     renderScope({ draftId: id, loaded: loadedAt(id, 2), page: true })

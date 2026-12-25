@@ -49,7 +49,14 @@ export function DraftRouteScope({ draftId, loaded, page = false, children }: Dra
   }
 
   return (
-    <StoredDraftRouteScope store={store} draftId={draftId} loaded={loaded} page={page}>
+    // Keyed by the draft: another draft in the same place starts its own wait and its own latch.
+    <StoredDraftRouteScope
+      key={draftId}
+      store={store}
+      draftId={draftId}
+      loaded={loaded}
+      page={page}
+    >
       {children}
     </StoredDraftRouteScope>
   )
