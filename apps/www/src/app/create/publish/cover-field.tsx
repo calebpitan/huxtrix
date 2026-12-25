@@ -11,6 +11,9 @@ import { Button } from '@/components/ui/button'
 import { useCover } from '@/compositions/editor/use-cover'
 import { cn } from '@/lib/utils'
 
+import { PublishFieldProblems } from './PublishFieldProblems'
+import { usePublishField } from './request'
+
 /** What the author reads when a drop held more than the one cover */
 export function oneCoverNote(extra: number): string {
   return `A post has one cover. ${extra} other ${extra === 1 ? "image wasn't" : "images weren't"} used.`
@@ -18,9 +21,10 @@ export function oneCoverNote(extra: number): string {
 
 export function PublishCoverField() {
   const inputRef = useRef<HTMLInputElement>(null)
+  const browseRef = useRef<HTMLButtonElement>(null)
+  const { invalid, describedBy } = usePublishField('cover', () => browseRef.current?.focus())
   const dragDepthRef = useRef(0)
   const [dragging, setDragging] = useState(false)
-  const browseRef = useRef<HTMLButtonElement>(null)
   const removeRef = useRef<HTMLButtonElement>(null)
   const [extraDropped, setExtraDropped] = useState(0)
   const cover = useCover()
@@ -128,6 +132,8 @@ export function PublishCoverField() {
               variant="outline"
               className="rounded-full"
               aria-label={view ? 'Replace cover' : undefined}
+              aria-invalid={invalid || undefined}
+              aria-describedby={describedBy}
               onClick={() => inputRef.current?.click()}
             >
               {view ? 'Replace' : 'Browse files'}
@@ -154,6 +160,7 @@ export function PublishCoverField() {
         images={cover.cover ? [{ ref: cover.cover, name: 'Cover' }] : []}
         note={note}
       />
+      <PublishFieldProblems field="cover" />
     </section>
   )
 }

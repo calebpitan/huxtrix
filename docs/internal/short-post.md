@@ -79,8 +79,13 @@ The excerpt is `draftExcerpt`: the subtitle when it has text, otherwise the post
 receives `draft.media` and uses the same gallery when that list has items. The aside stays hidden
 below `xl`.
 
-The header is still Save draft and Post. Post confirms, then `controller.post()`, and does not route
-to `/create/publish`. Below `lg`, the top bar is still Cancel and Post.
+The header is still Save draft and Post. Post calls `requestPublish()`, the one publish of the
+create layout (see [Publish](publish.md), "Publishing from the app"), and does not route to
+`/create/publish`. Below `lg`, the top bar is still Cancel and Post, the same publish. The composer
+registers its reader with `locks.registerComposer`, so publish saves the text it shows. A problem
+with the body shows under the composer, which is `aria-invalid` and takes focus; the others show in
+the summary under the header. While publishing, the composer is read-only. After a success the page
+replaces to the post.
 
 ## Decisions
 
@@ -140,8 +145,9 @@ to `/create/publish`. Below `lg`, the top bar is still Cancel and Post.
 The post saves itself as an article does (see [Drafts](drafts.md), "Autosave"); its header shows a
 status only when its save failed, is offline or stopped. There is no alt text. The gallery is saved
 as the asset ids of its stored images and ready uploads (see [Drafts](drafts.md), "What a save
-carries"); a new draft's images wait for its first save, which they ask for. A post holds at most 10
+carries"); a new draft's images wait for its first save, which they ask for. Publish waits for the
+uploads first, so a post of pictures alone publishes with its pictures. A post holds at most 10
 images. URLs are not shortened. The composer has no headings, lists, or code blocks, and it does not
-mount the article toolbar. Confirming Post logs through `controller.post()` and stays on `/create`.
-The aside, including Preview, is hidden below `xl`. The phone bar is Cancel and Post. An article's
-images do not move into a post's gallery; editing the paragraph keeps every other node of the body.
+mount the article toolbar. The aside, including Preview, is hidden below `xl`. The phone bar is
+Cancel and Post. An article's images do not move into a post's gallery; editing the paragraph keeps
+every other node of the body.
