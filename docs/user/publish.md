@@ -32,10 +32,20 @@ The page asks where the article appears.
 - Publish now is immediate. Schedule picks a date and a time. Clear removes that time. Nothing is
   sent out on a timer.
 
-Publish stays available. If the title or the space is missing, the page says so next to that part
-and does not publish. The title message sits under the introduction, because the title is edited on
-the previous page. When both are present, Publish asks “Publish this?”. Publish confirms and stays
-on the page. Cancel leaves the draft as it is.
+Publish checks the article first. If something would stop it from being published, the page says
+what beside that part and publishes nothing: a missing title, a missing space or one that no longer
+exists, more than five tags, or something in the writing that cannot be published yet (such as a
+toggle list, a table or a link without a usable address). What is edited on the previous page, the
+title and the writing, is listed under the header. The cursor moves to the first thing to fix. When
+nothing is in the way, Publish asks “Publish this?”. Cancel leaves the draft as it is.
+
+Confirming saves your latest changes first, then publishes. Every Publish button says Publishing…
+and nothing on the page can be changed until it is done. Then the page goes to the published
+article. The draft leaves your drafts. Going Back to it takes you to the article again.
+
+If your latest changes cannot be saved, or the server does not answer, nothing is published and the
+page says so. Publishing again is safe: it never publishes the article twice. If the draft was
+changed in another tab, review it first.
 
 On a wide window the right side shows the article as a feed card, then a checklist. Preview, beside
 “In the feed”, opens the article as it reads. The card uses the subtitle as the excerpt, or the
@@ -50,12 +60,13 @@ There is no control for sharing the article as a highlight.
 ## Decisions
 
 - Publish asks before it posts, and it stays available even when a required field is empty.
-- Schedule stores a date and a time on the draft. It does not publish later by itself.
+- Nothing can be changed while publishing, so what you see is what is published.
+- Schedule does not publish later: Publish always publishes now.
 - A short post sent to this page returns to Create.
 - A very long code block is published with all its code, shown without colours.
 
 ## Limits
 
-Changes on this page save themselves, as in the editor. Publish does not store the article yet. The
-cover is not saved with the draft, and the chosen time is not saved or sent to a scheduler. On a
-narrow window there is no feed card, and Save draft stays on the wide header.
+Changes on this page save themselves, as in the editor. The cover is not saved with the draft, so a
+published article has no cover yet. The chosen time is not saved, and nothing publishes on a
+schedule. On a narrow window there is no feed card, and Save draft stays on the wide header.
