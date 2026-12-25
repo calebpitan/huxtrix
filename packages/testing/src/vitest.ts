@@ -65,9 +65,10 @@ export function defineHuxProject(options: HuxProjectOptions): UserWorkspaceConfi
 
   return defineProject({
     oxc: { jsx: { runtime: 'automatic' } },
-    // Tests draw no styles. A stylesheet an inlined dependency imports is read as an empty one,
-    // with no PostCSS: the app's Tailwind plugin does not load under Vitest.
-    css: { postcss: { plugins: [] } },
+    // Only a project that inlines a dependency loads its stylesheets. Tests draw no styles, so
+    // such a stylesheet is read with no PostCSS: the app's Tailwind plugin does not load under
+    // Vitest. Every other project keeps Vite's own PostCSS lookup.
+    ...(options.inlineDeps ? { css: { postcss: { plugins: [] } } } : {}),
     resolve: {
       conditions: [SOURCE_CONDITION, ...defaultClientConditions],
       alias: [
