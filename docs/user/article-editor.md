@@ -46,8 +46,15 @@ the dark area, or Close dismisses it. A paragraph between pictures shows each on
 Reloading the page clears them. They are not uploaded.
 
 An empty line reads “Type / to insert a heading, image, code block…”. Typing / opens the insert
-menu. A code block is a rounded panel with the language and a copy icon in its top corner. Copy
-copies the code.
+menu. It offers text, three sizes of heading, a bulleted, numbered or to-do list, a code block, a
+quote, and an equation, on its own line or inside a sentence. Insert in the pill offers the same,
+and also a divider, a picture, and a link. After a divider, the cursor waits on the line below it.
+In a list or a block of code, what you insert goes after the list or the code, and the line you were
+on stays as it was. Turn into, beside it, changes the line you are on into text, a heading, one of
+the three lists, code, or a quote. On a line of code, it turns the code back into plain lines first.
+Typing `---` or `___` at the start of an empty line makes a divider. Undo right after it brings the
+characters back. A code block is a rounded panel with the language and a copy icon in its top
+corner. Copy copies the code.
 
 Preview hides the chips and shows the title, the subtitle, and the writing. Pictures stay in the
 same frames, and a square still opens. The remove, add, and drag controls hide.

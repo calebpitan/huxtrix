@@ -119,6 +119,42 @@ its groups spread so the last control sits at the right end. It renders only whi
 writes onto their shared parent. The old 40px grid row is gone: a sticky box cannot leave its
 parent, and that row was only the toolbar tall.
 
+The body has three menus, and each offers only blocks that `ArticleEditorKit` registers. The slash
+menu ([`slash-node.tsx`](../../apps/www/src/components/ui/slash-node.tsx), `slashMenuGroups`) offers
+Text, Heading 1 to 3, the three lists, Code Block, Blockquote, Equation, and Inline Equation. The
+toolbar's insert menu
+([`insert-toolbar-classic-button.tsx`](../../apps/www/src/components/ui/insert-toolbar-classic-button.tsx),
+`insertMenuGroups`) offers Paragraph, Heading 1 to 3, Code, Quote, Divider, the three lists, Image,
+Equation, Link, and Inline Equation. Turn into
+([`turn-into-toolbar-classic-button.tsx`](../../apps/www/src/components/ui/turn-into-toolbar-classic-button.tsx),
+`turnIntoMenuItems`, built from `turnIntoItems` in `turn-into-toolbar-button.tsx`) offers Text,
+Heading 1 to 3, the three lists, Code, and Quote. All three go through
+[`transforms-classic.ts`](../../apps/www/src/components/editor/transforms-classic.ts), whose maps
+hold only those entries, so a list made from the slash menu is the same `ul`, `ol`, or `taskList` of
+`li` and `lic` as one made from the insert menu, with the cursor in its item. The insert menu's
+Divider leaves the cursor on an empty paragraph after the `hr`, reusing an empty one that is already
+there, as the `---` shortcut does: a cursor left on the void `hr` dropped every key typed. The
+divider and that paragraph are one undo step. With the cursor in a list item, at any depth and in
+any of the three lists, or in a code line, a block from the slash or insert menu goes after the
+outermost list or after the code block, at that block's own level (which can be inside a quote),
+with the cursor in it; the item or code line is left as it was, empty or not. Inserted inside, it
+was torn apart: `normalizeListItem` in `@platejs/list-classic` moves any child of an `li` that is
+not a `lic` or a list in front of the `lic`'s text, and Slate then drops that text. A list chosen in
+a list still nests in the item. A list chosen in a code line is a new list after the code block,
+with one empty item. Turn into from a code line first turns the code block into paragraphs, one per
+line, with `unwrapCodeBlock`, and then applies to the line the cursor is in; Turn into Code toggles
+the block back as before. Link and Inline Equation do nothing in a code line, which holds plain
+text. A quote is left as it is: a block inserted in a quoted paragraph goes after it, inside the
+quote. Each choice is one undo step. Both toolbar menus focus the editor in the content's
+`onCloseAutoFocus`, once the menu has gone: focusing it in `onSelect` lost focus when the closing
+menu shrank from under the pointer, because Radix then focused the menu content just before it
+unmounted. The insert menu skips that for an entry with `focusEditor: false` (Equation and Inline
+Equation), whose own input keeps focus.
+[`editor-menus.test.tsx`](../../apps/www/src/compositions/editor/editor-menus.test.tsx) runs every
+entry of the three exported lists in an editor built from `ArticleEditorKit`: none may throw, open
+`prompt`, `alert` or `confirm`, or leave an element type the editor has no plugin for. It reads the
+entries and the registered types from the code, not from a list of its own.
+
 [`CreateHeader`](../../apps/www/src/app/create/create-header.tsx) is rendered from `creator.tsx`, so
 it exists on `/create` only, from the `lg` breakpoint up. It composes
 [`DraftTypeToggle`](../../apps/www/src/app/create/draft-type-toggle.tsx),
@@ -167,6 +203,40 @@ non-empty. Routes under `/create` stay inside the draft, so `/create/publish` do
 
 ## Decisions
 
+- **A menu offers only what the kit registers.** The menus were fetched whole from Plate and listed
+  AI, table, toggle, callout, table of contents, columns, embeds, and date, none of which the editor
+  registers. Plate inserts a node of any type and draws an unknown one as a plain line, so those
+  entries threw, opened the browser's prompt, or saved a block the author could not see and publish
+  cannot show. They are removed, not registered: each is a later feature, and Date waits for #55,
+  which needs the body table. `editor-menus.test.tsx` holds the rule, so an entry added without its
+  plugin fails there.
+- **The divider shortcut is the app's own rule.** Typing `---` or `___` on an empty line makes a
+  divider on the third character, with an empty text and the cursor on the line after it, the same
+  node as the insert menu's Divider. Plate's `HorizontalRuleRules` sets the type without deleting
+  what was typed, so the divider kept `--` as hidden text that was saved and publish refuses, and
+  its `___` fired only on a following space. `dividerRule` in
+  [`basic-blocks-kit.tsx`](../../apps/www/src/components/editor/plugins/basic-blocks-kit.tsx)
+  deletes the typed characters first. It fires only in a paragraph that is a direct child of the
+  editor: a divider stands between top-level blocks, and in a code line (front matter and diffs
+  start with `---`), a list item, a quote, or a heading the characters stay as typed. Plate's rule
+  had no such check: it turned a heading into a divider, put one inside a quote, and swallowed the
+  characters in a list item or a code line. The third character goes in as ordinary typing, and the
+  conversion runs in `editor.tf.withNewBatch`, its own undo step after it. One undo right after the
+  divider gives back the line with all three characters and the cursor at its end, which is how an
+  author keeps a literal `---` line: the rule matches only the two characters before the one typed,
+  so typing on adds to the line. A second undo takes the characters away as any typing is undone,
+  and redo after the first makes the divider again.
+  [`basic-blocks-kit.test.tsx`](../../apps/www/src/components/editor/plugins/basic-blocks-kit.test.tsx)
+  types each case a character at a time.
+- **The menus share one transform module.** The slash menu used `transforms.ts`, written for the
+  indent lists of `@platejs/list`, while the editor registers `@platejs/list-classic`. Its lists
+  were paragraphs with `indent` and `listStyleType`, drawn without a bullet, number, or checkbox,
+  and the author lost focus after one. It now uses `transforms-classic.ts`, as the insert menu and
+  Turn into do. `transforms.ts` is left for the menus Plate fetched and the app does not mount.
+- **Old drafts are not migrated.** A draft saved with a removed block (`toggle`, `callout`, `toc`,
+  `column_group`, a block `date`) or with the slash menu's old indent-style lists (`listStyleType`)
+  opens as before: Plate draws each with its default element or as a paragraph, and it can be edited
+  and deleted. Nothing rewrites it. The same test opens such a draft.
 - **Sign-in is checked in the create layout.** The options were a redirect in `proxy.ts` or
   `unauthorized()` in `create/layout.tsx`. The layout was chosen: the 401 page says why the editor
   is closed and offers Sign in and Create account with the way back, where a redirect would skip
@@ -327,8 +397,9 @@ non-empty. Routes under `/create` stay inside the draft, so `/create/publish` do
 There is no autosave, `localStorage`, or network save. The cover is not uploaded. Images in the body
 are session blob URLs, not uploads. A single picture does not open the viewer. The grip on a group
 moves only the first picture. Cell drag reorders within the group. The short-post gallery is
-unchanged. The slash menu still has no Image entry. Post does not show the format pill. The
-short-post composer is documented in [Short post](short-post.md). The publish step is documented in
+unchanged. The slash menu still has no Image entry. Tables, toggles, callouts, columns, a table of
+contents, embeds, dates, and AI are not offered. Post does not show the format pill. The short-post
+composer is documented in [Short post](short-post.md). The publish step is documented in
 [Publish](publish.md). Drafts are not queried or listed. Space guidelines and Joined are not
 membership records. The panel is hidden below `xl`, and there is no bottom sheet. On `/create` the
 phone bar has Cancel and Next, or Cancel and Post, and leaves out the mode choice, the word count,
