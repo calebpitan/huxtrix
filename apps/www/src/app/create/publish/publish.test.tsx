@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { forgetPublishedDrafts, markDraftPublished } from '@/compositions/drafts/published-drafts'
 import { DraftScope } from '@/compositions/editor/DraftScope'
@@ -16,6 +16,7 @@ import {
 import type { DraftSession, DraftStore } from '@/compositions/editor/draft-store'
 import type { PublishLocks } from '@/compositions/editor/publish-lock'
 
+import { conflictWith, savedCopy } from '../../../../test/draft-conflict'
 import { createFakeSaving } from '../../../../test/draft-saving'
 import { DRAFT_LIST_KEY } from '../../../../test/drafts-key'
 import { DraftProbe, createStoreProbe, draftCopy, readDraft } from '../../../../test/editor'
@@ -27,6 +28,8 @@ import { CreatorMain } from '../main'
 import { PostComposerField } from '../post-composer/field'
 import { PostComposerPlate } from '../post-composer/plate'
 import { PublishProblemSummary } from './PublishProblemSummary'
+import { PUBLISH_CONFLICT_LOADED } from './publish-conflict'
+import { publishNotice } from './publish-notice'
 import { PublishRequestProvider } from './request'
 import { PublishStep } from './step'
 
@@ -438,4 +441,62 @@ test('on the publish step, every field is disabled while the draft is being publ
 
   expect(fieldset?.disabled).toBe(true)
   expect(screen.getByLabelText('Add a tag').matches(':disabled')).toBe(true)
+})
+
+describe('a publish that meets a newer saved copy', () => {
+  const latest = () =>
+    savedCopy(ID, { revision: 3, type: 'post', title: '', body: words('Saved elsewhere') })
+
+  async function publishIntoConflict() {
+    const rendered = renderPublish({ body: words('Hello') })
+    await confirmFrom(pageButton())
+    await waitFor(() => expect(publishCalls(rendered.trpc)).toHaveLength(1))
+    act(() => publishCalls(rendered.trpc)[0]?.reject('conflict', { reason: 'publish-conflict' }))
+    await waitFor(() => expect(rendered.trpc.callsTo('draft.get')).toHaveLength(1))
+    return rendered
+  }
+
+  test('with nothing unsaved, the saved copy is shown in place, and the next publish is at its revision', async () => {
+    const { trpc } = await publishIntoConflict()
+    expect(trpc.callsTo('draft.get')[0]?.input).toEqual({ id: ID })
+
+    act(() => trpc.callsTo('draft.get')[0]?.resolve({ status: 'draft', draft: latest() }))
+
+    await waitFor(() => expect(announcer()).toBe(PUBLISH_CONFLICT_LOADED))
+    expect(JSON.parse(String(draftShown().body))).toEqual(words('Saved elsewhere'))
+    expect(
+      document.querySelector('[data-component="publish-problem-summary"]')?.textContent,
+    ).toContain(PUBLISH_CONFLICT_LOADED)
+    expect(pageButton().textContent).toBe('Post')
+
+    await confirmFrom(pageButton())
+    await waitFor(() => expect(publishCalls(trpc)).toHaveLength(2))
+    expect(publishCalls(trpc)[1]?.input).toEqual({ draftId: ID, revision: 3 })
+  })
+
+  test('when the saved copy cannot be read, the draft stays as it was and the conflict is said', async () => {
+    const { trpc } = await publishIntoConflict()
+
+    act(() => trpc.callsTo('draft.get')[0]?.reject('Failed to fetch'))
+
+    await waitFor(() => expect(announcer()).toBe(publishNotice({ kind: 'conflict' })))
+    expect(draftShown().body).toEqual(words('Hello'))
+  })
+})
+
+test('a save that stops with a conflict during publish lets go of the lock before it answers', async () => {
+  const { fake } = renderPublish({ body: words('Hello') })
+  fireEvent.click(screen.getByRole('button', { name: 'Type' }))
+  await confirmFrom(pageButton())
+  await waitFor(() => expect(fake.calls).toHaveLength(1))
+
+  const save = fake.calls[0]
+  if (!save) throw new Error('No save')
+  await act(() => save.answer(conflictWith(savedCopy(ID, { revision: 2, type: 'post' }))))
+
+  const said = publishNotice({ kind: 'not-saved', why: 'stopped', stop: 'conflict' })
+  await waitFor(() => expect(announcer()).toBe(said))
+  // The conflict's choices refuse under the lock: it is gone by the time the page says why.
+  expect(screen.getByTestId('edit').getAttribute('data-read-only')).toBe('false')
+  expect(pageButton().textContent).toBe('Post')
 })

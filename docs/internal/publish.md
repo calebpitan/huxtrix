@@ -280,7 +280,13 @@ What the server answers:
 
 No answer is safe to retry: the server answers the same post for a draft it already published (“Try
 again: it won’t publish twice.”). A save that meets `draft-published` (another tab published the
-draft) is the save alert's, with Open the post; the run names it `not-saved` `stopped`.
+draft) is the save alert's, with Open the post; the run names it `not-saved` `stopped`. A save that
+meets a newer saved copy is the conflict dialog's (#72): the run answers `not-saved` `stopped`
+`conflict` with the lock already released, so the dialog's choices (which refuse under the lock)
+work at once, and the notice says only "Nothing was published. Choose which version to keep, then
+publish." A `conflict` outcome (`publish-conflict`) loads the saved copy in place from
+`request.tsx`, once the run has answered and released the lock; see "Conflicts" in
+[Drafts](drafts.md).
 
 None of this depends on a page being there. The provider lives on the layout and the run holds no
 component, so a page that has gone before the answer still has its draft dropped on a late success

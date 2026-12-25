@@ -45,7 +45,9 @@ article. The draft leaves your drafts. Going Back to it takes you to the article
 
 If your latest changes cannot be saved, or the server does not answer, nothing is published and the
 page says so. Publishing again is safe: it never publishes the article twice. If the draft was
-changed in another tab, review it first.
+changed in another tab or on another device, nothing is published: when you had unsaved changes, a
+dialog asks which version to keep; otherwise the page shows the latest version. Review it, then
+publish.
 
 On a wide window the right side shows the article as a feed card, then a checklist. Preview, beside
 “In the feed”, opens the article as it reads. The card uses the subtitle as the excerpt, or the

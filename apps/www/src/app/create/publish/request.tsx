@@ -31,6 +31,7 @@ import { Links } from '@/lib/links'
 
 import { ConfirmPostDialog } from '../confirm-post-dialog'
 import { localPublishProblems } from './local-check'
+import { PUBLISH_CONFLICT_LOADED, showLatestAfterPublishConflict } from './publish-conflict'
 import { publishNotice } from './publish-notice'
 import { type PublishOutcome, runPublish } from './run-publish'
 
@@ -213,9 +214,9 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
   }, [focusRequest, views])
 
   const show = useCallback(
-    (session: DraftSession, outcome: PublishOutcome) => {
+    (session: DraftSession, outcome: PublishOutcome, notice?: string) => {
       const draft = session.draftRef.current
-      const announced = publishNotice(outcome) ?? ''
+      const announced = notice ?? publishNotice(outcome) ?? ''
       setAnnouncement(announced)
       if (outcome.kind === 'refused') {
         setView(session, { problems: outcome.problems, uploadFailed: null, notice: null })
@@ -251,7 +252,18 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
         },
       }).then(
         (outcome) => {
-          if (outcome.kind !== 'busy') show(session, outcome)
+          if (outcome.kind === 'busy') return
+          if (outcome.kind !== 'conflict') {
+            show(session, outcome)
+            return
+          }
+          // After the lock is released (runPublish releases it before it answers): the saved copy
+          // replaces the session in place, which the lock would refuse.
+          void showLatestAfterPublishConflict(session, (id) => client.draft.get.query({ id })).then(
+            (shown) => {
+              show(session, outcome, shown ? PUBLISH_CONFLICT_LOADED : undefined)
+            },
+          )
         },
         () => show(session, { kind: 'no-answer' }),
       )

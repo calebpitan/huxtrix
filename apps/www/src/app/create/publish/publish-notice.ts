@@ -4,6 +4,8 @@ import { UPLOAD_FAILED_TEXT } from './problem-copy'
 import type { NotSaved, PublishOutcome } from './run-publish'
 
 const NOT_SAVED = 'Your latest changes couldn’t be saved, so nothing was published. Try again.'
+const PUBLISH_CONFLICT =
+  'This draft changed in another tab or on another device, so nothing was published. Reload to see the latest version, then publish.'
 const SAVING_STOPPED =
   'Saving stopped, so nothing was published. Fix what the message above says, then publish.'
 
@@ -12,7 +14,8 @@ const SAVING_STOPPED =
  * stop itself; this says what it meant for the publish.
  */
 const STOPPED: Record<StopReason, string> = {
-  conflict: 'This draft changed in another tab or on another device. Review it, then publish.',
+  // The conflict dialog is open beside this: it says what happened, this what it meant here.
+  conflict: 'Nothing was published. Choose which version to keep, then publish.',
   'signed-out': 'You’re signed out, so nothing was published. Sign in, then publish.',
   'bad-input': NOT_SAVED,
   'draft-published': 'This draft was already published.',
@@ -62,7 +65,9 @@ export function publishNotice(outcome: PublishOutcome): string | null {
     case 'nothing':
       return 'There’s nothing to publish yet.'
     case 'conflict':
-      return STOPPED.conflict
+      // `post.publish` refused the revision and the saved copy could not be shown in place
+      // (`showLatestAfterPublishConflict`); with the copy shown, request.tsx says so instead.
+      return PUBLISH_CONFLICT
     case 'not-found':
       return STOPPED['draft-not-found']
     case 'signed-out':
