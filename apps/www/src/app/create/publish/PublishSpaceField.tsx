@@ -10,18 +10,24 @@ import { useTextEditor } from '@/compositions/editor/TextEditorProvider'
 import { resolveChosenSpace } from '@/compositions/editor/chosen-space'
 import { useSpaces } from '@/compositions/editor/use-spaces'
 
-import { usePublishRequest } from './request'
+import { PublishFieldProblems } from './PublishFieldProblems'
+import { usePublishField } from './request'
 
 const SKELETON_PILLS = ['w-20', 'w-16', 'w-24']
 
 export function PublishSpaceField() {
   const { draft, updateDraft } = useTextEditor()
-  const { attempted } = usePublishRequest()
   const { state, spaces, retry } = useSpaces()
   const itemsRef = useRef<Partial<Record<string, HTMLButtonElement | null>>>({})
+  const groupRef = useRef<HTMLDivElement>(null)
   const chosen = resolveChosenSpace(draft.spaceId, spaces, state)
   const chosenId = chosen.kind === 'chosen' ? chosen.space.id : null
-  const showError = attempted && chosen.kind === 'none'
+
+  const handleFocusAfterRefusal = () => {
+    const target = groupRef.current?.querySelector<HTMLElement>('[tabindex="0"]')
+    target?.focus()
+  }
+  const { invalid: showError, describedBy } = usePublishField('space', handleFocusAfterRefusal)
 
   function selectSpace(id: string) {
     updateDraft({ spaceId: id })
@@ -70,13 +76,12 @@ export function PublishSpaceField() {
         </div>
       ) : (
         <div
+          ref={groupRef}
           role="radiogroup"
           aria-label="Space"
           aria-busy={state === 'loading' || undefined}
           aria-invalid={showError || undefined}
-          aria-describedby={
-            showError ? 'publish-space-help publish-space-error' : 'publish-space-help'
-          }
+          aria-describedby={showError ? `publish-space-help ${describedBy}` : 'publish-space-help'}
           className="flex flex-wrap gap-2"
           onKeyDown={handleKeyDown}
         >
@@ -122,11 +127,7 @@ export function PublishSpaceField() {
         </div>
       )}
 
-      {showError ? (
-        <p id="publish-space-error" role="alert" className="text-destructive text-sm">
-          Choose a space.
-        </p>
-      ) : null}
+      <PublishFieldProblems field="space" />
     </section>
   )
 }

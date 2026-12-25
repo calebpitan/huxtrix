@@ -4,13 +4,15 @@ import { useLayoutEffect } from 'react'
 
 import { useRouter } from 'next/navigation'
 
-import { useTextEditor } from '@/compositions/editor/TextEditorProvider'
+import { useDraftReadOnly, useTextEditor } from '@/compositions/editor/TextEditorProvider'
 
 import { useDraftOpenable } from '../DraftBodyUnreadable'
 import { SaveAlert } from '../SaveAlert'
 import { SaveAnnouncer } from '../SaveAnnouncer'
 import { useDeletedDraftExit } from '../deleted-draft-exit'
+import { usePublishedDraftExit } from '../published-draft-exit'
 import { useDraftPaths } from '../use-draft-paths'
+import { PublishProblemSummary } from './PublishProblemSummary'
 import { PublishSpaceField } from './PublishSpaceField'
 import { PublishChecklist } from './checklist'
 import { PublishCoverField } from './cover-field'
@@ -21,6 +23,9 @@ import { PublishScheduleField } from './schedule-field'
 import { PublishTagsField } from './tags-field'
 import { PublishVisibilityField } from './visibility-field'
 
+/** What the step has no control for: the author, and what is written in the editor. */
+const STEP_SUMMARY_FIELDS = ['author', 'title', 'body', 'media'] as const
+
 export function PublishStep() {
   const router = useRouter()
   const { draft } = useTextEditor()
@@ -29,20 +34,27 @@ export function PublishStep() {
   // A short post has no publish step, and a draft the page cannot open must not be published from
   // here: both go back to their editor, which shows the post or the notice.
   const deleted = useDeletedDraftExit()
-  const leave = !deleted && (draft.type === 'post' || !openable)
+  const published = usePublishedDraftExit()
+  const readOnly = useDraftReadOnly()
+  const leave = !deleted && !published && (draft.type === 'post' || !openable)
 
   useLayoutEffect(() => {
     if (leave) router.replace(paths.edit)
   }, [leave, router, paths.edit])
 
-  if (deleted || leave) return null
+  if (deleted || published || leave) return null
 
   return (
     <div className="mx-auto flex h-full min-h-0 w-full max-w-4xl flex-col overflow-y-auto xl:h-auto xl:overflow-visible">
       <PublishHeader />
       <SaveAlert />
       <SaveAnnouncer />
-      <div className="flex flex-col gap-10 px-2 py-8 lg:px-28">
+      <PublishProblemSummary fields={STEP_SUMMARY_FIELDS} />
+      {/* While publishing, and once published until the page has left, nothing here changes. */}
+      <fieldset
+        disabled={readOnly}
+        className="m-0 flex min-w-0 flex-col gap-10 border-0 px-2 py-8 lg:px-28"
+      >
         <PublishIntro />
         <PublishSpaceField />
         <PublishCoverField />
@@ -56,7 +68,7 @@ export function PublishStep() {
           </div>
         </section>
         <PublishChecklist className="xl:hidden" />
-      </div>
+      </fieldset>
     </div>
   )
 }

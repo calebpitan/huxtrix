@@ -12,11 +12,8 @@ import { CreatorAppBar } from './CreatorAppBar'
 vi.mock('next/navigation', () => mockNextNavigation())
 
 const requestPublish = vi.fn()
-vi.mock('./publish/request', () => ({ usePublishRequest: () => ({ requestPublish }) }))
-
-// Only whether the dialog opens matters here.
-vi.mock('./confirm-post-dialog', () => ({
-  ConfirmPostDialog: ({ open }: { open: boolean }) => (open ? <p>Post dialog</p> : null),
+vi.mock('./publish/request', () => ({
+  usePublishRequest: () => ({ requestPublish, publishing: false }),
 }))
 
 const id = '01JF000000000000000000000A'
@@ -50,12 +47,12 @@ function renderAppBar(
 test.for([
   ['/create', null],
   [`/create/${id}`, id],
-] as const)("on %s, a short post's primary action opens the Post dialog", ([pathname, draftId]) => {
+] as const)("on %s, a short post's primary action asks the one publish", ([pathname, draftId]) => {
   renderAppBar(pathname, { type: 'post', body: 'x' }, draftId)
 
   fireEvent.click(screen.getByRole('button', { name: 'Post' }))
 
-  expect(screen.getByText('Post dialog')).toBeTruthy()
+  expect(requestPublish).toHaveBeenCalledOnce()
   expect(router.push).not.toHaveBeenCalled()
 })
 

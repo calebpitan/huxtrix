@@ -115,15 +115,14 @@ no save status and leaving it never asks, since nothing there is saved.
   format pill sits just inside those edges and stays under the header while the writing scrolls. The
   writing sits further in.
 - Preview is the same column. Edit brings the format pill back. Post hides the pill.
-- Next opens the publish page. Post asks first and stays on Create.
+- Next opens the publish page. Post, on a short post, checks it, asks first, and opens the post.
 - One picture stays in a 4:3 frame. Pictures that follow each other share one square grid of that
   same size. Clicking a square opens that picture. While you are writing, you can remove a picture,
   add more into that group, and drag squares to reorder them. Preview hides those controls.
 
 ## Limits
 
-Post does not store the post yet. The cover image is not saved with the draft, and pictures in the
-writing are not stored either. If a draft's writing cannot be opened, nothing you change in that
-draft is saved. Choosing Post opens the short post composer. This side panel is replaced by the
-short post panel on a wide window. The publish page is described in [Publish](publish.md). On a
-narrow window the panel is hidden.
+The cover image is not saved with the draft, and pictures in the writing are not stored either. If a
+draft's writing cannot be opened, nothing you change in that draft is saved. Choosing Post opens the
+short post composer. This side panel is replaced by the short post panel on a wide window. The
+publish page is described in [Publish](publish.md). On a narrow window the panel is hidden.
