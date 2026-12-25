@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
-import { bodyOf, createFakeSaving, settleTimers } from '../../../test/draft-saving'
-import { RETRY_MAX_MS, SAVE_DELAY_MS } from './draft-save-queue'
+import { SAVED_AT, bodyOf, createFakeSaving, settleTimers } from '../../../test/draft-saving'
+import { REQUEST_TIMEOUT_MS, RETRY_MAX_MS, SAVE_DELAY_MS } from './draft-save-queue'
 import {
   type Draft,
   type DraftCopy,
@@ -529,6 +529,8 @@ describe('coming back to a draft within the 60 s after leaving (one tab)', () =>
     second.enableSaving(fake.saving)
     const after = second.open(ID, copy({ title: 'Stored' }, 3))
     expect(after).toBe(before)
+    // A scope of the new store commits it (`DraftScope`'s effect): it is the new store's now.
+    second.claim(after)
     expect(after.draftRef.current.body).toBe(bodyOf('Typed offline'))
     after.setContent(bodyOf('Typed offline, then more'))
 
@@ -683,5 +685,373 @@ describe('how the flush on closing the tab ends, and what the next visit of the 
     expect(calls).toHaveLength(0)
     expect(record.get(ID)).toEqual({ revision: 3, unsettled: false })
     expect(decideCopy(record.get(ID), 3, 0)).toEqual({ kind: 'load' })
+  })
+})
+
+describe('ensureStored after a stop known at once', () => {
+  test('saving-off, then saving enabled: the next call asks again', async () => {
+    const fake = createFakeSaving()
+    const store = new DraftStore()
+    const session = store.open(null)
+    await expect(session.ensureStored()).rejects.toMatchObject({ reason: 'saving-off' })
+
+    store.enableSaving(fake.saving)
+    const again = session.ensureStored()
+    await settleTimers()
+    expect(fake.calls).toHaveLength(1)
+    const [call] = fake.calls
+    if (!call) throw new Error('expected the first save')
+    await call.answer(fake.applied(call.request))
+    await expect(again).resolves.toMatchObject({ revision: 1 })
+  })
+
+  test('a body too large stops at once; after shortening, the next call sends now', async () => {
+    const { store, calls, applied } = savingStore()
+    const session = store.open(null)
+    session.setContent(bodyOf('x'.repeat(1_000_001)))
+    await expect(session.ensureStored()).rejects.toMatchObject({ reason: 'draft-too-large' })
+
+    session.setContent(bodyOf('short now'))
+    const again = session.ensureStored()
+    await settleTimers()
+    // Now, without the delay.
+    expect(calls).toHaveLength(1)
+    const [call] = calls
+    if (!call) throw new Error('expected the first save')
+    await call.answer(applied(call.request))
+    await expect(again).resolves.toMatchObject({ revision: 1 })
+  })
+})
+
+describe('what a session takes as saved', () => {
+  test('a change not sent yet never becomes the base of a later queue', async () => {
+    const { store, calls } = savingStore()
+    const session = store.open(ID, copy({ title: 'Stored' }, 3))
+    session.updateDraft({ title: 'Edited, not sent' })
+    expect(session.getSnapshot().save?.unsaved).toBe(true)
+
+    // The queue goes (as after the window following a leave); the next change makes a new one.
+    session.disposeQueue()
+    session.updateDraft({ subtitle: 'Then this' })
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+
+    expect(calls).toHaveLength(1)
+    expect(calls[0]?.request).toMatchObject({
+      baseRevision: 3,
+      changes: { title: 'Edited, not sent', subtitle: 'Then this' },
+    })
+  })
+})
+
+describe('leaving, then a stop within the window', () => {
+  test('a queue that stops while it retries leaves the handover at once', async () => {
+    const fake = createFakeSaving()
+    const handover: DraftHandover = new Map()
+    const first = new DraftStore({ handover })
+    first.enableSaving(fake.saving)
+    const session = first.open(ID, copy({ title: 'Stored' }, 3))
+    session.updateDraft({ title: 'Edited' })
+    first.disableSaving(60_000)
+    await settleTimers()
+    expect(handover.has(ID)).toBe(true)
+
+    await fake.calls[0]?.answer({ kind: 'refused', reason: 'draft-not-found' })
+    expect(handover.size).toBe(0)
+    expect(session.saveQueue).toBeNull()
+  })
+})
+
+describe('the saved signal (subscribeSaved)', () => {
+  test('every confirmed save of any session, synchronously, created on a first save', async () => {
+    const { store, calls, applied } = savingStore()
+    const events: unknown[] = []
+    const revisionsSeen: number[] = []
+    const fresh = store.open(null)
+    store.subscribeSaved((event) => {
+      events.push(event)
+      revisionsSeen.push(fresh.getSnapshot().revision)
+    })
+
+    fresh.updateDraft({ title: 'New one', type: 'post' })
+    store.open(ID, copy({ title: 'Stored' }, 3)).updateDraft({ title: 'Renamed' })
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(calls).toHaveLength(2)
+    for (const call of [...calls]) await call.answer(applied(call.request))
+
+    expect(events).toEqual([
+      {
+        id: calls[0]?.request.id,
+        revision: 1,
+        created: true,
+        title: 'New one',
+        type: 'post',
+        savedAt: SAVED_AT,
+      },
+      { id: ID, revision: 4, created: false, title: 'Renamed', type: 'article', savedAt: SAVED_AT },
+    ])
+    // Told as the answer is taken in: the session already holds the revision.
+    expect(revisionsSeen[0]).toBe(1)
+  })
+
+  test('unsubscribing stops it', async () => {
+    const { store, calls, applied } = savingStore()
+    const listener = vi.fn()
+    const unsubscribe = store.subscribeSaved(listener)
+    unsubscribe()
+    store.open(ID, copy({}, 1)).updateDraft({ title: 'A' })
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    const [call] = calls
+    if (call) await call.answer(applied(call.request))
+    expect(listener).not.toHaveBeenCalled()
+  })
+})
+
+describe('pauseSaving: stop a draft, then go on or drop it', () => {
+  test('nothing held: resolves at once', async () => {
+    const { store } = savingStore()
+    let paused = false
+    void store.pauseSaving(ID).then(() => {
+      paused = true
+    })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(paused).toBe(true)
+  })
+
+  test('waits for the request in flight; a retry after it is not sent; edits stay unsaved', async () => {
+    const { store, calls, applied } = savingStore()
+    const session = store.open(ID, copy({ title: 'Stored' }, 3))
+    session.updateDraft({ title: 'Edited' })
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(calls).toHaveLength(1)
+
+    let handle: Awaited<ReturnType<typeof store.pauseSaving>> | undefined
+    void store.pauseSaving(ID).then((paused) => {
+      handle = paused
+    })
+    await settleTimers()
+    expect(handle).toBeUndefined()
+
+    await calls[0]?.answer({ kind: 'retry' })
+    expect(handle).toBeDefined()
+    session.updateDraft({ subtitle: 'While paused' })
+    await vi.advanceTimersByTimeAsync(RETRY_MAX_MS * 4)
+    expect(calls).toHaveLength(1)
+    expect(handle?.hasUnsavedChanges()).toBe(true)
+    expect(store.hasUnsavedWork()).toBe(true)
+
+    handle?.resume()
+    await settleTimers()
+    expect(calls).toHaveLength(2)
+    const retry = calls[1]
+    if (!retry) throw new Error('expected the retry')
+    await retry.answer(applied(retry.request))
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(calls[2]?.request.changes).toMatchObject({ subtitle: 'While paused' })
+  })
+
+  test('a request never answered: resolves within REQUEST_TIMEOUT_MS, and never rejects', async () => {
+    const { store, calls } = savingStore()
+    store.open(ID, copy({}, 3)).updateDraft({ title: 'Edited' })
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(calls).toHaveLength(1)
+    let paused = false
+    void store.pauseSaving(ID).then(() => {
+      paused = true
+    })
+    await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS)
+    expect(paused).toBe(true)
+  })
+
+  test('pauses the new draft that took the id, and a session handed over from a left layout', async () => {
+    const fake = createFakeSaving()
+    const handover: DraftHandover = new Map()
+    const first = new DraftStore({ handover })
+    first.enableSaving(fake.saving)
+    const fresh = first.open(null)
+    fresh.updateDraft({ title: 'First' })
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    const [created] = fake.calls
+    if (!created) throw new Error('expected the first save')
+    await created.answer(fake.applied(created.request))
+    const id = created.request.id
+    fresh.updateDraft({ title: 'Second' })
+    first.disableSaving(60_000)
+    await settleTimers()
+    expect(fake.calls).toHaveLength(2)
+    await fake.calls[1]?.answer({ kind: 'retry' })
+
+    const second = new DraftStore({ handover })
+    second.enableSaving(fake.saving)
+    const paused = await second.pauseSaving(id)
+    await vi.advanceTimersByTimeAsync(RETRY_MAX_MS * 4)
+    expect(fake.calls).toHaveLength(2)
+
+    paused.drop()
+    expect(handover.size).toBe(0)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(fake.calls).toHaveLength(2)
+  })
+
+  test('drop: the sessions leave the store, waits reject, the record keeps the id, listeners hear it', async () => {
+    const { store, calls, applied, record, online } = savingStore()
+    const fresh = store.open(null)
+    fresh.updateDraft({ title: 'To delete' })
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    const [call] = calls
+    if (!call) throw new Error('expected the first save')
+    await call.answer(applied(call.request))
+    const id = call.request.id
+
+    online.value = false
+    fresh.updateDraft({ title: 'Unsaved, then deleted' })
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(store.hasUnsavedWork()).toBe(true)
+    expect(store.leaveRisk('navigate')).toBe(true)
+
+    const dropped = vi.fn()
+    store.onDrop(dropped)
+    const paused = await store.pauseSaving(id)
+    paused.drop()
+
+    expect(store.get(id)).toBeUndefined()
+    expect(store.get(null)).toBeUndefined()
+    expect(store.hasUnsavedWork()).toBe(false)
+    expect(store.leaveRisk('navigate')).toBe(false)
+    expect(store.leaveRisk('close')).toBe(false)
+    expect(record.get(id)).toEqual({ revision: 1, unsettled: false })
+    expect(dropped).toHaveBeenCalledExactlyOnceWith(id)
+  })
+
+  test('drop rejects a waiting ensureStored with an AbortError, for a new draft by its minted id', async () => {
+    const { store, online, calls } = savingStore()
+    online.value = false
+    const fresh = store.open(null)
+    const waiting = fresh.ensureStored()
+    await settleTimers()
+    const id = fresh.saveQueue?.id
+    if (!id) throw new Error('expected the minted id')
+
+    const paused = await store.pauseSaving(id)
+    paused.drop()
+    await expect(waiting).rejects.toMatchObject({ name: 'AbortError' })
+    expect(store.get(null)).toBeUndefined()
+    expect(calls).toHaveLength(0)
+  })
+})
+
+describe('session.flush for publish', () => {
+  test('everything saved: the id and the revision the server holds; a stop: its reason', async () => {
+    const { store, calls, applied } = savingStore()
+    const session = store.open(ID, copy({ title: 'Stored' }, 3))
+    await expect(session.flush()).resolves.toEqual({ ok: true, id: ID, revision: 3 })
+
+    session.updateDraft({ title: 'Edited' })
+    const flushed = session.flush()
+    await settleTimers()
+    const [call] = calls
+    if (!call) throw new Error('expected the flush')
+    await call.answer(applied(call.request))
+    await expect(flushed).resolves.toEqual({ ok: true, id: ID, revision: 4 })
+
+    session.updateDraft({ title: 'Edited again' })
+    const stopped = session.flush()
+    await settleTimers()
+    await calls[1]?.answer({ kind: 'refused', reason: 'draft-published' })
+    await expect(stopped).resolves.toEqual({
+      ok: false,
+      reason: 'stopped',
+      stop: 'draft-published',
+    })
+  })
+
+  test('a new draft with nothing in it: ok, with no id and revision 0', async () => {
+    const { store } = savingStore()
+    await expect(store.open(null).flush()).resolves.toEqual({ ok: true, id: null, revision: 0 })
+  })
+
+  test('a change between the flush and the pause is kept, and the caller sees it unsaved', async () => {
+    const { store, calls, applied } = savingStore()
+    const session = store.open(ID, copy({ title: 'Stored' }, 3))
+    session.updateDraft({ title: 'Ready' })
+    const flushed = session.flush()
+    await settleTimers()
+    await calls[0]?.answer(applied(calls[0].request))
+    await expect(flushed).resolves.toMatchObject({ ok: true, revision: 4 })
+
+    // The author types between publish's flush and its pause.
+    session.updateDraft({ title: 'Ready, and one more word' })
+    const paused = await store.pauseSaving(ID)
+    expect(paused.hasUnsavedChanges()).toBe(true)
+    await expect(session.flush()).resolves.toEqual({ ok: false, reason: 'paused' })
+    expect(calls).toHaveLength(1)
+
+    // Publish goes round again: resume, flush, pause.
+    paused.resume()
+    const again = session.flush()
+    await settleTimers()
+    const second = calls[1]
+    if (!second) throw new Error('expected the second flush')
+    expect(second.request.changes).toMatchObject({ title: 'Ready, and one more word' })
+    await second.answer(applied(second.request))
+    await expect(again).resolves.toEqual({ ok: true, id: ID, revision: 5 })
+    expect((await store.pauseSaving(ID)).hasUnsavedChanges()).toBe(false)
+  })
+})
+
+describe('a session taken over in a render that never commits', () => {
+  test('is left to the old window, which disposes it: nothing keeps retrying unowned', async () => {
+    const fake = createFakeSaving({ online: false })
+    const handover: DraftHandover = new Map()
+    const first = new DraftStore({ handover })
+    first.enableSaving(fake.saving)
+    const session = first.open(ID, copy({ title: 'Stored' }, 3))
+    session.updateDraft({ title: 'Typed offline' })
+    first.disableSaving(60_000)
+
+    // A store renders the draft, and React drops that render: no scope commits, no `claim`.
+    const dropped = new DraftStore({ handover })
+    expect(dropped.open(ID, copy({ title: 'Stored' }, 3))).toBe(session)
+    expect(handover.has(ID)).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(session.saveQueue).toBeNull()
+    expect(handover.size).toBe(0)
+    await fake.goOnline()
+    expect(fake.calls).toHaveLength(0)
+  })
+})
+
+describe('the new draft left before its first save was answered', () => {
+  test('is handed over under its minted id, so the address its entry records opens it', async () => {
+    const fake = createFakeSaving({ online: false })
+    const minted: string[] = []
+    fake.saving.onMinted = (_session, id) => {
+      minted.push(id)
+    }
+    const handover: DraftHandover = new Map()
+    const first = new DraftStore({ handover })
+    first.enableSaving(fake.saving)
+    const fresh = first.open(null)
+    fresh.updateDraft({ title: 'Written, then left' })
+    expect(minted).toEqual([fresh.saveQueue?.id])
+    first.disableSaving(60_000)
+    const [id] = minted
+    if (!id) throw new Error('expected the minted id')
+    expect(handover.has(id)).toBe(true)
+
+    // Back to the entry: the new layout asks for `/create/<id>`, which the server answers as a free
+    // id (the save has not landed). Its scope opens the id: the author's draft, not an empty one.
+    const second = new DraftStore({ handover })
+    second.enableSaving(fake.saving)
+    const back = second.open(id)
+    expect(back).toBe(fresh)
+    second.claim(back)
+    expect(handover.size).toBe(0)
+    expect(back.draftRef.current.title).toBe('Written, then left')
+
+    await fake.goOnline()
+    expect(fake.calls).toHaveLength(1)
+    expect(fake.calls[0]?.request).toMatchObject({ id, baseRevision: 0 })
   })
 })

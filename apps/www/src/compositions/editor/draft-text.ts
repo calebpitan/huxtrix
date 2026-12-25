@@ -18,7 +18,8 @@ export function platePlainText(node: unknown): string {
   return ''
 }
 
-export function plainTextFromPlateBody(body: string): string {
+export function plainTextFromPlateBody(body: string | readonly unknown[]): string {
+  if (typeof body !== 'string') return platePlainText(body)
   if (!body) return ''
 
   try {
@@ -57,7 +58,11 @@ export function countWords(text: string): number {
   return trimmed.split(/\s+/).length
 }
 
-export function draftWordCount(draft: { title: string; subtitle: string; body: string }): number {
+export function draftWordCount(draft: {
+  title: string
+  subtitle: string
+  body: string | readonly unknown[]
+}): number {
   return countWords([draft.title, draft.subtitle, plainTextFromPlateBody(draft.body)].join('\n'))
 }
 

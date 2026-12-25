@@ -8,13 +8,16 @@
  * first change to a saved field, and only then. A session whose stored body could not be opened
  * never makes one, so nothing ever saves it.
  */
+import { type DraftBody, draftBodiesEqual, draftBodyNodes } from './draft-body'
 import {
   DraftSaveQueue,
   type DraftSaveQueueOptions,
   type DraftSaveStatus,
   type FlushResult,
   type QueueEnv,
+  REQUEST_TIMEOUT_MS,
   type SaveTransport,
+  type SavedAnswer,
   type StopReason,
 } from './draft-save-queue'
 import { toSavedBody } from './saved-body'
@@ -34,7 +37,8 @@ export interface Draft {
   type: DraftType
   title: string
   subtitle: string
-  body: string
+  /** The editor's value, or its JSON string: see `draft-body.ts`. Never serialised per change. */
+  body: DraftBody
   spaceId: string | null
   tags: string[]
   media: string[]
@@ -168,27 +172,25 @@ function snapshotFrom(draftId: string | null, copy: DraftCopy | undefined): Draf
   }
 }
 
+/** Whether a write changed a saved field. The body by reference: the editor writes a new value. */
 function savedFieldEqual(name: SavedFieldName, a: Draft, b: Draft) {
   if (name !== 'tags') return a[name] === b[name]
   return a.tags.length === b.tags.length && a.tags.every((tag, index) => tag === b.tags[index])
 }
 
 function savedFieldsDiffer(a: Draft, b: Draft) {
-  return SAVED_FIELDS.some((name) => !savedFieldEqual(name, a, b))
+  return SAVED_FIELDS.some((name) =>
+    name === 'body' ? !draftBodiesEqual(a.body, b.body) : !savedFieldEqual(name, a, b),
+  )
 }
 
 /**
- * The body as the save reads it: the editor's string parsed back to nodes, `[]` for the empty
- * string. `undefined` if the string is not JSON, which no editor writes: the body is then left as
- * the server holds it.
+ * The body as the save reads it: the editor's nodes as they are, a string parsed back to nodes,
+ * `[]` for the empty string. `undefined` for a string that is not JSON, which no editor writes:
+ * the body is then left as the server holds it.
  */
-function bodyNodes(body: string): unknown {
-  if (body === '') return []
-  try {
-    return JSON.parse(body) as unknown
-  } catch {
-    return undefined
-  }
+function bodyNodes(body: DraftBody): unknown {
+  return draftBodyNodes(body)
 }
 
 function savedFieldsOf(draft: Draft): Omit<SavedFields, 'body'> {
@@ -258,18 +260,66 @@ export interface DraftSaving {
   newDraftId: () => string
   /** A session of the new draft was saved for the first time, as `id` */
   onCreated?: (session: DraftSession, id: string) => void
+  /**
+   * A session of the new draft minted `id` for its first save, on its first change: the browser
+   * records it in the history entry the draft is written on (see `markNewDraftEntry`).
+   */
+  onMinted?: (session: DraftSession, id: string) => void
 }
 
 /** How the author leaves: the tab goes away, or the page navigates out of the create routes. */
 export type LeaveKind = 'close' | 'navigate'
 
+/** A confirmed save of any session of the store: see `DraftStore.subscribeSaved`. */
+export interface DraftSavedEvent {
+  id: string
+  revision: number
+  /** A first save: the server made the row */
+  created: boolean
+  /** The saved title and type, as the server now holds them */
+  title: string
+  type: DraftType
+  /** The server's time of the save */
+  savedAt: Date
+}
+
+/** What `session.flush()` answers: everything saved, with what the server holds, or why not. */
+export type SessionFlushResult =
+  | {
+      ok: true
+      /** The stored draft's id; `null` for a new draft with nothing to save */
+      id: string | null
+      /** The revision the server confirmed; 0 for a new draft with nothing to save */
+      revision: number
+    }
+  | Exclude<FlushResult, { ok: true }>
+
+/** What `DraftStore.pauseSaving` hands back once nothing of the draft is in flight. */
+export interface PausedDraft {
+  /** Goes on saving as if nothing happened: what was changed meanwhile is saved as usual. */
+  resume(): void
+  /**
+   * The draft is gone (deleted, or published): its queues are dropped, its sessions leave the store
+   * and the handover, waiting `ensureStored` calls reject with an `AbortError`, and every
+   * `onDrop` listener is called with the id. The tab's revision record keeps the id.
+   */
+  drop(): void
+  /** Whether a saved field was changed since the last confirmed save (the pause keeps it). */
+  hasUnsavedChanges(): boolean
+}
+
 /** What a session asks of its store. */
 interface SessionHost {
   saving(): DraftSaving | null
   created(session: DraftSession, id: string): void
+  saved(session: DraftSession, answer: SavedAnswer): void
 }
 
-const NO_HOST: SessionHost = { saving: () => null, created: () => undefined }
+const NO_HOST: SessionHost = {
+  saving: () => null,
+  created: () => undefined,
+  saved: () => undefined,
+}
 
 /**
  * One draft held in memory: an external store for `useSyncExternalStore`, with the writers the
@@ -292,6 +342,8 @@ export class DraftSession {
 
   private host: SessionHost
   private queue: DraftSaveQueue | null = null
+  /** `pauseQueue` was called: a queue made meanwhile starts paused */
+  private paused = false
   private unsubscribeQueue: (() => void) | undefined
   /** The first save `ensureStored` waits on, shared by every caller; with its rejecter */
   private storing: {
@@ -344,8 +396,9 @@ export class DraftSession {
     const { draftId, revision } = this.snapshot
     if (draftId !== null && revision >= 1) return Promise.resolve({ id: draftId, revision })
 
-    this.storing ??= this.startStoring()
-    const shared = this.storing.promise
+    // `startStoring` may settle at once (a stop known now): it then holds nothing, and the next call
+    // asks again.
+    const shared = (this.storing ?? this.startStoring()).promise
     if (!signal) return shared
     return new Promise((resolve, reject) => {
       const handleAbort = () => {
@@ -380,7 +433,7 @@ export class DraftSession {
     let unsubscribe: () => void = () => undefined
     const finish = (outcome: { stored: { id: string; revision: number } } | { error: Error }) => {
       unsubscribe()
-      this.storing = null
+      if (this.storing === storing) this.storing = null
       if ('stored' in outcome) settle.resolve(outcome.stored)
       else settle.reject(outcome.error)
     }
@@ -398,6 +451,7 @@ export class DraftSession {
     }
 
     const storing = { promise, abort: () => finish({ error: abortError() }) }
+    this.storing = storing
     const queue = this.ensureQueue()
     if (!queue) {
       finish({ error: new DraftNotStoredError('saving-off') })
@@ -430,8 +484,33 @@ export class DraftSession {
   }
 
   /** Sends what is unsaved now, if anything, and reports how that went. */
-  flush(options: { timeoutMs?: number } = {}): Promise<FlushResult> {
-    return this.saveQueue?.flush(options) ?? Promise.resolve({ ok: true })
+  /**
+   * Sends what is unsaved now, if anything, and reports how that went: everything saved answers the
+   * id and the revision the server holds (for publish to publish at), a stop answers its reason.
+   */
+  async flush(options: { timeoutMs?: number } = {}): Promise<SessionFlushResult> {
+    const queue = this.saveQueue
+    const result = queue ? await queue.flush(options) : ({ ok: true } as const)
+    if (!result.ok) return result
+    const { draftId, revision } = this.snapshot
+    return { ok: true, id: draftId, revision }
+  }
+
+  /** Stops the queue sending (see `DraftSaveQueue.pause`); a queue made later starts paused. */
+  pauseQueue() {
+    this.paused = true
+    this.queue?.pause()
+  }
+
+  /** Undoes `pauseQueue`. */
+  resumeQueue() {
+    this.paused = false
+    this.queue?.resume()
+  }
+
+  /** Resolves once no request of this session is in flight. */
+  whenIdle(): Promise<void> {
+    return this.queue?.whenIdle() ?? Promise.resolve()
   }
 
   /** Drops the queue for good: see `DraftSaveQueue.dispose`. The next change makes a new one. */
@@ -462,9 +541,10 @@ export class DraftSession {
         }
       : { ...NEW_DRAFT_FIELDS, tags: [] }
 
+    // A new draft's id is minted here, once; the session takes it when the server confirms it.
+    const id = draftId ?? saving.newDraftId()
     const queue = new DraftSaveQueue({
-      // A new draft's id is minted here, once; the session takes it when the server confirms it.
-      draftId: draftId ?? saving.newDraftId(),
+      draftId: id,
       revision,
       confirmed,
       read: () => {
@@ -477,15 +557,18 @@ export class DraftSession {
       record: saving.record,
       onSaved: this.handleSaved,
     })
+    if (this.paused) queue.pause()
     this.queue = queue
     this.unsubscribeQueue = queue.subscribe(this.handleQueueStatus)
+    if (draftId === null) saving.onMinted?.(this, id)
     return queue
   }
 
-  private readonly handleSaved = (answer: { id: string; revision: number; created: boolean }) => {
+  private readonly handleSaved = (answer: SavedAnswer) => {
     const wasNew = this.snapshot.draftId === null
     this.set({ draftId: answer.id, revision: answer.revision })
     if (wasNew) this.host.created(this, answer.id)
+    this.host.saved(this, answer)
   }
 
   private readonly handleQueueStatus = () => {
@@ -551,7 +634,8 @@ export class DraftSession {
     for (const name of changed) queue.markChanged(name)
   }
 
-  readonly setContent = (body: string) => {
+  /** The editor's value on a change of the text, by reference; or a body string. */
+  readonly setContent = (body: DraftBody) => {
     this.updateDraft({ body })
   }
 
@@ -598,25 +682,46 @@ export class DraftStore {
   }
 
   /**
-   * A session an earlier store left unsaved for `key`, taken over: its retry window is cancelled,
-   * it is held here with its queue, and it saves through this store. Its draft is what the author
-   * last typed, so it wins over any copy (the rule for a session with unsaved changes), and its
-   * queue stays the one queue of the draft in this tab: its pending save and the author's next
-   * edits go one after the other, on the revisions it confirms.
+   * A session an earlier store left unsaved for `key`, taken over: it is held here with its queue,
+   * and it saves through this store. Its draft is what the author last typed, so it wins over any
+   * copy (the rule for a session with unsaved changes), and its queue stays the one queue of the
+   * draft in this tab: its pending save and the author's next edits go one after the other, on the
+   * revisions it confirms.
+   *
+   * This runs in render (`open`, `get`), so it changes nothing outside this store: the old store's
+   * retry window keeps running, and the session stays in the handover, until a scope of this store
+   * commits it (`claim`). A render React drops leaves the session to the old window, which disposes
+   * it as before: nothing is orphaned.
    */
   private takeOver(key: DraftKey): DraftSession | undefined {
     if (key === null) return undefined
     const left = this.handover.get(key)
     if (!left) return undefined
-    this.handover.delete(key)
-    left.cancel()
     left.session.adoptHost(this.host)
     this.sessions.set(key, left.session)
     return left.session
   }
+
+  /**
+   * A scope of this store committed `session` (its effect): a session taken over from the
+   * handover is this store's from now on. The old retry window is cancelled and the entry removed.
+   */
+  claim(session: DraftSession) {
+    const id = session.getSnapshot().draftId ?? session.saveQueue?.id ?? null
+    if (id === null) return
+    const left = this.handover.get(id)
+    if (left?.session !== session) return
+    this.handover.delete(id)
+    left.cancel()
+    session.adoptHost(this.host)
+    if (!this.sessions.has(id)) this.sessions.set(id, session)
+  }
   private saving: DraftSaving | null = null
   private newDraftGeneration = 0
   private readonly newDraftListeners = new Set<() => void>()
+
+  private readonly savedListeners = new Set<(event: DraftSavedEvent) => void>()
+  private readonly dropListeners = new Set<(id: string) => void>()
 
   private readonly host: SessionHost = {
     saving: () => this.saving,
@@ -625,6 +730,106 @@ export class DraftStore {
       if (!this.sessions.has(id)) this.sessions.set(id, session)
       this.saving?.onCreated?.(session, id)
     },
+    saved: (_session, answer) => {
+      const event: DraftSavedEvent = {
+        id: answer.id,
+        revision: answer.revision,
+        created: answer.created,
+        title: answer.confirmed.title,
+        type: answer.confirmed.type,
+        savedAt: answer.savedAt,
+      }
+      for (const listener of [...this.savedListeners]) listener(event)
+    },
+  }
+
+  /**
+   * Calls `listener` after every confirmed save of any session of this store, synchronously, as the
+   * answer is taken in: `created` on a first save. Returns the unsubscribe.
+   */
+  subscribeSaved(listener: (event: DraftSavedEvent) => void): () => void {
+    this.savedListeners.add(listener)
+    return () => {
+      this.savedListeners.delete(listener)
+    }
+  }
+
+  /**
+   * Calls `listener` with the id when a paused draft is dropped (`PausedDraft.drop`): the uploads
+   * of the draft (#76) and its recovery copy (#73) go with it. Returns the unsubscribe.
+   */
+  onDrop(listener: (id: string) => void): () => void {
+    this.dropListeners.add(listener)
+    return () => {
+      this.dropListeners.delete(listener)
+    }
+  }
+
+  /** Every session held for `id`: under it, the new draft's if it took that id, a handed-over one. */
+  private sessionsOf(id: string): DraftSession[] {
+    const found = new Set<DraftSession>()
+    for (const session of this.sessions.values()) {
+      // Its id, or the one minted for its first save while that is not answered yet.
+      if (session.getSnapshot().draftId === id || session.saveQueue?.id === id) found.add(session)
+    }
+    const held = this.sessions.get(id)
+    if (held) found.add(held)
+    const left = this.handover.get(id)
+    if (left) found.add(left.session)
+    return [...found]
+  }
+
+  /**
+   * Stops sending saves of the draft `id`, for a caller about to delete or publish it: every
+   * session held for it is paused. Resolves once none of them has a request in flight, at most
+   * `REQUEST_TIMEOUT_MS` later (a request is answered or timed out by then), and at once when
+   * nothing is held; it never rejects. While paused, edits still make the draft unsaved.
+   *
+   * The wait matters for a delete: a first save is an insert that does nothing on a conflict, and a
+   * deleted id is free again, so a first save answered after the delete would bring the draft back.
+   */
+  async pauseSaving(id: string): Promise<PausedDraft> {
+    const sessions = this.sessionsOf(id)
+    for (const session of sessions) session.pauseQueue()
+
+    if (sessions.length > 0) {
+      let bound: ReturnType<typeof setTimeout> | undefined
+      await Promise.race([
+        Promise.all(sessions.map((session) => session.whenIdle())),
+        new Promise<void>((resolve) => {
+          bound = setTimeout(resolve, REQUEST_TIMEOUT_MS)
+        }),
+      ])
+      clearTimeout(bound)
+    }
+
+    let done = false
+    return {
+      resume: () => {
+        if (done) return
+        done = true
+        for (const session of sessions) session.resumeQueue()
+      },
+      drop: () => {
+        if (done) return
+        done = true
+        for (const session of sessions) this.dropSession(session)
+        for (const listener of [...this.dropListeners]) listener(id)
+      },
+      hasUnsavedChanges: () => sessions.some((session) => session.hasUnsavedChanges),
+    }
+  }
+
+  private dropSession(session: DraftSession) {
+    session.disposeQueue()
+    for (const [key, held] of [...this.sessions]) {
+      if (held === session) this.sessions.delete(key)
+    }
+    for (const [key, left] of [...this.handover]) {
+      if (left.session !== session) continue
+      left.cancel()
+      this.handover.delete(key)
+    }
   }
 
   /** Lets sessions save from now on. The browser calls it once the transport exists. */
@@ -645,7 +850,9 @@ export class DraftStore {
         session.disposeQueue()
         continue
       }
-      const id = session.getSnapshot().draftId
+      // A new draft not answered yet goes under the id minted for it: Back to the entry it was
+      // written on asks for that address (see `DraftRouteScope`).
+      const id = session.getSnapshot().draftId ?? queue.id
       // Called only after both consts below exist: by the listener or by the timer.
       const finish = () => {
         clearTimeout(deadline)

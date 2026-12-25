@@ -1,3 +1,4 @@
+import { type DraftBody, draftBodyNodes } from '@/compositions/editor/draft-body'
 import { platePlainText } from '@/compositions/editor/draft-text'
 
 type Names = 'name' | 'firstName' | 'lastName' | 'username'
@@ -6,17 +7,9 @@ function isParagraph(node: unknown): node is { type: string } {
   return typeof node === 'object' && node !== null && 'type' in node && node.type === 'p'
 }
 
-function firstParagraphText(body: string): string {
-  if (!body) return ''
-
-  let value: unknown
-  try {
-    value = JSON.parse(body) as unknown
-  } catch {
-    return ''
-  }
-
-  if (!Array.isArray(value)) return ''
+function firstParagraphText(body: DraftBody): string {
+  const value = draftBodyNodes(body)
+  if (!value) return ''
 
   for (const node of value) {
     if (!isParagraph(node)) continue
@@ -27,7 +20,7 @@ function firstParagraphText(body: string): string {
   return ''
 }
 
-export function draftExcerpt(draft: { subtitle: string; body: string }): string {
+export function draftExcerpt(draft: { subtitle: string; body: DraftBody }): string {
   const subtitle = draft.subtitle.trim()
   if (subtitle) return subtitle
   return firstParagraphText(draft.body)

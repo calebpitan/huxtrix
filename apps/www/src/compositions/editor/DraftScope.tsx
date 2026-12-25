@@ -70,7 +70,11 @@ function DraftScopeSession({ draftId, loaded, initial, page = false, children }:
   const [session] = useState(() => store.open(draftId, sourceOf({ loaded, initial })))
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot)
 
-  useEffect(() => session.mountScope(), [session])
+  useEffect(() => {
+    // Committed: a session taken over from the handover in render is this store's now.
+    store.claim(session)
+    return session.mountScope()
+  }, [session, store])
 
   useEffect(() => {
     if (!page) return
