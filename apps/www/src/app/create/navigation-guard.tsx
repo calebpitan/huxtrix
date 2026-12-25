@@ -44,7 +44,8 @@ function staysInCreate(to: string) {
  * 1. An image a draft shows that is not ready (`DraftStore.imageLeaveRisk`): leaving cancels one on
  *    its way, and one that failed was never added. The dialog says so and offers Keep editing and
  *    Leave: Try again cannot save a picture. Also when every text is copied on the device: no copy
- *    holds an image that has not finished uploading.
+ *    holds an image that has not finished uploading. The description names the unsaved text too
+ *    only when some of it is not copied.
  * 2. Every session at risk has its recovery copy written (`DraftStore.leaveRiskOnDevice`, #73):
  *    "Saved on this device only", with Try again and Leave.
  * 3. Otherwise: "Unsaved changes will be lost", with Try again and Leave anyway.
@@ -125,7 +126,9 @@ export function CreateNavigationGuard() {
 
   const images = risk && risk.images.uploading + risk.images.failed > 0 ? risk.images : null
   const saves = leaveDialogCopy(risk?.onDevice ?? false)
-  const copy = images ? leaveImagesCopy({ ...images, saves: risk?.saves ?? false }) : saves
+  // Text copied on this device is not lost by leaving: then only the pictures are named.
+  const textLost = (risk?.saves ?? false) && !(risk?.onDevice ?? false)
+  const copy = images ? leaveImagesCopy({ ...images, saves: textLost }) : saves
 
   return (
     <AppDialog.Root

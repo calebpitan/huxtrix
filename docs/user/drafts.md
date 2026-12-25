@@ -63,11 +63,11 @@ It also asks when an image in any open draft is not in the draft yet: one still 
 stopped ("An image is still uploading"), and one that didn't upload and is still shown was never
 added ("An image didn't upload"). Keep editing stays, and the upload goes on; Leave leaves without
 it. There is no Try again then, since trying again cannot save a picture. This is what it asks even
-when this browser has kept your text: a picture that had not finished uploading is not kept. An
-image you removed, or one that finished uploading, does not ask. When nothing is at risk you leave
-at once and the changes are sent as you go. Closing or reloading the tab asks, with the browser's
-own question, only when a change might not reach the server in time. Moving between Create and the
-publish page keeps the draft and does not ask.
+when this browser has kept your text, since a picture that had not finished uploading is not kept;
+it then speaks only of the picture. An image you removed, or one that finished uploading, does not
+ask. When nothing is at risk you leave at once and the changes are sent as you go. Closing or
+reloading the tab asks, with the browser's own question, only when a change might not reach the
+server in time. Moving between Create and the publish page keeps the draft and does not ask.
 
 Coming back to a draft within a minute of leaving it with changes still unsent shows it as you left
 it, and those changes are saved together with what you type next.

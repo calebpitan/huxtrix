@@ -174,10 +174,10 @@ export class DraftCopyWriter {
    * Removes the copy whatever it holds, once this page may (the gate): the author chose the
    * server's text over what the copy holds (#72's "use the saved version"), so no later load may
    * restore it. The session turns `onDevice` off. The writer stays ready: the next change writes a
-   * copy again.
+   * copy again. A disposed writer is never asked: the session lets go of its writer as it disposes
+   * it (`disposeQueue`, `dispose`, `bindWriter`).
    */
   discard(): void {
-    if (this.disposed) return
     const { copies, source } = this.options
     this.clearTimer()
     this.lastPending = null
