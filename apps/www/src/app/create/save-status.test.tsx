@@ -6,6 +6,7 @@ import { DraftScope } from '@/compositions/editor/DraftScope'
 import { TextEditorProvider, useSaveStatus } from '@/compositions/editor/TextEditorProvider'
 import {
   OPEN_POST_LABEL,
+  SAVED_AGAIN_ANNOUNCEMENT,
   SIGN_IN_LABEL,
   STOP_REASON_COPY,
   TRY_AGAIN_LABEL,
@@ -15,6 +16,7 @@ import { RETRY_MAX_MS, SAVE_DELAY_MS } from '@/compositions/editor/draft-save-qu
 import { bodyOf, createFakeSaving, settleTimers } from '../../../test/draft-saving'
 import { createStoreProbe, draftCopy } from '../../../test/editor'
 import { SaveAlert } from './SaveAlert'
+import { SaveAnnouncer } from './SaveAnnouncer'
 import { DraftStatus } from './draft-status'
 import { PublishHeader } from './publish/header'
 import { useDraftPaths } from './use-draft-paths'
@@ -23,6 +25,17 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: 
 vi.mock('./publish/request', () => ({ usePublishRequest: () => ({ requestPublish: vi.fn() }) }))
 
 const ID = '01JF0000000000000000000000'
+
+/** The notice under the header: not a live region, so found by its mark. */
+function queryAlert(): HTMLElement | null {
+  return document.querySelector<HTMLElement>('[data-component="save-alert"]')
+}
+
+function getAlert(): HTMLElement {
+  const alert = queryAlert()
+  if (!alert) throw new Error('expected the save notice')
+  return alert
+}
 
 function PathsProbe() {
   const paths = useDraftPaths()
@@ -52,6 +65,7 @@ function renderHeader({
       <DraftScope draftId={draftId} initial={copy} page>
         <DraftStatus />
         <SaveAlert />
+        <SaveAnnouncer />
         <PathsProbe />
         <StatusProbe />
       </DraftScope>
@@ -107,7 +121,7 @@ describe('the header status', () => {
     await act(() => calls[0]?.answer({ kind: 'retry' }) ?? settleTimers())
 
     expect(screen.getByText(/^Could not save · /)).toBeTruthy()
-    const alert = screen.getByRole('alert')
+    const alert = getAlert()
     expect(alert.className).toContain('lg:hidden')
     act(() => {
       screen.getByRole('button', { name: TRY_AGAIN_LABEL }).click()
@@ -131,7 +145,7 @@ describe('the alert when saving stopped', () => {
 
   test('published: the message at every width, and a link to the post through its address', async () => {
     await stopWith('draft-published')
-    const alert = screen.getByRole('alert')
+    const alert = getAlert()
     expect(alert.textContent).toContain(STOP_REASON_COPY['draft-published'].message)
     expect(alert.className).not.toContain('lg:hidden')
     const link = screen.getByRole('link', { name: OPEN_POST_LABEL })
@@ -163,7 +177,7 @@ test('a draft the page cannot open has no save status and no alert', () => {
   })
   expect(screen.getByTestId('status').textContent).toBe('none')
   expect(screen.queryByText(/^Saved/)).toBeNull()
-  expect(screen.queryByRole('alert')).toBeNull()
+  expect(queryAlert()).toBeNull()
 })
 
 test("the new draft's routes are its own address once its first save is answered", async () => {
@@ -194,4 +208,116 @@ test('the publish header shows the status without counts', () => {
   )
   heldStore().enableSaving(fake.saving)
   expect(screen.getByText('Draft saved')).toBeTruthy()
+})
+
+/** Every text the announcer is given, in order: what a screen reader would speak. */
+function watchAnnouncer() {
+  const node = document.querySelector('[data-component="save-announcer"]')
+  if (!node) throw new Error('expected the announcer')
+  const spoken: string[] = []
+  let last = node.textContent ?? ''
+  const observer = new MutationObserver(() => {
+    const text = node.textContent ?? ''
+    if (text !== last && text !== '') spoken.push(text)
+    last = text
+  })
+  observer.observe(node, { childList: true, characterData: true, subtree: true })
+  return { spoken, node, stop: () => observer.disconnect() }
+}
+
+describe('the announcer: speaks only when saving fails and when it recovers', () => {
+  test('is the one live region; the status line and the notice are not', async () => {
+    const { session, calls } = renderHeader({ draftId: ID, copy: draftCopy({}, 2) })
+    act(() => {
+      session.updateDraft({ title: 'Edited' })
+    })
+    await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
+    await act(() => calls[0]?.answer({ kind: 'retry' }) ?? settleTimers())
+    // The probes here are <output> elements, a status role of their own: left out.
+    const live = document.querySelectorAll<HTMLElement>(
+      '[role="status"], [role="alert"], [aria-live]',
+    )
+    expect([...live].map((node) => node.dataset.component)).toEqual(['save-announcer'])
+  })
+
+  test('typing three words, saved as they go: nothing is announced', async () => {
+    const { session, calls, applied } = renderHeader({ draftId: ID, copy: draftCopy({}, 2) })
+    const announcer = watchAnnouncer()
+    for (const words of ['One', 'One two', 'One two three']) {
+      act(() => {
+        session.setContent(bodyOf(words))
+      })
+      await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
+      const call = calls.at(-1)
+      if (!call) throw new Error('expected a save')
+      await act(() => call.answer(applied(call.request)))
+    }
+    expect(calls).toHaveLength(3)
+    expect(announcer.spoken).toEqual([])
+    announcer.stop()
+  })
+
+  test('a failure is announced once across four retries, the notice stays one node; recovery once', async () => {
+    const { session, calls, applied } = renderHeader({ draftId: ID, copy: draftCopy({}, 2) })
+    const announcer = watchAnnouncer()
+    act(() => {
+      session.updateDraft({ title: 'Edited' })
+    })
+    await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
+    await act(() => calls[0]?.answer({ kind: 'retry' }) ?? settleTimers())
+    const notice = getAlert()
+    expect(screen.getByText(/^Could not save · /)).toBeTruthy()
+
+    for (let retry = 1; retry <= 4; retry += 1) {
+      await act(() => vi.advanceTimersByTimeAsync(RETRY_MAX_MS))
+      expect(calls).toHaveLength(retry + 1)
+      // The attempt is out: still failed, the same notice, the same label.
+      expect(getAlert()).toBe(notice)
+      expect(screen.getByText(/^Could not save · /)).toBeTruthy()
+      const attempt = calls.at(-1)
+      if (!attempt) throw new Error('expected the retry')
+      await act(() => attempt.answer({ kind: 'retry' }))
+      expect(getAlert()).toBe(notice)
+    }
+    expect(announcer.spoken).toHaveLength(1)
+
+    await act(() => vi.advanceTimersByTimeAsync(RETRY_MAX_MS))
+    const call = calls.at(-1)
+    if (!call) throw new Error('expected the retry')
+    await act(() => call.answer(applied(call.request)))
+    expect(queryAlert()).toBeNull()
+    expect(announcer.spoken).toHaveLength(2)
+    expect(announcer.spoken[1]).toBe(SAVED_AGAIN_ANNOUNCEMENT)
+    announcer.stop()
+  })
+})
+
+describe('a short post: a status only when its save failed, is offline or stopped', () => {
+  test('saving and saved show nothing; failing shows Could not save in the header and the notice', async () => {
+    const { session, calls } = renderHeader({ draftId: ID, copy: draftCopy({ type: 'post' }, 2) })
+    expect(screen.queryByText(/Saved|Saving/)).toBeNull()
+    act(() => {
+      session.setContent(bodyOf('A short post'))
+    })
+    await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
+    expect(screen.queryByText(/Saved|Saving/)).toBeNull()
+
+    await act(() => calls[0]?.answer({ kind: 'retry' }) ?? settleTimers())
+    // The header (lg and up) says it; below lg the notice does.
+    expect(screen.getByText('Could not save')).toBeTruthy()
+    expect(getAlert().className).toContain('lg:hidden')
+  })
+
+  test('offline: the header says so too', async () => {
+    const { session } = renderHeader({
+      draftId: ID,
+      copy: draftCopy({ type: 'post' }, 2),
+      online: false,
+    })
+    act(() => {
+      session.setContent(bodyOf('Typed offline'))
+    })
+    await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
+    expect(screen.getByText('Could not save')).toBeTruthy()
+  })
 })

@@ -8,6 +8,7 @@ import { useTextEditor } from '@/compositions/editor/TextEditorProvider'
 
 import { useDraftOpenable } from '../DraftBodyUnreadable'
 import { SaveAlert } from '../SaveAlert'
+import { SaveAnnouncer } from '../SaveAnnouncer'
 import { useDraftPaths } from '../use-draft-paths'
 import { PublishSpaceField } from './PublishSpaceField'
 import { PublishChecklist } from './checklist'
@@ -38,6 +39,7 @@ export function PublishStep() {
     <div className="mx-auto flex h-full min-h-0 w-full max-w-4xl flex-col overflow-y-auto xl:h-auto xl:overflow-visible">
       <PublishHeader />
       <SaveAlert />
+      <SaveAnnouncer />
       <div className="flex flex-col gap-10 px-2 py-8 lg:px-28">
         <PublishIntro />
         <PublishSpaceField />

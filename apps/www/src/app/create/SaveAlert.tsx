@@ -16,7 +16,9 @@ import { createPaths } from './paths'
 /**
  * What the author must know about saving that the header's word does not say: why saving
  * stopped, at every width, and, below `lg` where the header is hidden, a failed or offline save.
- * Its words are `draft-save-copy.ts`'s; its state is the queue's (`useSaveStatus`).
+ * Its words are `draft-save-copy.ts`'s; its state is the queue's `trouble` (`useSaveStatus`), so it
+ * stays the same node from the first failure until a save is confirmed, retries included. It is
+ * not a live region: `SaveAnnouncer` speaks for it, once.
  */
 export function SaveAlert() {
   const { session, draftId } = useTextEditor()
@@ -25,9 +27,10 @@ export function SaveAlert() {
 
   // The narrow copy, hidden from `lg` up by CSS unless saving stopped: a failed or offline save has
   // the header's word there. No width is read in script, so the server renders the same.
-  const copy = saveAlertCopy(status.phase, status.reason, { narrow: true })
+  if (!status.trouble) return null
+  const copy = saveAlertCopy(status.trouble, status.reason, { narrow: true })
   if (!copy) return null
-  const narrowOnly = saveAlertCopy(status.phase, status.reason, { narrow: false }) === null
+  const narrowOnly = saveAlertCopy(status.trouble, status.reason, { narrow: false }) === null
 
   const handleTryAgain = () => {
     session.saveQueue?.retry()
@@ -35,7 +38,6 @@ export function SaveAlert() {
 
   return (
     <div
-      role="alert"
       data-component="save-alert"
       className={cn(
         'text-foreground mx-2 my-2 flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3 text-sm',

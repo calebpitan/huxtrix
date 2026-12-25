@@ -33,10 +33,7 @@ export function PublishHeader() {
 
         <div className="ms-auto flex min-w-0 items-center justify-end gap-3">
           {statusText ? (
-            <p
-              className="text-muted-foreground flex min-w-0 items-center gap-2 text-sm"
-              aria-live="polite"
-            >
+            <p className="text-muted-foreground flex min-w-0 items-center gap-2 text-sm">
               {status?.phase === 'saved' && (
                 <span className="size-2 shrink-0 rounded-full bg-emerald-500" aria-hidden />
               )}
