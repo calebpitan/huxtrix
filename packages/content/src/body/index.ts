@@ -3,5 +3,6 @@
  */
 
 export * from './limits'
+export * from './openable'
 export * from './readable'
 export * from './types'
