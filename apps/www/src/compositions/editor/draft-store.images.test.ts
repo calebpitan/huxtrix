@@ -39,9 +39,17 @@ afterEach(() => {
 function setup() {
   const uploads = controlledTransport()
   const fake = createFakeSaving()
-  const store = new DraftStore({ images: sessionImagesFactory(() => uploads.deps()) })
+  const factory = sessionImagesFactory(() => uploads.deps())
+  /** How many times a session's images were built */
+  const built = { count: 0 }
+  const store = new DraftStore({
+    images: (options) => {
+      built.count += 1
+      return factory(options)
+    },
+  })
   store.enableSaving(fake.saving)
-  return { store, uploads, ...fake }
+  return { store, uploads, built, ...fake }
 }
 
 /** Every upload id, asset id and URL a save request carries, anywhere in it */
@@ -250,6 +258,24 @@ describe('the draft gate', () => {
 })
 
 describe('settleImages', () => {
+  test('a wait that is on when the images end answers failed, and builds no new images', async () => {
+    const { store, built } = setup()
+    const session = store.open(ID, copy({}, 3))
+    const images = session.images
+    if (!images) throw new Error('expected images')
+    const uploadId = images.add(imageFile())
+    session.updateDraft({ cover: { uploadId, replaces: null } })
+    expect(built.count).toBe(1)
+
+    const settled = store.settleImages(ID)
+    await settleTimers()
+    // The layout unmounts while publish waits.
+    store.dispose()
+
+    await expect(settled).resolves.toEqual({ failed: 1, fields: ['cover'] })
+    expect(built.count).toBe(1)
+  })
+
   test('answers at once with none failed when the draft shows no upload', async () => {
     const { store } = setup()
     store.open(ID, copy({}, 3))

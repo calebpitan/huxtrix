@@ -120,13 +120,17 @@ export function liveImages(build: () => SessionImages): LiveImages {
         else resolve(outcome)
       }
       const handleAbort = () => finish(abortError())
+      // The images the wait is for, never built by it: once they end (the layout unmounts, the
+      // draft is dropped) the wait is over, and no shown upload will be saved.
+      const held = current
       const check = () => {
+        const ended = held === null || current !== held
         const views = shown().map(({ uploadId, field }) => ({
           field,
-          view: live().resolve({ uploadId }),
+          view: ended ? null : held.resolve({ uploadId }),
         }))
-        if (views.some(({ view }) => inFlight(view))) return false
-        const failed = views.filter(({ view }) => unsaveable(view))
+        if (views.some(({ view }) => view !== null && inFlight(view))) return false
+        const failed = views.filter(({ view }) => view === null || unsaveable(view))
         const fields = new Set(failed.map(({ field }) => field))
         finish({
           failed: failed.length,

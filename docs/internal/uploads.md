@@ -394,17 +394,18 @@ and the call rejects with an `AbortError`. `TextEditorProvider` provides it to p
 check counts what the last save will carry once the uploads settle (`afterUploadsSettle` in
 `saved-images.ts`): a stored asset, or an upload on its way or ready.
 
-| What the draft shows                                                       | `settleImages`               |
-| -------------------------------------------------------------------------- | ---------------------------- |
-| no upload (stored images only, or none)                                    | at once, `{ failed: 0 }`     |
-| an upload checking, waiting for the draft, queued, uploading or processing | waits                        |
-| ready uploads only                                                         | `{ failed: 0 }`              |
-| a failed upload                                                            | counts 1, its field named    |
-| a canceled upload (undo brought its node back)                             | counts 1                     |
-| an upload of another page (`foreign`)                                      | counts 1                     |
-| an upload waiting for a first save that stopped (it does not go on alone)  | counts 1                     |
-| a failed upload nothing shows any more                                     | not counted                  |
-| `signal` aborted, before or during the wait                                | rejects with an `AbortError` |
+| What the draft shows                                                       | `settleImages`                                     |
+| -------------------------------------------------------------------------- | -------------------------------------------------- |
+| no upload (stored images only, or none)                                    | at once, `{ failed: 0 }`                           |
+| an upload checking, waiting for the draft, queued, uploading or processing | waits                                              |
+| ready uploads only                                                         | `{ failed: 0 }`                                    |
+| a failed upload                                                            | counts 1, its field named                          |
+| a canceled upload (undo brought its node back)                             | counts 1                                           |
+| an upload of another page (`foreign`)                                      | counts 1                                           |
+| an upload waiting for a first save that stopped (it does not go on alone)  | counts 1                                           |
+| a failed upload nothing shows any more                                     | not counted                                        |
+| the images end during the wait (layout unmounts, draft dropped)            | every shown upload counts; no new images are built |
+| `signal` aborted, before or during the wait                                | rejects with an `AbortError`                       |
 
 **A newer listing.** `session.setImageListing(listing)` hands a newer `asset.listForDraft` answer to
 the session at any time: what `resolve` answers follows it at once, and images built later start
