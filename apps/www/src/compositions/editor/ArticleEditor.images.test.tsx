@@ -10,6 +10,7 @@ import { type PlateEditor, useEditorRef } from 'platejs/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { PASTE_NOTE_MS } from '@/components/editor/ArticleImageNotes'
+import { imagePlaceWalks } from '@/components/editor/image-run'
 import { ArticleEditor } from '@/compositions/editor/ArticleEditor'
 import { useDraftEditorId, useTextEditor } from '@/compositions/editor/TextEditorProvider'
 import { UploadCallError } from '@/lib/uploads/session'
@@ -343,4 +344,24 @@ test('the same image twice in a run is drawn twice, each with its own key', asyn
     restoreSize()
     errors.mockRestore()
   }
+})
+
+test("the images' places are found in one walk of a value, however many images it holds", async () => {
+  const body: unknown[] = [p('Hi')]
+  for (let index = 0; index < 30; index++) {
+    body.push({ type: 'img', assetId: 'A', children: [{ text: '' }] }, p(`after ${index}`))
+  }
+  renderArticle(body as Value)
+  await screen.findByRole('button', { name: 'Remove image 30' })
+
+  const before = imagePlaceWalks.count
+  await act(async () => {
+    editor().tf.select({ path: [0, 0], offset: 2 })
+    editor().tf.insertText('!')
+    await Promise.resolve()
+  })
+
+  // Thirty image elements render again for the new value; the document is walked once.
+  expect(imagePlaceWalks.count - before).toBe(1)
+  expect(screen.getByRole('button', { name: 'Remove image 30' })).toBeTruthy()
 })

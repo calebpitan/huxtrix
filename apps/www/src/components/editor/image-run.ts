@@ -1,4 +1,4 @@
-import { NodeApi, type Path, PathApi, type TElement, type TNode } from 'platejs'
+import { NodeApi, type Path, type TElement, type TNode } from 'platejs'
 import type { PlateEditor } from 'platejs/react'
 
 import { isImageNode } from './image-ref'
@@ -16,22 +16,42 @@ export interface ImageRun {
   place: number
 }
 
-/** How many image nodes come before `path` in document order, at any depth */
-function imagesBefore(editor: PlateEditor, path: Path): number {
-  let count = 0
-  for (const [, at] of editor.api.nodes({ at: [], match: (node) => isImageNode(node) })) {
-    if (PathApi.equals(at, path)) return count
-    count += 1
+/** How many walks of a value `imagePlacesOf` has made: one per value, however many images ask */
+export const imagePlaceWalks = { count: 0 }
+
+/** Each value's image places, built once: Plate makes a new `children` array on every change */
+const placesByValue = new WeakMap<readonly unknown[], Map<unknown, number>>()
+
+/**
+ * Every image node of the value, by object, to its place among the body's image nodes in document
+ * order, counted from 1 (as `placedUploadsIn` counts them for the announcer). Walked once per value.
+ */
+export function imagePlacesOf(children: readonly unknown[]): Map<unknown, number> {
+  const known = placesByValue.get(children)
+  if (known) return known
+  imagePlaceWalks.count += 1
+  const places = new Map<unknown, number>()
+  const walk = (nodes: readonly unknown[]) => {
+    for (const node of nodes) {
+      if (isImageNode(node)) places.set(node, places.size + 1)
+      if (typeof node === 'object' && node !== null && 'children' in node) {
+        const inner = (node as { children: unknown }).children
+        if (Array.isArray(inner)) walk(inner)
+      }
+    }
   }
-  return count
+  walk(children)
+  placesByValue.set(children, places)
+  return places
 }
 
 export function imageRunAt(editor: PlateEditor, element: TElement): ImageRun {
   const path = editor.api.findPath(element)
   if (!path) return { nodes: [element], paths: [], index: 0, place: 1 }
   const run = runAround(editor, element, path)
-  const first = run.paths[0]
-  return { ...run, place: first ? imagesBefore(editor, first) + 1 : 1 }
+  const first = run.nodes[0]
+  const place = first ? imagePlacesOf(editor.children).get(first) : undefined
+  return { ...run, place: place ?? 1 }
 }
 
 function runAround(editor: PlateEditor, element: TElement, path: Path): Omit<ImageRun, 'place'> {
