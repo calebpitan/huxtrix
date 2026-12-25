@@ -542,7 +542,10 @@ Two lists read the author's drafts, both from `draft.list`, through one TanStack
 
 - the side panel's Drafts
   ([`article-context/drafts.tsx`](../../apps/www/src/app/create/article-context/drafts.tsx)): the
-  three most recently edited, not counting the draft that is open (the scope's key), and "View all";
+  three most recently edited, not counting the draft that is open (the scope's key), and "View all".
+  "View all" is left out once the list has been read and is empty, since the page would only say "No
+  drafts yet" again; it stays while the list loads or failed, and when the open draft is the only
+  one (the page lists it, and can delete it);
 - `/create/drafts` ([`drafts/page.tsx`](../../apps/www/src/app/create/drafts/page.tsx)): every
   draft, articles and short posts, newest first, each with a delete button. Up to `DRAFT_LIST_LIMIT`
   (200) rows without paging: one read of about 50 KB at most (no bodies), 200 list items, and one
@@ -583,13 +586,27 @@ hydrates an existing query only when the dehydrated `dataUpdatedAt` is newer tha
 session, so nothing typed is lost. The click starts the open draft's save at once (`saveNow`); it
 does not wait for it.
 
+**The ways to the page** are View all, the unreadable notice's See your drafts, and a "Drafts" link
+on the editor step ([`DraftsLink.tsx`](../../apps/www/src/app/create/DraftsLink.tsx)) for when the
+panel's Drafts is not on screen. The panel is in the context aside, which shows from `xl` (1280 px,
+`compositions/layout/Page.tsx`), and only in Article mode; so the link hides from `xl` in Article
+mode and always shows in Post mode, by class only, with no width read in script. It sits beside the
+type switch in the create header (from `lg`) and between Cancel and the primary action in the create
+app bar (below `lg`), the two places the editor step's controls already are; each file gains one
+line. It is not on the publish step, nor on a draft the page cannot open, whose notice has its own
+link. Every link to the page does what View all does: it remembers the address it was followed from
+and, from the editor, starts the open draft's save.
+
 **The drafts page's Back** returns to where the author came from in the create pages, never to a new
-draft behind their back: a link to the page (View all, the unreadable notice's) remembers the
-address it was followed from ([`drafts-return.ts`](../../apps/www/src/app/create/drafts-return.ts)),
-and Back is then `router.back()`, the entry before the page. With nothing remembered (the page was
-loaded or typed in) Back opens `/create`. The app bar and sidebar slots have pages of their own
-(`@appbar/drafts`, `@sidebar/drafts`) that read no draft; without them the app bar would fall back
-to the new draft's Cancel and Next.
+draft behind their back: a link to the page remembers the address it was followed from
+([`drafts-return.ts`](../../apps/www/src/app/create/drafts-return.ts)), and Back is then
+`router.back()`, the entry before the page. With nothing remembered (the page was loaded or typed
+in) Back opens `/create`. One hook holds the rule
+([`use-drafts-back.ts`](../../apps/www/src/app/create/drafts/use-drafts-back.ts)) for both Back
+controls: the app bar's below `lg`, and the page's own beside its heading from `lg`, where the app
+bar is hidden. Each width also has New draft, a link to `/create`. The app bar and sidebar slots
+have pages of their own (`@appbar/drafts`, `@sidebar/drafts`) that read no draft; without them the
+app bar would fall back to the new draft's Cancel and Next.
 
 **Its addresses:** `/create/drafts` is a fixed segment beside `[draftId]`. `/create/drafts/publish`
 is routed by pattern to `[draftId]/publish` with `drafts` as the id, and `/create/Drafts` to
@@ -598,7 +615,8 @@ is routed by pattern to `[draftId]/publish` with `drafts` as the id, and `/creat
 
 **Deleting** ([`use-delete-draft.ts`](../../apps/www/src/compositions/drafts/use-delete-draft.ts)):
 the dialog names the draft ("Delete “On engines”?", "This can't be undone."), keeps focus inside,
-and gives it back to the row's button. Then:
+and gives it back to the row's button. The row's button is 44 px square below `lg`, a touch target,
+and the 36 px icon button from `lg`. Then:
 
 1. `pauseSaving(id)`: this tab's saves of the draft stop, and the delete waits until none is in
    flight. A first save still on the wire would otherwise insert the row again after the delete (a
@@ -607,8 +625,28 @@ and gives it back to the row's button. Then:
 3. Done, or `draft-not-found` (done: the draft is not the caller's now): `drop()` the sessions, take
    the row out, read the list again, remember the id for the tab
    ([`deleted-drafts.ts`](../../apps/www/src/compositions/drafts/deleted-drafts.ts)),
-   `router.refresh()`, and move focus to the page's heading.
+   `router.refresh()`, move focus to the page's heading, and say "Deleted “On engines”." once in the
+   page's polite status (`role="status"`), since a row leaving is not announced by itself.
 4. Anything else: `resume()`, the row stays and says "Couldn't delete “On engines”. Try again."
+
+**The confirmation's two forms** come from the shared
+[`app-dialog.tsx`](../../apps/www/src/components/dialog/app-dialog.tsx): Radix's dialog from the
+`sm` breakpoint, Silk's bottom sheet below it. The sheet is a modal dialog the way Silk offers it:
+`sheetRole="dialog"` puts the role on its view, `Sheet.Title` and `Sheet.Description` (the
+component's title and description in the swipe form) name and describe it through `aria-labelledby`
+and `aria-describedby`, and the view has `aria-modal`, since `inertOutside` (on by default) makes
+the page inert. Silk focuses the first focusable control once the opening travel ends, and at the
+end of the closing travel gives focus back to what was focused when it opened, if focus was still
+inside. Both forms take `onCloseAutoFocus`: prevent its default to put focus somewhere else (the
+sheet's is Silk's `onDismissAutoFocus`). Every sheet in the app gets this: the Post confirmation,
+the navigation guard, and the profile setup.
+
+The page is inert until the sheet's closing travel ends, and an inert element cannot take focus. So
+a delete answered before then cannot focus the heading; the page focuses it in `onCloseAutoFocus`
+instead, and focuses it at once only when the dialog has already closed. When the row's button is
+gone or disabled (its delete is on the way), the heading takes focus too. jsdom cannot run Silk's
+travel; `test/silk-sheet.tsx` stands in for the sheet with those rules, read from Silk's source, and
+`test/silk-dom.ts` lets the real sheet render for its role and name.
 
 A save of the draft that was already waiting when the delete commits is an update, and an update
 never inserts: it answers `draft-not-found` and the draft stays gone (`race.test.ts` "a later save
@@ -754,6 +792,12 @@ constraint's name.
   saves before it deletes, so only a second tab, holding a draft whose very first save has not been
   answered yet, can do it. `race.test.ts` "limit: a first save of the id still in flight…" pins it.
 - The exact edited time is only in the row's `title`: a pointer shows it, touch has no way to it.
+- A second tab still showing a deleted draft's row (it has not come back into focus since) opens
+  `/create/<deleted id>` from it. The draft is gone, so that address is an empty new draft at that
+  id, and its first save creates a draft again under the old id.
+- The bottom sheet's focus rules are Silk's, and jsdom cannot run its travel: the tests check them
+  against a stand-in (`test/silk-sheet.tsx`), not Silk itself. A Silk upgrade needs a check in a
+  browser.
 - The drafts page's Back remembers where it was opened from for the tab, not per history entry. A
   reload of the drafts page forgets it, and Back then opens `/create`.
 - Coming back to `/create/<id>` with the browser's Back button, after leaving `/create`, shows
