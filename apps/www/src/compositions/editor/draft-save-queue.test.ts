@@ -585,6 +585,9 @@ describe('what is sent', () => {
         tags: [],
         visibility: 'everyone',
         rewardsEnabled: true,
+        // Never an image: the server refuses a first save that names one.
+        coverAssetId: null,
+        media: [],
       },
     })
     await harness.last().answer(harness.saved(1, true))
