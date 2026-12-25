@@ -5,8 +5,13 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { expect, test, vi } from 'vitest'
 
 import * as AppDialog from './app-dialog'
-import '../../../test/silk-dom'
 
+// The real sheet, with `silk-dom` in place before Silk loads: Silk reads the reduced motion it
+// reports once, as its module loads, and then never starts a travel.
+vi.mock('@silk-hq/components', async (importOriginal) => {
+  await import('../../../test/silk-dom')
+  return importOriginal()
+})
 vi.mock('@/hooks/use-breakpoint', () => ({ useCurrentBreakpoint: () => 'base' }))
 vi.mock('@/hooks/use-mounted', () => ({ useMounted: () => true }))
 
