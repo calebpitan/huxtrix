@@ -176,7 +176,7 @@ describe('the browser holds a copy', () => {
       saveId: '01JFDEADPAGE00000000000001',
       changes: {
         title: 'From the copy',
-        body: JSON.parse(paragraphJson('Copied text')) as unknown,
+        body: [{ type: 'p', children: [{ text: 'Copied text' }] }],
       },
     }
     await storeCopy({ baseRevision: 3, pending })

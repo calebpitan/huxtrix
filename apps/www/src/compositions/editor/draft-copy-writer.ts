@@ -61,6 +61,8 @@ export interface CopyWriterSource {
   pending(): SaveRequest | null
   /** Whether the browser now holds the latest text the server does not */
   setOnDevice(onDevice: boolean): void
+  /** Whether the store still holds the session: a dropped one writes nothing, ever */
+  held(): boolean
 }
 
 export interface DraftCopyWriterOptions {
@@ -87,6 +89,8 @@ export class DraftCopyWriter {
   private lastPending: SaveRequest | null = null
   private wroteOnce = false
   private final = false
+  /** Stopped at `draft-published` with the copy kept: removed at `dispose` */
+  private keptAtStop = false
   private disposed = false
   /** Waiting for the gate: what to do once this page's read has finished */
   private onFree: (() => void) | null = null
@@ -114,9 +118,21 @@ export class DraftCopyWriter {
     const status = source.status()
 
     if (isFinalStop(status)) {
+      source.setOnDevice(false)
+      if (status.reason === 'draft-published') {
+        // Published elsewhere while this page held the draft: words typed here that the server
+        // never took are only here and in the copy. They are written now, if not yet, and the copy
+        // stays while this page holds the session (`dispose` removes it). The post's address
+        // redirects on the server, so no later load restores it; the 30-day prune takes it if the
+        // tab dies first.
+        if (this.timer !== undefined) this.write()
+        this.final = true
+        this.keptAtStop = true
+        this.clearTimer()
+        return
+      }
       this.final = true
       this.clearTimer()
-      source.setOnDevice(false)
       this.whenFree(() => {
         void this.options.copies.remove(source.id)
       })
@@ -148,7 +164,18 @@ export class DraftCopyWriter {
     this.write()
   }
 
+  /**
+   * The session is let go of (the author left the create routes, or the draft was dropped). A copy
+   * kept at a `draft-published` stop goes now: nothing will show it again.
+   */
   dispose(): void {
+    if (
+      this.keptAtStop &&
+      !this.disposed &&
+      this.options.gates.get(this.options.source.id) === 'free'
+    ) {
+      void this.options.copies.remove(this.options.source.id)
+    }
     this.disposed = true
     this.clearTimer()
     this.unsubscribeGate?.()
@@ -191,7 +218,7 @@ export class DraftCopyWriter {
   }
 
   private write() {
-    if (this.final || this.disposed) return
+    if (this.final || this.disposed || !this.options.source.held()) return
     this.clearTimer()
     const { copies, source } = this.options
     const content = this.content()

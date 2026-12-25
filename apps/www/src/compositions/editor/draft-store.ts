@@ -338,6 +338,9 @@ const NO_HOST: SessionHost = {
   copyWriter: () => null,
 }
 
+/** The longest publish waits for a published draft's copy to be removed before it leaves. */
+export const COPY_REMOVAL_WAIT_MS = 1_000
+
 /** How long a page waits for its read of a draft's recovery copy before it goes on without it. */
 export const COPY_READ_BOUND_MS = 1_000
 
@@ -788,6 +791,7 @@ export class DraftStore {
   /** The signed-in account's recovery copies (#73), in the browser; `null` without them */
   readonly copies: DraftCopies | null
   private readonly copyReads = new Map<string, CopyReadState>()
+  private readonly copyRemovals = new Map<string, Promise<void>>()
   private readonly copyTaken = new Map<string, { copy: RecoveryCopy; outcome: CopyTaken }>()
   private readonly copyReadListeners = new Set<() => void>()
   private readonly gates = new Map<string, CopyGate>()
@@ -960,12 +964,18 @@ export class DraftStore {
           setOnDevice: (onDevice) => {
             session.setOnDevice(onDevice)
           },
+          held: () => this.holdsSession(session),
         },
         onFirstWrite: () => {
           if (session.getSnapshot().draftId === null) this.saving?.onFirstCopy?.(session, id)
         },
       })
     },
+  }
+
+  private holdsSession(session: DraftSession): boolean {
+    for (const held of this.sessions.values()) if (held === session) return true
+    return false
   }
 
   /** Writes every session's recovery copy that is due, now: the page is being hidden. */
@@ -1099,10 +1109,38 @@ export class DraftStore {
         if (done) return
         done = true
         for (const session of sessions) this.dropSession(session)
+        // Deleted or published: its recovery copy goes too, in this one place (#73). A write a
+        // writer issued before the drop is ordered before this removal; none is issued after.
+        this.removeCopyOf(id)
         for (const listener of [...this.dropListeners]) listener(id)
       },
       hasUnsavedChanges: () => sessions.some((session) => session.hasUnsavedChanges),
     }
+  }
+
+  private removeCopyOf(id: string) {
+    const removal = this.copies?.remove(id) ?? Promise.resolve()
+    this.copyRemovals.set(id, removal)
+    void removal.finally(() => {
+      if (this.copyRemovals.get(id) === removal) this.copyRemovals.delete(id)
+    })
+  }
+
+  /**
+   * Resolves once the copy of a dropped draft is removed, or after `COPY_REMOVAL_WAIT_MS` at most
+   * (a browser whose store does not answer holds nothing up): publish waits for it before the page
+   * leaves for the post.
+   */
+  whenCopyRemoved(id: string): Promise<void> {
+    const removal = this.copyRemovals.get(id)
+    if (!removal) return Promise.resolve()
+    return new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, COPY_REMOVAL_WAIT_MS)
+      void removal.finally(() => {
+        clearTimeout(timer)
+        resolve()
+      })
+    })
   }
 
   private dropSession(session: DraftSession) {

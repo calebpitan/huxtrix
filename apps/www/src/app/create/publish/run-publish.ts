@@ -68,6 +68,11 @@ export interface PublishDeps {
   uploads: PublishUploads
   pauseSaving(id: string): Promise<PausedDraft>
   send(input: { draftId: string; revision: number }, signal: AbortSignal): Promise<PublishAnswer>
+  /**
+   * Resolves once the dropped draft's recovery copy (#73) is removed, bounded: the page must not
+   * leave for the post before. Without it, nothing is waited for.
+   */
+  copyRemoved?(draftId: string): Promise<void>
   /** Told once the post exists, before the outcome is answered (marks the draft, updates lists) */
   published(draftId: string, answer: PublishAnswer): void
 }
@@ -195,6 +200,7 @@ export async function runPublish(deps: PublishDeps): Promise<PublishOutcome> {
 
     paused.drop()
     paused = null
+    await deps.copyRemoved?.(id)
     deps.published(id, answer)
     return { kind: 'published', draftId: id, answer }
   } catch (error) {

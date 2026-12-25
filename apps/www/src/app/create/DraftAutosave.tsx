@@ -94,10 +94,7 @@ export function DraftAutosave() {
       },
     }
     store.enableSaving(saving)
-    // A dropped draft (deleted) has no copy any more; copies older than 30 days go, every account's.
-    const unsubscribeDrop = store.onDrop((id) => {
-      void store.copies?.remove(id)
-    })
+    // Copies older than 30 days go, every account's. (A dropped draft's goes at `drop()`.)
     void store.copies?.prune()
 
     // The tab is closing or going to the background: send what is unsaved now. Every save goes
@@ -118,7 +115,6 @@ export function DraftAutosave() {
     return () => {
       navigation?.removeEventListener('currententrychange', handleEntryChange)
       unsubscribeSaved()
-      unsubscribeDrop()
       clearTimeout(entryTimer)
       window.removeEventListener('pagehide', handlePageHide)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
