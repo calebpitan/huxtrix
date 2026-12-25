@@ -177,9 +177,11 @@ one function that reduces a stored body to what is drawn, so its result is what 
   (`packages/trpc/src/usecases/post/publish.ts`), so an index can be backfilled. There is no index
   or search column yet (follow-up: “feat: search published posts”).
 - **Unpublishing and deleting a post.** `posts.deleted_at` exists and the read rule already leaves a
-  deleted post out. A deleted post leaves its draft and frees its images (`fk_drafts_post_id_posts`
-  and `fk_assets_post_id_posts` are set null). Nothing in the app sets `deleted_at` (follow-up:
-  “feat: unpublish or delete a published post”).
+  deleted post out. Removing a post's row would leave its draft and free its images for the cleanup
+  (`fk_drafts_post_id_posts` and `fk_assets_post_id_posts` are set null). A soft delete (setting
+  `deleted_at`) does neither: `drafts.post_id` and `assets.post_id` stay, so the images stay
+  attached and the cleanup never takes them. Freeing them is part of the follow-up. Nothing in the
+  app sets `deleted_at` (follow-up: “feat: unpublish or delete a published post”).
 - **Export, feeds, and email.** HTML is what the post page draws from the stored JSON with Plate's
   static renderer, and `body_text` is the plain text. Markdown would need `@platejs/markdown`, which
   is not a dependency (follow-up: “feat: export a post and send new posts by feed and email”).
