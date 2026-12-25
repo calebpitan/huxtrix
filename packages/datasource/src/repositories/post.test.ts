@@ -291,6 +291,24 @@ describe('PostTagRepository.tagNamesOf', () => {
 
     expect(await new PostTagRepository(tx).tagNamesOf(post.id)).toEqual(['beta', 'alpha'])
   })
+
+  test('leaves out a tag the site removed, and gives it back once restored', async ({ tx }) => {
+    const user = await insertUser(tx)
+    const post = await insertPost(tx, user.id)
+    const [kept, removed] = await insertTags(tx, [{ name: 'kept' }, { name: 'removed' }])
+    if (!kept || !removed) throw new Error('expected two tags')
+    await tx.insert(PostTagModel.table).values([
+      { postId: post.id, tagId: removed.id, position: 0 },
+      { postId: post.id, tagId: kept.id, position: 1 },
+    ])
+    const repository = new PostTagRepository(tx)
+
+    await tx.execute(sql`UPDATE tags SET deleted_at = now() WHERE id = ${removed.id}`)
+    expect(await repository.tagNamesOf(post.id)).toEqual(['kept'])
+    // The link stays: restoring the tag shows it again, in its place.
+    await tx.execute(sql`UPDATE tags SET deleted_at = NULL WHERE id = ${removed.id}`)
+    expect(await repository.tagNamesOf(post.id)).toEqual(['removed', 'kept'])
+  })
 })
 
 describe('PostRepository.findPublished, a segment that is both a slug and an id', () => {
