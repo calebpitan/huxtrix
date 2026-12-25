@@ -31,6 +31,7 @@ import { Links } from '@/lib/links'
 
 import { ConfirmPostDialog } from '../confirm-post-dialog'
 import { localPublishProblems } from './local-check'
+import { type ProblemBasis, liveProblems, problemBasis } from './problem-basis'
 import { PUBLISH_CONFLICT_LOADED, showLatestAfterPublishConflict } from './publish-conflict'
 import { publishNotice } from './publish-notice'
 import { type PublishOutcome, runPublish } from './run-publish'
@@ -38,6 +39,8 @@ import { type PublishOutcome, runPublish } from './run-publish'
 /** What one draft's last publish left for the page to show. */
 export interface PublishView {
   problems: PublishProblem[]
+  /** What the problems were found in; a reader shows a problem only while its field still holds it */
+  basis: ProblemBasis | null
   /** The fields that hold an upload that will not be saved (`PublishUploads.settle`) */
   uploadFailed: readonly ImageField[]
   /** A message that belongs to no field: why nothing was published */
@@ -46,7 +49,20 @@ export interface PublishView {
   clearOnSave: boolean
 }
 
-const EMPTY_VIEW: PublishView = { problems: [], uploadFailed: [], notice: null, clearOnSave: false }
+const EMPTY_VIEW: PublishView = {
+  problems: [],
+  basis: null,
+  uploadFailed: [],
+  notice: null,
+  clearOnSave: false,
+}
+
+/** What the confirmation says; kept from its opening until it has closed. */
+interface ConfirmWords {
+  title: string
+  description: string
+  confirmLabel: string
+}
 
 /** What the confirmation says, by whether the draft holds a time set in Schedule. */
 export const CONFIRM_TEXT = 'Cancel leaves the draft as it is.'
@@ -77,13 +93,18 @@ function usePublishRequestContext() {
 const NO_REGISTRATION = () => () => undefined
 
 /**
- * The scope's draft's last publish view. A field rendered outside the create layout (a story, a
- * test of the field alone) has no publish, and shows no problem.
+ * The scope's draft's last publish view, with only the problems that still hold for the draft as it
+ * is now (`liveProblems`): a field changed since the refusal shows none of its own, a type changed
+ * shows none at all. A field rendered outside the create layout (a story, a test of the field
+ * alone) has no publish, and shows no problem.
  */
 export function usePublishView(): PublishView {
   const context = use(PublishRequestContext)
-  const { session } = useTextEditor()
-  return context?.views.get(session) ?? EMPTY_VIEW
+  const { session, draft } = useTextEditor()
+  const view = context?.views.get(session) ?? EMPTY_VIEW
+  if (view.problems.length === 0) return view
+  const problems = liveProblems(view.problems, view.basis, draft)
+  return problems.length === view.problems.length ? view : { ...view, problems }
 }
 
 /** For a reader inside a `DraftScope`: its draft's publish state, and the request. */
@@ -177,6 +198,12 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
   const { spaces, state } = useSpaces()
   const [views, setViews] = useState<ReadonlyMap<DraftSession, PublishView>>(() => new Map())
   const [confirm, setConfirm] = useState<DraftSession | null>(null)
+  // Set when it opens, never cleared: the closing dialog keeps the words it opened with.
+  const [confirmWords, setConfirmWords] = useState<ConfirmWords>({
+    title: 'Post this?',
+    description: CONFIRM_TEXT,
+    confirmLabel: 'Post',
+  })
   const [announcement, setAnnouncement] = useState('')
   const [focusRequest, setFocusRequest] = useState<{ session: DraftSession } | null>(null)
   // Weak: a session the store dropped leaves with its registrations.
@@ -257,7 +284,11 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
         return
       }
       if (outcome.kind === 'refused') {
-        setView(session, { ...EMPTY_VIEW, problems: outcome.problems })
+        setView(session, {
+          ...EMPTY_VIEW,
+          problems: outcome.problems,
+          basis: problemBasis(session.draftRef.current),
+        })
       } else if (outcome.kind === 'upload-failed') {
         // Every field named; when none is, the field a draft of this type shows its images in.
         const fallback: ImageField = session.draftRef.current.type === 'post' ? 'media' : 'cover'
@@ -324,6 +355,13 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
       return
     }
     setView(session, EMPTY_VIEW)
+    const draft = session.draftRef.current
+    const article = draft.type === 'article'
+    setConfirmWords({
+      title: article ? 'Publish this?' : 'Post this?',
+      description: draft.scheduledAt ? CONFIRM_SCHEDULED_TEXT : CONFIRM_TEXT,
+      confirmLabel: article ? 'Publish' : 'Post',
+    })
     setConfirm(session)
   }, [activeRef, locks, setView, show, spaces, state])
 
@@ -341,8 +379,6 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
     () => ({ views, requestPublish, registerField }),
     [registerField, requestPublish, views],
   )
-  const confirming = confirm?.draftRef.current
-  const article = confirming?.type === 'article'
 
   return (
     <PublishRequestContext value={value}>
@@ -351,9 +387,7 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
         open={confirm !== null}
         onOpenChange={handleConfirmOpenChange}
         onConfirm={handleConfirm}
-        title={article ? 'Publish this?' : 'Post this?'}
-        description={confirming?.scheduledAt ? CONFIRM_SCHEDULED_TEXT : CONFIRM_TEXT}
-        confirmLabel={article ? 'Publish' : 'Post'}
+        {...confirmWords}
       />
       <div role="status" className="sr-only" data-component="publish-announcer">
         {announcement}

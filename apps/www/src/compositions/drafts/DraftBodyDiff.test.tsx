@@ -35,12 +35,12 @@ test('a block added on this device is drawn inside an ins, with its side said fi
   const body = await compared()
 
   const block = [...body.querySelectorAll('ins')].find((element) =>
-    element.textContent.includes('A new block'),
+    (element.textContent ?? '').includes('A new block'),
   )
-  expect(block?.textContent.startsWith(CONFLICT_COPY.onlyDevice)).toBe(true)
+  expect(block?.textContent?.startsWith(CONFLICT_COPY.onlyDevice)).toBe(true)
   expect(
     [...body.querySelectorAll('del')].some((element) =>
-      element.textContent.includes('A new block'),
+      (element.textContent ?? '').includes('A new block'),
     ),
   ).toBe(false)
 })
