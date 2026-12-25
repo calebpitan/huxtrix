@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { StorageRequestError } from './errors'
 import { RETRY_POLICIES, type Sent, send } from './send'
 
-const build = () => Promise.resolve(new Request('http://storage.test/bucket/key'))
+const build = () =>
+  Promise.resolve({ url: 'http://storage.test/bucket/key', method: 'GET', headers: new Headers() })
 const ok = () => new Response('body', { status: 200 })
 const status = (code: number) => () => new Response(null, { status: code })
 const refused = () => {

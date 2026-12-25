@@ -64,6 +64,51 @@ describeStorageContract('R2 on an S3-compatible server', () => ({
   }),
 }))
 
+/**
+ * A fetch that treats its input as the framework's patched fetch does in a route handler
+ * (`next/dist/server/lib/patch-fetch.js`): a `Request` input is rebuilt from its body stream, so a
+ * body it carries leaves with no length; an address with an init is passed on as it is.
+ */
+const frameworkFetch: typeof globalThis.fetch = (input, init) => {
+  if (!(input instanceof Request)) return fetch(input, init)
+  return fetch(
+    new Request(input.url, {
+      method: input.method,
+      headers: input.headers,
+      body: input.body,
+      signal: init?.signal ?? input.signal,
+      duplex: 'half',
+    } as RequestInit),
+  )
+}
+
+describeStorageContract("R2 through the framework's fetch", () => ({
+  imagesBaseUrl: IMAGES_BASE,
+  create: (now) => ({
+    storage: createR2Storage(
+      {
+        endpoint: s3.endpoint,
+        region: s3.region,
+        accessKeyId: s3.accessKeyId,
+        secretAccessKey: s3.secretAccessKey,
+        uploadsBucket: UPLOADS,
+        imagesBucket: IMAGES,
+        imagesBaseUrl: IMAGES_BASE,
+      },
+      { now, fetch: frameworkFetch },
+    ),
+    putSigned: async (signed, body, contentType) => {
+      const response = await fetch(signed.url, {
+        method: 'PUT',
+        headers: { 'content-type': contentType },
+        body,
+      })
+      await response.body?.cancel()
+      return response.status
+    },
+  }),
+}))
+
 const OFFLINE = {
   endpoint: 'http://127.0.0.1:9',
   region: 'auto',
@@ -149,6 +194,32 @@ describe('createR2Storage', () => {
 
     expect(await outcome).toMatchObject({ name: 'StorageRequestError', kind: 'timeout' })
     expect(cancelled).toBe(true)
+  })
+
+  test('gives fetch an address and an init whose body is the bytes, never a Request', async () => {
+    const calls: [unknown, RequestInit | undefined][] = []
+    const storage = createR2Storage(OFFLINE, {
+      fetch: (input, init) => {
+        calls.push([input, init])
+        return Promise.resolve(new Response(null, { status: 200 }))
+      },
+    })
+    const body = new Uint8Array([1, 2, 3, 4])
+
+    await storage.write('images', 'i/a.webp', body, {
+      contentType: 'image/webp',
+      cacheControl: 'public, max-age=60',
+    })
+    await storage.head('images', 'i/a.webp')
+
+    for (const [input] of calls) expect(input).not.toBeInstanceOf(Request)
+    const [address, init] = calls[0] ?? []
+    expect(String(address)).toBe('http://127.0.0.1:9/images/i/a.webp')
+    expect(init?.method).toBe('PUT')
+    expect(init?.body).toBe(body)
+    expect(new Headers(init?.headers).get('authorization')).toMatch(/^AWS4-HMAC-SHA256 /)
+    expect(new Headers(init?.headers).get('content-type')).toBe('image/webp')
+    expect(init?.signal).toBeInstanceOf(AbortSignal)
   })
 
   test('never reaches the network on a key it refuses', async () => {

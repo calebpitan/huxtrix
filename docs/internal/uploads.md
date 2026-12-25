@@ -544,7 +544,9 @@ the PUT starts or when it ends (the machine assumes the start, and leaves 15 s).
 the gateway the storage tests use, pinned by digest, on 127.0.0.1 only, with keys made for the run;
 creates `hux-uploads` with the CORS rule for the origin and `hux-images` readable by anyone; and
 prints the variables to give the app (`R2_ENDPOINT` and the rest). It refuses an `R2_ENDPOINT` or an
-origin that is not this machine. Ctrl-C removes the container. Nothing in CI needs it.
+origin that is not this machine. Ctrl-C removes the container. Nothing in CI needs it. Try the
+uploads through the app server (`asset.createUpload`, the PUT, `asset.confirm` from a signed-in
+page), not only the storage tests: the server's fetch is not the one the tests call.
 
 ### The cleanup
 
@@ -598,6 +600,14 @@ repository root schedules it at 04:17 UTC. Vercel runs crons on production deplo
   [`apps/www/src/lib/trpc/dependencies.ts`](../../apps/www/src/lib/trpc/dependencies.ts), which both
   the route's handler and the in-process caller (`getServerTRPC()`) read, so a Server Component's
   `asset.listForDraft` sees the same bucket as the browser's.
+- The service calls `fetch(url, { method, headers, body, signal })`, never with a `Request` that
+  carries a body (`SignedRequest` in [`send.ts`](../../packages/trpc/src/services/storage/send.ts)).
+  In a route handler `globalThis.fetch` is the framework's patched fetch, which rebuilds a `Request`
+  input from its body stream: the PUT then leaves with `transfer-encoding: chunked` and no
+  `content-length`, and an S3 API answers 411, so no image could be confirmed. An init's body is
+  passed on as it is, and the bytes keep their length. Each attempt still signs afresh. `r2.test.ts`
+  runs the whole contract a second time through a fetch that rebuilds a `Request` input as the patch
+  does.
 - The names are in `turbo.json`'s `globalEnv` and in `apps/www/.env.example`.
 - The tRPC route sets `maxDuration = 60`. Its test checks that the claim (120 s) outlives it by 30 s
   or more and that the confirm budget (45 s) ends inside it.
