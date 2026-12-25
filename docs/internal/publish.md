@@ -3,10 +3,12 @@
 ## Purpose
 
 An article draft opens a page that sets space, cover, tags, visibility, rewards, and an optional
-time, then confirms before the existing post handler. A short post does not stay on this page.
+time, then confirms and publishes. A short post does not stay on this page: it is published from its
+composer on `/create`.
 
-`post.publish` (#78) is the server side: it checks a draft against every publish rule and, in one
-transaction, writes it as a post and deletes the draft. The page does not call it yet.
+Both publish through `post.publish` (#78), which checks a draft against every publish rule and, in
+one transaction, writes it as a post and deletes the draft. The app's side, from the press to the
+post's page, is under "Publishing from the app".
 
 ## Implementation
 
@@ -243,36 +245,50 @@ plain function with its dependencies passed in, in this order:
    step's `<fieldset>` is disabled. Nothing typed can fall between the last save and the request.
    `useDraftPublishing()` is the lock alone; the buttons read it for “Publishing…”, `disabled` and
    `aria-busy`.
-2. **The composer's value.** A short post's composer registers a reader with
-   `locks.registerComposer`. If what it shows differs from the session's body (an article switched
-   to Post and not typed in), the run writes it with `session.setContent`, under the lock. This is
-   the only time the composer writes a value it was not typed into.
-3. **The local check.**
+2. **The local check.**
    [`localPublishProblems`](../../apps/www/src/app/create/publish/local-check.ts) runs the server's
    rules from `@hux/content` on the draft as this tab holds it: `isBlank` for the title, the space
    (missing for an article; not found only once the space list has loaded), tags after
    `normalizeTag` against `TAG_LIMIT`, a gallery on an article (`article-has-gallery`),
    `MEDIA_LIMIT`, `checkPublishableBody` over the body as `toSavedBody` makes it (images still only
    in this browser left out, as the save leaves them out) and `POST_IMAGE_LIMIT`. `requestPublish()`
-   runs it before the dialog opens, on the composer's value for a short post, and the run runs it
-   again. A problem is shown at once: no save, no request. The server still decides the author, the
-   space's existence when the list is not loaded, membership, the assets and the revision.
-4. **The uploads.**
-   [`PublishUploads.settle(draftId)`](../../apps/www/src/compositions/editor/publish-uploads.ts) is
-   the seam #76 fills. Until then the default answers `{ failed: 0 }` at once. A failed upload stops
-   the run with “An image didn’t upload. Remove it or try again.” beside the gallery or the cover.
+   runs it before the dialog opens, and the run runs it again under the lock, on the draft as it is
+   at the confirm. Nothing in publish writes the body: it publishes the body as written, or refuses
+   it. A short post whose body is more than the composer's one paragraph (an article switched to
+   Post) is refused as `post-body-not-short`, beside the composer, with the body unchanged. A
+   problem is shown at once: no save, no request. The server still decides the author, the space's
+   existence when the list is not loaded, membership, the assets and the revision.
+3. **The uploads.**
+   [`PublishUploads.settle(draftId, signal)`](../../apps/www/src/compositions/editor/publish-uploads.ts)
+   is the seam #76 fills. It answers `SettledImages`, `{ failed: number; fields: ImageField[] }`:
+   how many uploads the draft shows will not be saved, and where (`cover`, `media` for a post's
+   gallery, `body`), without repeats. It rejects with a `DOMException` named `AbortError` when the
+   signal aborts, which ends the wait, never the uploads. Until #76 the default answers
+   `{ failed: 0, fields: [] }` at once. The run bounds the wait at `PUBLISH_UPLOADS_TIMEOUT_MS` (30
+   s, the save request's timeout: an upload still going after that is a large file on a slow link,
+   and the author is better told with the draft unlocked), racing the answer against its own signal,
+   so a value that ignores the signal cannot hold a publish. On the bound the outcome is
+   `uploads-pending`, “An image is still uploading. Wait for it to finish, then publish.” A `failed`
+   above 0 stops the run (`upload-failed`) with “An image didn’t upload. Remove it or try again.” on
+   every field in `fields`; with none named, on the gallery of a post or the cover of an article.
    The server's `image-uploading` and `image-not-usable` stay the backstop.
-5. **The last save.** `session.flush({ timeoutMs: PUBLISH_FLUSH_TIMEOUT_MS })`, 30 s, the save
+4. **The last save.** `session.flush({ timeoutMs: PUBLISH_FLUSH_TIMEOUT_MS })`, 30 s, the save
    request's own timeout (`REQUEST_TIMEOUT_MS`). Every answer that is not `ok` has its own outcome
    (`not-saved` with `why`): `stopped` with each `StopReason`, `failed`, `offline`, `timeout`,
    `paused` and `disposed`, through an exhaustive switch. `ok` with `id: null` is a new draft with
    nothing saved: “There’s nothing to publish yet.” The run never calls `ensureStored`.
-6. **The pause.** `store.pauseSaving(id)`, which waits for a save in flight (at most
+5. **The pause.** `store.pauseSaving(id)`, which waits for a save in flight (at most
    `REQUEST_TIMEOUT_MS`). If `paused.hasUnsavedChanges()` is still true, saving resumes for one more
    flush and pauses again, at most `PUBLISH_FLUSH_RETRIES` (2) times; after that the outcome is
    `still-unsaved`, “Your latest changes couldn’t be saved, so nothing was published.”
-7. **The request.** `post.publish({ draftId, revision })` at the revision of `session.getSnapshot()`
-   read after the pause, with `AbortSignal.timeout(PUBLISH_REQUEST_TIMEOUT_MS)` (30 s).
+6. **The request.** `post.publish({ draftId, revision })` at the revision of `session.getSnapshot()`
+   read after the pause, with a signal that aborts at `PUBLISH_REQUEST_TIMEOUT_MS` (30 s). The wait
+   is raced against that signal too, so a request with no answer ends as `no-answer` at the timeout.
+   Both bounds are timers of the page (`setTimeout`), which a test's fake timers run.
+
+Before the request, the run answers on its own: `busy`, `refused` (local), `upload-failed`,
+`uploads-pending`, `not-saved` and `nothing`. Each releases the lock; none paused saving except
+`not-saved` after the pause, which resumes it.
 
 What the server answers:
 
@@ -288,6 +304,16 @@ What the server answers:
 No answer is safe to retry: the server answers the same post for a draft it already published (“Try
 again: it won’t publish twice.”). A save that meets `draft-published` (another tab published the
 draft) is the save alert's, with Open the post; the run names it `not-saved` `stopped`.
+
+A `publish-conflict` means another tab or device saved the draft since this tab's copy, and this tab
+has nothing unsaved, so nothing on the page shows the change: the notice says nothing was published
+and to reload the page to see the latest version, then publish. Loading the newer copy in place
+waits for #72. A save that stopped with `conflict` has #71's alert above, which says what to do; the
+publish line says only what it meant: the changes were not saved, so nothing was published.
+
+A throw that is no answer (a defect in the run or the uploads value) is reported with the browser's
+`reportError`, as an uncaught error would be, and shown as no answer. It carries the error only,
+never the draft. The save queue has no reporter of its own: a throw from its transport is a retry.
 
 None of this depends on a page being there. The provider lives on the layout and the run holds no
 component, so a page that has gone before the answer still has its draft dropped on a late success
@@ -305,9 +331,12 @@ the post and the page renders nothing. The mark lasts for the tab, like the dele
 (`deleted-drafts.ts`).
 
 **Problems on the page.** The provider keeps each session's last refusal (`PublishView`: the
-problems, an upload that failed, and a notice that belongs to no field). Copy is in
-[`problem-copy.ts`](../../apps/www/src/app/create/publish/problem-copy.ts) (per reason, per block
-for `body-unsupported-block`, and “This one is N over.” for `post-too-long`) and
+problems, the fields of failed uploads, and a notice that belongs to no field). A view leaves when
+its draft is dropped (`store.onDrop`) or published. A notice that the changes could not be saved
+(`not-saved`) also leaves when the draft is saved again (`store.subscribeSaved`). The focus
+registrations and the locks are weak maps keyed by session, so a dropped session leaves them with
+it. Copy is in [`problem-copy.ts`](../../apps/www/src/app/create/publish/problem-copy.ts) (per
+reason, per block for `body-unsupported-block`, and “This one is N over.” for `post-too-long`) and
 [`publish-notice.ts`](../../apps/www/src/app/create/publish/publish-notice.ts) (per outcome, per
 stop reason). A field reads its share with `usePublishField(field, focus)`, which gives
 `aria-invalid` and `aria-describedby` to the id of its
@@ -316,10 +345,12 @@ group, the tags input, the cover's Browse button and the composer show theirs. W
 control for goes in
 [`PublishProblemSummary`](../../apps/www/src/app/create/publish/PublishProblemSummary.tsx): on the
 step, the author, the title, the body and the gallery; on a short post's page, everything but the
-body. After a refusal, focus goes to the first problem's control on the page, in the server's field
-order, or to the summary. The problems stay until the next press. The provider's `role="status"`
-region says “Publishing…”, then the outcome; the field texts are not live regions, so a refusal is
-announced once.
+body. After any outcome that leaves something to read, focus goes to the first problem's control on
+the page, in the server's field order, or to the summary: a refusal with no field on the page, and
+every notice (nothing saved, no answer, a conflict). The summary is a `region` named “Why this
+wasn’t published”, so the move says what it is. The problems stay until the next press. The
+provider's `role="status"` region says “Publishing…”, then the outcome; the field texts are not live
+regions, so a refusal is announced once.
 
 ## Decisions
 
@@ -329,8 +360,15 @@ announced once.
 - **One publish on the layout.** The phone bar, the column header and the page are siblings. The
   provider holds the dialog and the refusals; the lock is the store's, keyed by session, so no
   surface can start a second publish.
-- **Read-only comes first.** The lock is taken before the composer's value, the uploads, the save
-  and the request, so nothing typed after the press is left out of the post or saved after it.
+- **Read-only comes first.** The lock is taken before the uploads, the save and the request, so
+  nothing typed after the press is left out of the post or saved after it.
+- **Publish never writes the body.** It publishes the body as written, or refuses it, as the server
+  does. An article switched to Post holds more than the composer's one paragraph until the author
+  changes it: it is refused (`post-body-not-short`), not cut down to that paragraph, so no writing
+  is lost without the author seeing it, and none goes with the deleted draft.
+- **With a time set in Schedule, the confirmation says it publishes now.** Scheduling does not exist
+  yet; the description reads “Scheduling isn’t available yet. This publishes now, not at the time
+  you set. Cancel leaves the draft as it is.” (`CONFIRM_SCHEDULED_TEXT` in `request.tsx`).
 - **The local check runs the server's code.** `@hux/content` is the server's own check, run on the
   body as the save sends it, so the page refuses what the server would refuse, at once and with no
   request. The server stays the authority.

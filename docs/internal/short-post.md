@@ -2,8 +2,8 @@
 
 ## Purpose
 
-Post mode on `/create` is a compact composer. Confirming Post stays on this page. It does not open
-the publish step.
+Post mode on `/create` is a compact composer. Confirming Post publishes from this page and opens the
+post. It does not open the publish step.
 
 ## Implementation
 
@@ -81,11 +81,12 @@ below `xl`.
 
 The header is still Save draft and Post. Post calls `requestPublish()`, the one publish of the
 create layout (see [Publish](publish.md), "Publishing from the app"), and does not route to
-`/create/publish`. Below `lg`, the top bar is still Cancel and Post, the same publish. The composer
-registers its reader with `locks.registerComposer`, so publish saves the text it shows. A problem
-with the body shows under the composer, which is `aria-invalid` and takes focus; the others show in
-the summary under the header. While publishing, the composer is read-only. After a success the page
-replaces to the post.
+`/create/publish`. Below `lg`, the top bar is still Cancel and Post, the same publish. Publish
+writes nothing to the body: what the composer typed is already in the session when the press comes.
+A body that is more than the composer's one paragraph (an article switched to Post and not typed in)
+is refused as `post-body-not-short`. A problem with the body shows under the composer, which is
+`aria-invalid` and takes focus; the others show in the summary under the header. While publishing,
+the composer is read-only. After a success the page replaces to the post.
 
 ## Decisions
 

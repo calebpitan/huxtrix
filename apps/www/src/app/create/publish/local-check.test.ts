@@ -127,6 +127,34 @@ describe('a short post', () => {
   })
 })
 
+describe('the images of a post, all told: cover, gallery and body', () => {
+  const images = (n: number) =>
+    Array.from({ length: n }, (_, index) => ({
+      type: 'img',
+      assetId: `01JFASSET${String(index).padStart(17, '0')}`,
+      children: [{ text: '' }],
+    }))
+
+  test(`${POST_IMAGE_LIMIT} pass, one more is refused`, () => {
+    const at = article({ body: [paragraph('Words'), ...images(POST_IMAGE_LIMIT)] })
+    const over = article({ body: [paragraph('Words'), ...images(POST_IMAGE_LIMIT + 1)] })
+    expect(reasons(at)).toEqual([])
+    expect(reasons(over)).toEqual(['body body-too-many-images'])
+  })
+
+  test('the cover counts, and an image used twice counts once', () => {
+    const at = [paragraph('Words'), ...images(POST_IMAGE_LIMIT - 1)]
+    const over = [paragraph('Words'), ...images(POST_IMAGE_LIMIT)]
+    expect(
+      reasons(article({ body: at, cover: { assetId: '01JFCOVER00000000000000000' } })),
+    ).toEqual([])
+    expect(
+      reasons(article({ body: over, cover: { assetId: '01JFCOVER00000000000000000' } })),
+    ).toEqual(['body body-too-many-images'])
+    expect(reasons(article({ body: [...over, ...images(1)] }))).toEqual([])
+  })
+})
+
 test('a body that is not a JSON array cannot be opened, so it cannot be published', () => {
   expect(reasons(article({ body: 'not json' }))).toEqual(['body body-unreadable'])
 })

@@ -22,8 +22,9 @@ says why, and offers Retry when trying again can help. You can remove a picture 
 editing, and that stops its upload. Pictures still uploading count toward the 10.
 
 A ring beside the text counts toward 280. An emoji counts as one. A web address counts in full. Past
-280 the ring and the count change color. Post still asks “Post this?”. Confirming posts and leaves
-you on Create. Cancel leaves the draft as it is.
+280 the ring and the count change color, and Post says how many characters to remove and posts
+nothing. Otherwise Post asks “Post this?”. Confirming posts and opens the post. Cancel leaves the
+draft as it is.
 
 Under the card, “Going long? Turn this into an article” opens the article editor. Your writing stays
 as it is, and the pictures follow it as one grid, in the same order, even one still uploading. The
@@ -39,9 +40,10 @@ On a narrow window the right side is hidden. The card stays. The top bar is Canc
 
 ## Decisions
 
-- Post checks the post first. If it is empty or over 280 characters, it says so under the text and
-  posts nothing. Otherwise it asks “Post this?”. Confirming saves what you wrote, posts it, and
-  opens the post. While it posts, Post says Publishing… and the text cannot be changed.
+- Post checks the post first. If it is empty, over 280 characters, or holds more than the one
+  paragraph the post shows, it says so under the text and posts nothing. Otherwise it asks “Post
+  this?”. Confirming saves what you wrote, posts it, and opens the post. While it posts, Post says
+  Publishing… and the text cannot be changed.
 - The count is what you see, including a full web address. Past 280, Post says how many characters
   to remove.
 - A post holds up to 10 pictures. One is wide, two to four sit in a grid, and five or more slide
@@ -58,8 +60,9 @@ that was never saved is saved first, then its pictures upload. A post holds at m
 cannot hold a heading or a code block until you turn it into an article. Switching an article back
 to Post shows its first paragraph; changing it keeps the rest of the article, pictures included, but
 they stay in the article rather than moving into the gallery. Nothing is dropped, so such a draft
-cannot be posted as a post while it holds more than that one paragraph: Post says the post has more
-than a short post can hold. Switch back to Article to publish all of it, or to remove the rest
-there. This is also true of a post you turned into an article and back: its pictures are now in the
-writing, not in the gallery, so it cannot be posted as a post until you remove them in the article.
-On a narrow window there is no feed preview and no Preview button.
+cannot be posted as a post while it holds more than that one paragraph (a heading, a list, a second
+paragraph). Post changes nothing and says: “This draft holds more than a post can show: only one
+paragraph of it appears here. Switch to Article to publish all of it.” In the article you can also
+remove the rest. This is also true of a post you turned into an article and back: its pictures are
+now in the writing, not in the gallery, so it cannot be posted as a post until you remove them in
+the article. On a narrow window there is no feed preview and no Preview button.

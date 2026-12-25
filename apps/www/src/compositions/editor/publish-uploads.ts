@@ -6,17 +6,22 @@ import type { SettledImages } from './live-images'
 
 /**
  * What publish needs from the uploads (#76), and the one place #76 joins it. Publish calls `settle`
- * after the local check and before the last save: no upload of the draft may be in flight when the
- * last save is sent, and a failed one stops the publish.
+ * after the draft is locked and before it saves: no upload of the draft may be in flight when the
+ * last save is sent, and one that will not be saved stops the publish. `ImageField` and
+ * `SettledImages` are declared in `live-images.ts` and re-exported from here.
  *
  * `TextEditorProvider` provides the value, from `DraftStore.settleImages`:
  *
  * - `settle(draftId, signal)` resolves once no upload the draft shows (`null`: the new draft) is in
  *   flight. It answers how many shown uploads will not be saved (failed, canceled, from another
  *   page, or waiting for a first save that stopped) and in which fields: `cover`, `media` (a post's
- *   gallery), `body`. An aborted `signal` ends the wait, never the uploads, and the call rejects
- *   with an `AbortError`;
- * - a save writes an image into the body only as `{ type: 'img', id, assetId, children }`;
+ *   gallery), `body`;
+ * - it rejects with a `DOMException` named `AbortError` when `signal` aborts, at once when it is
+ *   already aborted. Aborting ends the wait only: the uploads go on. Publish bounds the wait
+ *   itself too (`PUBLISH_UPLOADS_TIMEOUT_MS`), so a value that ignores the signal cannot hold a
+ *   publish;
+ * - a save writes an image into the body only as
+ *   `{ type: 'img', id, assetId, children: [{ text: '' }] }`;
  * - a save never carries a pending or failed asset (cover, gallery or body).
  *
  * Outside the provider nothing uploads, so the default answers at once with no failure. The
