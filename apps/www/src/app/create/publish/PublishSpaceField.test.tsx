@@ -9,13 +9,24 @@ import { MATHS_ID, SERVER_SPACES, TECH_ID } from '../../../../test/spaces'
 import { createTestTRPC } from '../../../../test/trpc'
 import { PublishSpaceField } from './PublishSpaceField'
 
-const request = vi.hoisted(() => ({ attempted: false }))
+// The publish's last refusal, as the provider would hold it for this draft.
+const request = vi.hoisted(() => ({ problems: [] as { field: string; reason: string }[] }))
 vi.mock('./request', () => ({
-  usePublishRequest: () => ({ attempted: request.attempted, requestPublish: () => undefined }),
+  publishProblemId: (field: string) => `publish-problem-${field}`,
+  usePublishField: (field: string) => {
+    const problems = request.problems.filter((problem) => problem.field === field)
+    const invalid = problems.length > 0
+    return {
+      problems,
+      uploadFailed: false,
+      invalid,
+      describedBy: invalid ? `publish-problem-${field}` : undefined,
+    }
+  },
 }))
 
 beforeEach(() => {
-  request.attempted = false
+  request.problems = []
 })
 
 function renderField(draft?: Partial<Draft>) {
@@ -97,20 +108,25 @@ test('a failed list offers Try again, which loads the spaces', async () => {
   await waitFor(() => expect(radios()).toHaveLength(7))
 })
 
-test('after Publish, an id the loaded list does not hold asks to choose a space', async () => {
-  request.attempted = true
+test('a refusal of the space shows beside the group, tied to it', async () => {
+  request.problems = [{ field: 'space', reason: 'space-not-found' }]
   const { call } = renderField({ spaceId: '01M9Y2C5FFAAAAAAAAAAAAAAAA' })
   const list = await call(0)
   act(() => list?.resolve(SERVER_SPACES))
 
   await waitFor(() => expect(radios()).toHaveLength(7))
-  expect(screen.getByText('Choose a space.')).toBeTruthy()
+  const group = screen.getByRole('radiogroup', { name: 'Space' })
+  const text = screen.getByText('This space no longer exists. Choose another.')
+  expect(group.getAttribute('aria-invalid')).toBe('true')
+  expect(group.getAttribute('aria-describedby')?.split(' ')).toContain(
+    text.parentElement?.id ?? 'missing',
+  )
   expect(radios().every((radio) => radio.getAttribute('aria-checked') === 'false')).toBe(true)
 })
 
-test('after Publish, an id is not an error while the list is still loading', () => {
-  request.attempted = true
+test('with no refusal, the group is not invalid', () => {
   renderField({ spaceId: TECH_ID })
 
+  expect(screen.getByRole('radiogroup', { name: 'Space' }).getAttribute('aria-invalid')).toBeNull()
   expect(screen.queryByText('Choose a space.')).toBeNull()
 })

@@ -24,7 +24,8 @@ breakpoint as the create header. Back to editing routes to the draft's address
 green dot and those words, with no word count, only while the server holds everything on the page
 (see [Drafts](drafts.md), "Autosave").
 [`SaveDraftButton`](../../apps/www/src/app/create/save-draft-button.tsx) is the same control as on
-`/create`. Publish stays enabled and calls `requestPublish()`.
+`/create`. Publish calls `requestPublish()`; it is disabled, `aria-busy` and says “Publishing…”
+while this tab publishes the draft.
 
 [`@appbar/page.tsx`](../../apps/www/src/app/create/@appbar/page.tsx) is the phone bar, via
 [`@appbar/default.tsx`](../../apps/www/src/app/create/@appbar/default.tsx). On `/create/publish` the
@@ -32,18 +33,11 @@ left control is Back, which routes to `/create`, and the right control is Publis
 the saved marker stay on the wide header.
 
 [`PublishRequestProvider`](../../apps/www/src/app/create/publish/request.tsx) sits on the create
-layout, inside `TextEditorProvider`, because the page and the phone bar are siblings.
-`requestPublish()` reads `draftRef`. A non-article returns without posting. An empty trimmed title
-or no chosen space sets `attempted` and does not call `controller.post()`. "Chosen" is
-`resolveChosenSpace` over `space.list`, which the provider also loads, so an id the loaded list does
-not hold counts as no space. Both present opens
-[`ConfirmPostDialog`](../../apps/www/src/app/create/confirm-post-dialog.tsx) with “Publish this?”
-and a Publish label. Confirm still calls `controller.post()` and stays on the page. Cancel leaves
-the draft as it is. The short-post call sites keep “Post this?” and Post.
-
-Errors render only while `attempted` is set and the field is still invalid. The title message sits
-under the intro in [`intro.tsx`](../../apps/www/src/app/create/publish/intro.tsx), because this page
-has no title input. The space message sits on the radio group.
+layout, inside `TextEditorProvider`, because the page and the phone bar are siblings. It is the one
+publish for every surface; see "Publishing from the app" below. It also loads `space.list` for the
+local check. Errors come from the last press, not from the live draft: they stay until the next
+press. The title and the body have no control on this page, so their problems sit in the summary
+under the header.
 
 The form, top to bottom:
 
@@ -53,9 +47,11 @@ The form, top to bottom:
   load, the group is `aria-busy` with three skeleton pills and a visually hidden “Loading spaces…”.
   An empty list says “No spaces yet.”. A failed list replaces the group with “Couldn't load spaces.”
   and Try again. The space message shows only when no space is chosen, never while the list is still
-  loading. Each option is a `Button` at `font-semibold`. The selected one is `variant="default"`
-  with a check. The others are `variant="outline"`. Arrow keys move the selection. The pills are
-  names only. The heading is `text-base`. The helper says the article appears in this space’s feed.
+  loading. A refusal of the space (`space-missing`, `space-not-found`) shows under the group, which
+  is `aria-invalid` and described by it. Each option is a `Button` at `font-semibold`. The selected
+  one is `variant="default"` with a check. The others are `variant="outline"`. Arrow keys move the
+  selection. The pills are names only. The heading is `text-base`. The helper says the article
+  appears in this space’s feed.
 - [`cover-field.tsx`](../../apps/www/src/app/create/publish/cover-field.tsx) is a drop zone and a
   browse button. A chosen image is a session `blob:` URL on `coverUrl`, shown with `img`. Replace
   and remove call [`revokeBlob`](../../apps/www/src/app/create/post-composer/blob.ts). Nothing is
@@ -112,7 +108,8 @@ Cover is done only when `coverUrl` is set, and an empty cover is not an error.
 `post.publish({ draftId, revision })` is a protected mutation
 ([`routers/post/publish.ts`](../../packages/trpc/src/server/routers/post/publish.ts)) over
 [`publishPostUseCase`](../../packages/trpc/src/usecases/post/publish.ts). The input is strict: an
-`ID` and an integer revision of at least 1. The page does not call it yet; that is part C.
+`ID` and an integer revision of at least 1. The app calls it from `runPublish` (see "Publishing from
+the app").
 
 It runs in the mutation's one transaction, so it is all of it or none:
 
@@ -220,16 +217,122 @@ The retired-id test runs in commit mode, so its `AFTER DELETE ON drafts` trigger
 `WHEN (OLD.id = '<that draft>')`, holds an advisory lock key no other test uses, and is dropped in
 `onTestFinished`.
 
+### Publishing from the app (#78)
+
+One publish serves every surface: the page's Post (`create-primary-button.tsx`), the phone bar
+(`CreatorAppBar`), the column header (`PublishHeader`) and the phone bar's Publish on this route.
+Each calls `requestPublish()` from
+[`PublishRequestProvider`](../../apps/www/src/app/create/publish/request.tsx), which sits on the
+create layout. There is one confirm dialog, “Publish this?” for an article and “Post this?” for a
+short post. Confirming runs [`runPublish`](../../apps/www/src/app/create/publish/run-publish.ts), a
+plain function with its dependencies passed in, in this order:
+
+1. **The lock.** [`PublishLocks`](../../apps/www/src/compositions/editor/publish-lock.ts) lives on
+   the `TextEditorProvider` value, keyed by session. `lock()` answers `false` when the session is
+   already held, and the run answers `busy`: two presses on two surfaces send one request. While the
+   session is locked, `DraftScope` drops every `updateDraft` and `setContent` from any scope (title,
+   subtitle, body, composer, gallery, cover, space, tags, visibility), and `useDraftReadOnly()` is
+   true, so the article editor, the title editors and the composer are read-only and the publish
+   step's `<fieldset>` is disabled. Nothing typed can fall between the last save and the request.
+   `useDraftPublishing()` is the lock alone; the buttons read it for “Publishing…”, `disabled` and
+   `aria-busy`.
+2. **The composer's value.** A short post's composer registers a reader with
+   `locks.registerComposer`. If what it shows differs from the session's body (an article switched
+   to Post and not typed in), the run writes it with `session.setContent`, under the lock. This is
+   the only time the composer writes a value it was not typed into.
+3. **The local check.**
+   [`localPublishProblems`](../../apps/www/src/app/create/publish/local-check.ts) runs the server's
+   rules from `@hux/content` on the draft as this tab holds it: `isBlank` for the title, the space
+   (missing for an article; not found only once the space list has loaded), tags after
+   `normalizeTag` against `TAG_LIMIT`, a gallery on an article (`article-has-gallery`),
+   `MEDIA_LIMIT`, `checkPublishableBody` over the body as `toSavedBody` makes it (images still only
+   in this browser left out, as the save leaves them out) and `POST_IMAGE_LIMIT`. `requestPublish()`
+   runs it before the dialog opens, on the composer's value for a short post, and the run runs it
+   again. A problem is shown at once: no save, no request. The server still decides the author, the
+   space's existence when the list is not loaded, membership, the assets and the revision.
+4. **The uploads.**
+   [`PublishUploads.settle(draftId)`](../../apps/www/src/compositions/editor/publish-uploads.ts) is
+   the seam #76 fills. Until then the default answers `{ failed: 0 }` at once. A failed upload stops
+   the run with “An image didn’t upload. Remove it or try again.” beside the gallery or the cover.
+   The server's `image-uploading` and `image-not-usable` stay the backstop.
+5. **The last save.** `session.flush({ timeoutMs: PUBLISH_FLUSH_TIMEOUT_MS })`, 30 s, the save
+   request's own timeout (`REQUEST_TIMEOUT_MS`). Every answer that is not `ok` has its own outcome
+   (`not-saved` with `why`): `stopped` with each `StopReason`, `failed`, `offline`, `timeout`,
+   `paused` and `disposed`, through an exhaustive switch. `ok` with `id: null` is a new draft with
+   nothing saved: “There’s nothing to publish yet.” The run never calls `ensureStored`.
+6. **The pause.** `store.pauseSaving(id)`, which waits for a save in flight (at most
+   `REQUEST_TIMEOUT_MS`). If `paused.hasUnsavedChanges()` is still true, saving resumes for one more
+   flush and pauses again, at most `PUBLISH_FLUSH_RETRIES` (2) times; after that the outcome is
+   `still-unsaved`, “Your latest changes couldn’t be saved, so nothing was published.”
+7. **The request.** `post.publish({ draftId, revision })` at the revision of `session.getSnapshot()`
+   read after the pause, with `AbortSignal.timeout(PUBLISH_REQUEST_TIMEOUT_MS)` (30 s).
+
+What the server answers:
+
+| Answer                                 | Outcome      | Saving     | The lock |
+| -------------------------------------- | ------------ | ---------- | -------- |
+| `published`                            | `published`  | `drop()`   | kept     |
+| `post-not-publishable` with `problems` | `refused`    | `resume()` | released |
+| `publish-conflict`                     | `conflict`   | `resume()` | released |
+| `draft-not-found`                      | `not-found`  | `drop()`   | released |
+| `UNAUTHORIZED`                         | `signed-out` | `resume()` | released |
+| no answer, a timeout, any other error  | `no-answer`  | `resume()` | released |
+
+No answer is safe to retry: the server answers the same post for a draft it already published (“Try
+again: it won’t publish twice.”). A save that meets `draft-published` (another tab published the
+draft) is the save alert's, with Open the post; the run names it `not-saved` `stopped`.
+
+None of this depends on a page being there. The provider lives on the layout and the run holds no
+component, so a page that has gone before the answer still has its draft dropped on a late success
+(with no navigation), and saving resumed on any other answer. Saving is never left paused.
+
+**After a success.** `published` marks the draft in
+[`published-drafts.ts`](../../apps/www/src/compositions/drafts/published-drafts.ts) with the post's
+address (`Links.post`), and removes its row from the cached drafts list with `removeFromDraftList`
+(`DraftListSync` only listens to saves, so this line is what takes the row away; the list is not
+read again). The draft stays locked, so the editor stays read-only until the page has gone.
+[`usePublishedDraftExit`](../../apps/www/src/app/create/published-draft-exit.ts), in `CreatorMain`
+and `PublishStep`, reads the mark with `useSyncExternalStore`: on render (Back to a published draft,
+served from Next's client cache) and while mounted (the mark landing), it calls `router.replace` to
+the post and the page renders nothing. The mark lasts for the tab, like the deleted drafts'
+(`deleted-drafts.ts`).
+
+**Problems on the page.** The provider keeps each session's last refusal (`PublishView`: the
+problems, an upload that failed, and a notice that belongs to no field). Copy is in
+[`problem-copy.ts`](../../apps/www/src/app/create/publish/problem-copy.ts) (per reason, per block
+for `body-unsupported-block`, and “This one is N over.” for `post-too-long`) and
+[`publish-notice.ts`](../../apps/www/src/app/create/publish/publish-notice.ts) (per outcome, per
+stop reason). A field reads its share with `usePublishField(field, focus)`, which gives
+`aria-invalid` and `aria-describedby` to the id of its
+[`PublishFieldProblems`](../../apps/www/src/app/create/publish/PublishFieldProblems.tsx). The space
+group, the tags input, the cover's Browse button and the composer show theirs. What a page has no
+control for goes in
+[`PublishProblemSummary`](../../apps/www/src/app/create/publish/PublishProblemSummary.tsx): on the
+step, the author, the title, the body and the gallery; on a short post's page, everything but the
+body. After a refusal, focus goes to the first problem's control on the page, in the server's field
+order, or to the summary. The problems stay until the next press. The provider's `role="status"`
+region says “Publishing…”, then the outcome; the field texts are not live regions, so a refusal is
+announced once.
+
 ## Decisions
 
-- **Publish confirms, and the button stays enabled.** The missing title or space is an inline
-  message after the press. Disabling Publish would hide that press. Confirm is the existing dialog,
-  with article labels, and it still calls `controller.post()`.
-- **The attempt lives on the layout.** The phone bar and the column header are siblings, so neither
-  can own the other’s error flag. The provider holds `attempted` and the dialog. Errors are derived
-  from that flag and the live draft, so a field clears its message as soon as it becomes valid.
-- **The title message sits under the intro.** This page does not edit the title. The space message
-  sits on the radio group, which is the field.
+- **Publish confirms, and the button stays enabled until a publish runs.** A missing title or space
+  is a message after the press; disabling Publish before would hide that press. While this tab
+  publishes, every publish button is disabled and says “Publishing…”.
+- **One publish on the layout.** The phone bar, the column header and the page are siblings. The
+  provider holds the dialog and the refusals; the lock is the store's, keyed by session, so no
+  surface can start a second publish.
+- **Read-only comes first.** The lock is taken before the composer's value, the uploads, the save
+  and the request, so nothing typed after the press is left out of the post or saved after it.
+- **The local check runs the server's code.** `@hux/content` is the server's own check, run on the
+  body as the save sends it, so the page refuses what the server would refuse, at once and with no
+  request. The server stays the authority.
+- **A success keeps the lock and leaves.** The draft is dropped and marked; the pages that show it
+  replace to the post. Until they have, the editor is read-only.
+- **The run holds no page.** A page that goes before the answer never leaves saving paused, and a
+  late success still drops the draft.
+- **The title and the body's problems sit in the summary on this page.** This page does not edit
+  them. The space's sits on the radio group, which is the field.
 - **Space pills are buttons with radio semantics.** shadcn Radio Group is a list of circles. The
   design is a wrap of name pills, with a check on the selected one. The names are semibold. The list
   is `space.list`, in its order, and the pills do not repeat the menu’s member counts.
@@ -301,16 +404,18 @@ The retired-id test runs in commit mode, so its `AFTER DELETE ON drafts` trigger
   with none of those is `post`. The suffix is 8 characters of `0123456789abcdefghjkmnpqrstvwxyz`. A
   slug always has a hyphen, so it never equals an id or `edit`. Patterns that run on a title or a
   link are checked against backtracking in `node:vm` with a timeout.
-- **A short post leaves before paint.** The step replaces to `/create` and returns null.
-  `requestPublish()` also ignores a non-article, so the phone bar cannot post one from this URL.
+- **A short post leaves before paint.** The step replaces to `/create` and returns null. A press of
+  the phone bar's Publish in that moment publishes the post, as Post on `/create` would.
 
 ## Limits
 
-The page uploads, stores and schedules nothing: Publish still logs through `controller.post()`, and
-`post.publish` is not called until part C. There is no highlights control and no membership check.
-The inline errors are the title, the space, and a sixth tag. The phone bar is Back and Publish. Save
-draft, the saved marker, and the feed card are on the wide layout only. Below `xl` the aside is
-hidden and the checklist sits under the form.
+The page uploads and schedules nothing: the cover and a short post's pictures are blob URLs in this
+tab, not saved with the draft, so a published article has no cover and a published post has no
+pictures until #76. A post of pictures alone passes the local check and is refused by the server as
+`body-empty`. The chosen time is not saved, and Publish publishes now. There is no highlights
+control. The local check does not know membership: the server's refusal shows. The phone bar is Back
+and Publish. Save draft, the saved marker, and the feed card are on the wide layout only. Below `xl`
+the aside is hidden and the checklist sits under the form.
 
 - A divider that holds text, made by the `---` shortcut before the menus fix, is refused as
   `body-unsupported-block` `other`. The author deletes that divider and adds it again, from the

@@ -66,8 +66,13 @@ The excerpt is `draftExcerpt`: the subtitle when it has text, otherwise the post
 receives `draft.media` and uses the same gallery when that list has items. The aside stays hidden
 below `xl`.
 
-The header is still Save draft and Post. Post confirms, then `controller.post()`, and does not route
-to `/create/publish`. Below `lg`, the top bar is still Cancel and Post.
+The header is still Save draft and Post. Post calls `requestPublish()`, the one publish of the
+create layout (see [Publish](publish.md), "Publishing from the app"), and does not route to
+`/create/publish`. Below `lg`, the top bar is still Cancel and Post, the same publish. The composer
+registers its reader with `locks.registerComposer`, so publish saves the text it shows. A problem
+with the body shows under the composer, which is `aria-invalid` and takes focus; the others show in
+the summary under the header. While publishing, the composer is read-only. After a success the page
+replaces to the post.
 
 ## Decisions
 
@@ -126,7 +131,8 @@ to `/create/publish`. Below `lg`, the top bar is still Cancel and Post.
 The post saves itself as an article does (see [Drafts](drafts.md), "Autosave"); its header shows a
 status only when its save failed, is offline or stopped. There is no upload or alt text. A post
 holds at most 10 images. URLs are not shortened. The composer has no headings, lists, or code
-blocks, and it does not mount the article toolbar. Confirming Post logs through `controller.post()`
-and stays on `/create`. The aside, including Preview, is hidden below `xl`. The phone bar is Cancel
-and Post. Returning to Post and editing the paragraph drops the image nodes that were written into
-the article body.
+blocks, and it does not mount the article toolbar. The pictures are not saved with the draft, so a
+published post has none until #76 (uploads), and a post of pictures alone is refused by the server
+as empty. The aside, including Preview, is hidden below `xl`. The phone bar is Cancel and Post.
+Returning to Post and editing the paragraph drops the image nodes that were written into the article
+body.

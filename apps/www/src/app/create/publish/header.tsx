@@ -9,13 +9,14 @@ import { PUBLISH_STATUS_TEXT } from '@/compositions/editor/draft-save-copy'
 
 import { SaveDraftButton } from '../save-draft-button'
 import { useDraftPaths } from '../use-draft-paths'
+import { PublishButtonLabel } from './PublishButtonLabel'
 import { usePublishRequest } from './request'
 
 export function PublishHeader() {
   const router = useRouter()
   const paths = useDraftPaths()
   const status = useSaveStatus()
-  const { requestPublish } = usePublishRequest()
+  const { publishing, requestPublish } = usePublishRequest()
   const statusText = status ? PUBLISH_STATUS_TEXT[status.phase] : null
 
   return (
@@ -45,9 +46,11 @@ export function PublishHeader() {
             type="button"
             size="lg"
             className="h-11 rounded-full px-7 font-bold"
+            disabled={publishing}
+            aria-busy={publishing || undefined}
             onClick={requestPublish}
           >
-            Publish
+            <PublishButtonLabel publishing={publishing} label="Publish" />
           </Button>
         </div>
       </div>

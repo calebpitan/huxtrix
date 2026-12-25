@@ -17,6 +17,7 @@ import { createTestTRPC } from '../../../test/trpc'
 import { DraftRouteScope } from './DraftRouteScope'
 import { PostCreator } from './creator'
 import { CreatePlateController } from './plate-controller'
+import { PublishRequestProvider } from './publish/request'
 
 vi.mock('next/navigation', () => mockNextNavigation())
 vi.mock('./signed-in-author', () => ({
@@ -97,11 +98,13 @@ function renderNewDraft(kind: 'article' | 'post') {
     <TextEditorProvider>
       <StoreProbe />
       <CreatePlateController>
-        <DraftRouteScope draftId={null} page>
-          <PostCreator />
-          <probes.ReaderProbe />
-        </DraftRouteScope>
-        <probes.EditorProbe />
+        <PublishRequestProvider>
+          <DraftRouteScope draftId={null} page>
+            <PostCreator />
+            <probes.ReaderProbe />
+          </DraftRouteScope>
+          <probes.EditorProbe />
+        </PublishRequestProvider>
       </CreatePlateController>
     </TextEditorProvider>
   )
