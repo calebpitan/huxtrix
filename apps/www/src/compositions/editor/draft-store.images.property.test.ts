@@ -15,6 +15,7 @@ import {
   stubPreviews,
   textFile,
 } from '../../../test/uploads'
+import { draftBodyNodes } from './draft-body'
 import { SAVE_DELAY_MS, type SaveRequest } from './draft-save-queue'
 import {
   type Draft,
@@ -101,7 +102,7 @@ function cancelIfGone(run: Run, uploadId: string) {
 }
 
 function bodyNodes(draft: Draft): unknown[] {
-  return Array.isArray(draft.body) ? [...draft.body] : JSON.parse(draft.body || '[]')
+  return [...(draftBodyNodes(draft.body) ?? [])]
 }
 
 function newFile(random: ReturnType<typeof generator>): File {
@@ -138,7 +139,7 @@ const steps: Record<string, Step> = {
     const media = run.session.draftRef.current.media
     if (media.length === 0) return
     const at = random.below(media.length)
-    const ref = media[at]!
+    const ref = media[at]
     run.session.updateDraft({ media: media.filter((_, index) => index !== at) })
     if ('uploadId' in ref) {
       run.removed.push({ where: 'media', uploadId: ref.uploadId })
@@ -320,15 +321,15 @@ test.each(Array.from({ length: CASES }, (_, index) => index))(
     for (let step = 0; step < STEPS; step++) {
       const name = random.pick(NAMES)!
       trail.push(name)
-      await steps[name]!(run, random)
+      await steps[name](run, random)
       await settleTimers()
       // Answer what was sent, now and then, as the server would.
       while (answered < fake.calls.length && random.below(3) !== 0) {
-        const call = fake.calls[answered++]!
+        const call = fake.calls[answered++]
         await call.answer(fake.applied(call.request))
       }
       for (; checked < fake.calls.length; checked++) {
-        expectClean(fake.calls[checked]!.request, run, `case ${index}, ${trail.join(' ')}`)
+        expectClean(fake.calls[checked].request, run, `case ${index}, ${trail.join(' ')}`)
       }
     }
     for (const uploadId of run.uploadIds) {

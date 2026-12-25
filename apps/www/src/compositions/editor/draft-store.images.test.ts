@@ -103,14 +103,21 @@ describe('a new draft with uploads in flight', () => {
       draftId: first?.request.id,
     })
 
-    // The cover is ready first: the next save carries it, and only it.
+    // The cover is ready first: the next save carries it, and only it. Only its field is marked:
+    // the body, which shows no upload, is not.
+    const queue = session.saveQueue
+    if (!queue) throw new Error('expected a queue')
+    const marked = vi.spyOn(queue, 'markChanged')
     await finishUpload(uploads, 1)
+    expect(marked.mock.calls).toEqual([['coverAssetId']])
     await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
     expect(calls).toHaveLength(2)
     expect(calls[1]?.request.changes).toEqual({ coverAssetId: 'asset-1' })
     await calls[1]?.answer(applied(calls[1].request))
 
+    marked.mockClear()
     await finishUpload(uploads, 2)
+    expect(marked.mock.calls).toEqual([['media']])
     await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
     expect(calls[2]?.request.changes).toEqual({ media: ['asset-2'] })
     await calls[2]?.answer(applied(calls[2].request))
@@ -258,6 +265,89 @@ describe('the draft gate', () => {
 })
 
 describe('settleImages', () => {
+  test('every session held for the draft is waited for, and its failures counted and named', async () => {
+    const { store, uploads, calls, applied } = setup()
+    // A new draft whose first save is on its way, under the id minted for it, with a picture in its
+    // body waiting for that save ...
+    const first = store.open(null)
+    const waiting = first.images?.add(imageFile())
+    if (!waiting) throw new Error('expected images')
+    first.setContent([{ type: 'img', id: 'n', uploadId: waiting, children: [{ text: '' }] }])
+    first.updateDraft({ title: 'First' })
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    const minted = calls[0]?.request.id
+    if (!minted) throw new Error('expected a first save')
+    // ... and a second session held under that same id, with a cover uploading.
+    const second = store.open(minted, copy({}, 3))
+    expect(second).not.toBe(first)
+    const images = second.images
+    if (!images) throw new Error('expected images')
+    const uploadId = images.add(imageFile())
+    second.updateDraft({ cover: { uploadId, replaces: null } })
+    await settleTimers()
+
+    let answer: unknown = null
+    void store.settleImages(minted).then((settled) => {
+      answer = settled
+    })
+    await settleTimers()
+    expect(answer).toBeNull()
+
+    uploads.finishPut(1)
+    await settleTimers()
+    uploads.refuse(
+      1,
+      new UploadCallError({ kind: 'refused', reason: 'asset-too-many-pixels', status: 422 }),
+    )
+    await settleTimers()
+    // The first session's picture is still waiting for its draft.
+    expect(answer).toBeNull()
+
+    await calls[0]?.answer(applied(calls[0].request))
+    await settleTimers()
+    uploads.finishPut(2)
+    await settleTimers()
+    uploads.refuse(
+      2,
+      new UploadCallError({ kind: 'refused', reason: 'asset-too-many-pixels', status: 422 }),
+    )
+    await settleTimers()
+    // Each failure counted; the fields in the order cover, media, body, not the sessions' order.
+    expect(answer).toEqual({ failed: 2, fields: ['cover', 'body'] })
+  })
+
+  test('the failed fields come in the order cover, media, body, whatever order they failed in', async () => {
+    const { store, uploads } = setup()
+    const session = store.open(ID, copy({}, 3))
+    const images = session.images
+    if (!images) throw new Error('expected images')
+    const body = images.add(imageFile())
+    const media = images.add(imageFile())
+    const cover = images.add(imageFile())
+    session.setContent([{ type: 'img', id: 'n', uploadId: body, children: [{ text: '' }] }])
+    session.updateDraft({
+      media: [{ uploadId: media }],
+      cover: { uploadId: cover, replaces: null },
+    })
+    await settleTimers()
+    const refused = new UploadCallError({
+      kind: 'refused',
+      reason: 'asset-too-many-pixels',
+      status: 422,
+    })
+    // The gallery's fails first, then the body's, then the cover's.
+    for (const n of [2, 1, 3]) {
+      uploads.finishPut(n)
+      await settleTimers()
+      uploads.refuse(n, refused)
+      await settleTimers()
+    }
+    await expect(store.settleImages(ID)).resolves.toEqual({
+      failed: 3,
+      fields: ['cover', 'media', 'body'],
+    })
+  })
+
   test('a wait that is on when the images end answers failed, and builds no new images', async () => {
     const { store, built } = setup()
     const session = store.open(ID, copy({}, 3))
@@ -389,6 +479,12 @@ describe('a dropped draft', () => {
     // An answer that comes late changes nothing: no save is sent for the gone draft.
     uploads.finishPut(1)
     uploads.confirm(1)
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS * 4)
+    expect(calls).toHaveLength(0)
+
+    // A change to the dropped session makes no queue and sends nothing.
+    session.updateDraft({ title: 'After the delete' })
+    expect(session.saveQueue).toBeNull()
     await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS * 4)
     expect(calls).toHaveLength(0)
   })

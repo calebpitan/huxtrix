@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { forgetPublishedDrafts, markDraftPublished } from '@/compositions/drafts/published-drafts'
 import { DraftScope } from '@/compositions/editor/DraftScope'
@@ -15,18 +15,22 @@ import {
 } from '@/compositions/editor/TextEditorProvider'
 import type { DraftSession, DraftStore } from '@/compositions/editor/draft-store'
 import type { PublishLocks } from '@/compositions/editor/publish-lock'
+import type { ImageUploadDeps } from '@/compositions/editor/session-images'
+import { UploadCallError } from '@/lib/uploads/session'
 
 import { createFakeSaving } from '../../../../test/draft-saving'
 import { DRAFT_LIST_KEY } from '../../../../test/drafts-key'
 import { DraftProbe, createStoreProbe, draftCopy, readDraft } from '../../../../test/editor'
 import { mockNextNavigation, router, setNavigation } from '../../../../test/next-navigation'
 import { type TestTRPC, createTestTRPC } from '../../../../test/trpc'
+import { controlledTransport, imageFile, stubPreviews } from '../../../../test/uploads'
 import { CreatorAppBar } from '../CreatorAppBar'
 import { CreatePrimaryButton } from '../create-primary-button'
 import { CreatorMain } from '../main'
 import { PostComposerField } from '../post-composer/field'
 import { PostComposerPlate } from '../post-composer/plate'
 import { PublishProblemSummary } from './PublishProblemSummary'
+import { UPLOAD_FAILED_TEXT } from './problem-copy'
 import { PublishRequestProvider } from './request'
 import { PublishStep } from './step'
 
@@ -95,14 +99,18 @@ interface PageOptions {
   composer?: boolean
 }
 
-function renderPublish(draft: Partial<Draft>, options: PageOptions = {}) {
+function renderPublish(
+  draft: Partial<Draft>,
+  options: PageOptions = {},
+  deps: { uploads?: () => ImageUploadDeps } = {},
+) {
   const trpc = createTestTRPC()
   const fake = createFakeSaving()
   const { StoreProbe, heldStore } = createStoreProbe()
   const initial = draftCopy({ type: 'post', ...draft })
 
   const tree = ({ page = true, composer = false }: PageOptions) => (
-    <TextEditorProvider>
+    <TextEditorProvider uploads={deps.uploads}>
       <StoreProbe />
       <PublishRequestProvider>
         <DraftScope draftId={ID} initial={initial} page>
@@ -273,6 +281,61 @@ test('an article switched to Post is refused as a post, and nothing of it is dro
   expect(fake.calls).toHaveLength(0)
   expect(publishCalls(trpc)).toHaveLength(0)
   expect(JSON.stringify(draftShown().body)).toContain('The article it was')
+})
+
+describe('publish waits for the uploads, through the real provider', () => {
+  let previews: ReturnType<typeof stubPreviews>
+  beforeEach(() => {
+    previews = stubPreviews()
+  })
+  afterEach(() => previews.restore())
+
+  /** A post with words and one picture uploading, through the provider's own upload wiring */
+  async function withUpload() {
+    const uploads = controlledTransport()
+    const context = renderPublish({ body: words('Hello') }, {}, { uploads: uploads.deps })
+    const session = context.store.get(ID)
+    const images = session?.images
+    if (!session || !images) throw new Error('expected the session and its images')
+    const uploadId = images.add(imageFile())
+    act(() => session.updateDraft({ media: [{ uploadId }] }))
+    await waitFor(() => expect(uploads.calls.put).toHaveBeenCalledTimes(1))
+    return { ...context, uploads, uploadId }
+  }
+
+  test('with an upload in flight, nothing is published until it is stored', async () => {
+    const { trpc, fake, uploads } = await withUpload()
+
+    await confirmFrom(pageButton())
+    await act(() => Promise.resolve())
+    expect(publishCalls(trpc)).toHaveLength(0)
+
+    act(() => uploads.finishPut(1))
+    act(() => uploads.confirm(1))
+    // The last save carries the stored picture, then the request goes.
+    await waitFor(() => expect(fake.calls.length).toBeGreaterThan(0))
+    const save = fake.calls.at(-1)
+    if (!save) throw new Error('No save')
+    expect(save.request.changes.media).toEqual(['asset-1'])
+    await act(() => save.answer(fake.applied(save.request)))
+    await waitFor(() => expect(publishCalls(trpc)).toHaveLength(1))
+  })
+
+  test('with a failed upload, it says so and sends nothing', async () => {
+    const { trpc, uploads } = await withUpload()
+    act(() => uploads.finishPut(1))
+    act(() =>
+      uploads.refuse(
+        1,
+        new UploadCallError({ kind: 'refused', reason: 'asset-too-many-pixels', status: 422 }),
+      ),
+    )
+    await act(() => Promise.resolve())
+
+    await confirmFrom(pageButton())
+    await screen.findAllByText(UPLOAD_FAILED_TEXT)
+    expect(publishCalls(trpc)).toHaveLength(0)
+  })
 })
 
 test('a success drops the draft, removes its row, and goes to the post; read-only until then', async () => {

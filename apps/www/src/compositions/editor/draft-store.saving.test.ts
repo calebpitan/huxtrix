@@ -155,6 +155,28 @@ describe('the queue belongs to the session', () => {
     })
   })
 
+  test('the same pictures in another order are a change, and so is one replaced by another', async () => {
+    const { store, calls, applied } = savingStore()
+    const A = '01JFMEDIAA0000000000000000'
+    const B = '01JFMEDIAB0000000000000000'
+    const C = '01JFMEDIAC0000000000000000'
+    const session = store.open(
+      ID,
+      copy({ media: [{ assetId: A }, { assetId: B }] }, 4, {
+        stored: { coverAssetId: null, media: [A, B] },
+      }),
+    )
+
+    session.updateDraft({ media: [{ assetId: B }, { assetId: A }] })
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(calls[0]?.request.changes).toEqual({ media: [B, A] })
+    await calls[0]?.answer(applied(calls[0].request))
+
+    session.updateDraft({ media: [{ assetId: C }, { assetId: A }] })
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(calls[1]?.request.changes).toEqual({ media: [C, A] })
+  })
+
   test('a stored draft is the base of its first save: only what changed from the copy is sent', async () => {
     const { store, calls } = savingStore()
     const session = store.open(
