@@ -45,7 +45,9 @@ When this draft was saved in another tab or on another device after this page la
 here stops so nothing is overwritten, and a dialog asks what to keep. It shows when the saved copy
 last changed, each detail that differs (this device's and the saved copy's), and the text as one
 document: text only on this device is underlined, text only in the saved copy is struck through, and
-a screen reader hears which side each is on. Nothing is lost until you choose:
+a screen reader hears which side each is on. In a long draft, paragraphs that are the same on both
+sides are folded into one line, such as "12 unchanged paragraphs", with one paragraph shown on each
+side of a change. Nothing is lost until you choose:
 
 - **Keep this version** saves what this device has over the saved copy. The dialog closes at once,
   and the draft saves as it always does; the line under the header says "Kept this version." once it

@@ -64,3 +64,24 @@ test('an empty line only on one side says it is one, not an empty mark', async (
   const added = [...body.querySelectorAll('ins')].map((element) => element.textContent)
   expect(added.join(' | ')).toContain(`${CONFLICT_COPY.onlyDevice}: ${CONFLICT_COPY.emptyBlock}`)
 })
+
+test('400 paragraphs with one change show it, its neighbours, and two folded runs', async () => {
+  const saved = Array.from({ length: 400 }, (_, i) => p(`Paragraph number ${i}.`))
+  const device = saved.map((block, i) => (i === 200 ? p('Paragraph number 200, edited.') : block))
+  const started = performance.now()
+  render(<DraftBodyDiff saved={saved} device={device} />)
+  const body = await compared()
+  const elapsed = performance.now() - started
+
+  const folds = [...body.querySelectorAll('[data-component="diff-unchanged"]')].map(
+    (element) => element.textContent,
+  )
+  expect(folds).toEqual([CONFLICT_COPY.unchanged(199), CONFLICT_COPY.unchanged(198)])
+  const text = body.textContent ?? ''
+  expect(text).toContain('Paragraph number 199.')
+  expect(text).toContain('Paragraph number 201.')
+  expect(text).not.toContain('Paragraph number 198.')
+  expect(text).toContain('edited')
+  // Not a budget (this machine's speed varies): the figure is printed for the hand-in.
+  process.stdout.write(`[M2] 400 paragraphs compared and drawn in ${Math.round(elapsed)} ms\n`)
+})

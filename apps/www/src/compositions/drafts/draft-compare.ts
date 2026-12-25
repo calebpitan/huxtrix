@@ -86,6 +86,61 @@ export function compareBodies(saved: unknown, device: unknown): BodyComparison {
   }
 }
 
+/** The element that stands for a run of top-level blocks both sides hold as they are. */
+export const UNCHANGED_RUN = 'diff_unchanged'
+
+/** A run of unchanged blocks, as `collapseUnchanged` leaves it */
+export interface UnchangedRun {
+  type: typeof UNCHANGED_RUN
+  count: number
+  children: [{ text: '' }]
+}
+
+/** Whether a node, or anything inside it, is marked as on one side only. */
+function hasChange(node: unknown): boolean {
+  if (typeof node !== 'object' || node === null) return false
+  if ('diffOperation' in node && node.diffOperation !== undefined) return true
+  return 'children' in node && Array.isArray(node.children) && node.children.some(hasChange)
+}
+
+/**
+ * Folds each run of top-level blocks that neither side changed into one `UNCHANGED_RUN` element
+ * with its count, keeping one block of context on each side of a change. A run that would fold a
+ * single block keeps it: a line saying "1 unchanged paragraph" is no shorter. A long article with
+ * one changed paragraph shows that paragraph, its neighbours, and two such lines. For drawing only:
+ * `compareBodies` answers every block, so each side's text can be read back (`sideText`).
+ */
+export function collapseUnchanged(nodes: Descendant[]): Descendant[] {
+  const changed = nodes.map(hasChange)
+  if (!changed.includes(true)) return nodes
+  // A block is shown when it changed, or sits next to one that did.
+  const shown = changed.map(
+    (isChanged, index) => isChanged || changed[index - 1] === true || changed[index + 1] === true,
+  )
+  const out: Descendant[] = []
+  let index = 0
+  while (index < nodes.length) {
+    if (shown[index]) {
+      const node = nodes[index]
+      if (node !== undefined) out.push(node)
+      index++
+      continue
+    }
+    let end = index
+    while (end < nodes.length && !shown[end]) end++
+    const count = end - index
+    if (count === 1) {
+      const node = nodes[index]
+      if (node !== undefined) out.push(node)
+    } else {
+      const run: UnchangedRun = { type: UNCHANGED_RUN, count, children: [{ text: '' }] }
+      out.push(run as unknown as Descendant)
+    }
+    index = end
+  }
+  return out
+}
+
 type Leaf = { text: string } & DiffMark & Record<string, unknown>
 
 const isLeaf = (node: unknown): node is Leaf =>

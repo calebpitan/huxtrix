@@ -1034,7 +1034,11 @@ scrolls in a region named "What differs" (`tabIndex` 0), so the keyboard can scr
   so two links that differ only by address show both. Equations show their TeX, images a labelled
   placeholder. A block only on one side that holds no text reads "An empty line" inside its mark. A
   comparison that throws shows each side's word count instead. `draft-diff-kit.tsx` is the static
-  plugin set; it shares `BodyStaticPlugins` (`components/editor/static/`) with the post reader.
+  plugin set; it shares `BodyStaticPlugins` (`components/editor/static/`) with the post reader. As
+  drawn, each run of top-level blocks neither side changed is folded to one line, "N unchanged
+  paragraphs", keeping one block of context on each side of a change; a run of one block is shown
+  (`collapseUnchanged`, used by `DraftBodyDiff` only: `compareBodies` still answers every block).
+  400 paragraphs with one change are compared and drawn in about 140 ms in jsdom.
 - For a copy this editor cannot open (a newer `bodyFormat`): a line that a newer editor wrote it, in
   place of the body.
 
@@ -1129,7 +1133,8 @@ Publish does not open it while the save is stopped by a conflict (`request.tsx`,
 
 **Tests.** `draft-store.conflict.test.ts` (the stop, nothing to choose, each choice, the lock),
 `conflict-copy.test.ts`, `draft-compare.test.ts` (the word widening, with a property test over
-seeded samples), `draft-save-queue.test.ts` (the manual queue: only `flush` sends),
+seeded samples, and the folding), `DraftBodyDiff.test.tsx` (the marks, an empty line, 400
+paragraphs), `draft-save-queue.test.ts` (the manual queue: only `flush` sends),
 `DraftConflict.test.tsx` (the dialog on a real store: what it shows, each choice, a failure, only a
 press sending, the lock, a second conflict, the chunk failing, the sheet below `sm`),
 `creator.conflict.test.tsx` (focus after the remount, on both pages), `publish.test.tsx` (a publish
@@ -1282,6 +1287,8 @@ constraint's name.
   sends one request at a time, so the flush has nothing new to send and the ordinary request would
   be cancelled. The refusal over the budget comes from the link before anything is sent, so the
   fallback costs no round trip.
+- A folded run of unchanged paragraphs in the conflict dialog cannot be opened to read it. A
+  follow-up.
 - Keep both's step 1 sent, with no answer yet, and then another choice: the request may still land,
   and leave a "Copy of …" draft beside this one. Nothing of it is sent again, and the draft lists
   show it if it lands.

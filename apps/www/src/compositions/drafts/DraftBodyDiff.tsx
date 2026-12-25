@@ -10,7 +10,7 @@ import { createStaticEditor } from 'platejs/static'
 import { EditorStatic } from '@/components/ui/editor-static'
 import { CONFLICT_COPY } from '@/compositions/editor/draft-save-copy'
 
-import { type BodyComparison, compareBodies } from './draft-compare'
+import { type BodyComparison, collapseUnchanged, compareBodies } from './draft-compare'
 import { DraftDiffKit } from './draft-diff-kit'
 
 interface DraftBodyDiffProps {
@@ -55,7 +55,11 @@ export function DraftBodyDiff({ saved, device, compare = compareBodies }: DraftB
   const editor = useMemo(
     () =>
       result?.kind === 'compared'
-        ? createStaticEditor({ plugins: DraftDiffKit, value: result.nodes as Value })
+        ? createStaticEditor({
+            plugins: DraftDiffKit,
+            // A long article shows what changed with one block around it, not every paragraph.
+            value: collapseUnchanged(result.nodes) as Value,
+          })
         : null,
     [result],
   )

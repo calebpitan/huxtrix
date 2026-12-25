@@ -3,7 +3,14 @@ import { describe, expect, test } from 'vitest'
 
 import { NEW_DRAFT_FIELDS } from '@/compositions/editor/saved-fields'
 
-import { type DiffMark, compareBodies, differingFields, sideText } from './draft-compare'
+import {
+  type DiffMark,
+  UNCHANGED_RUN,
+  collapseUnchanged,
+  compareBodies,
+  differingFields,
+  sideText,
+} from './draft-compare'
 
 type Node = Record<string, unknown>
 const t = (text: string, marks: Node = {}): Node => ({ text, ...marks })
@@ -267,4 +274,49 @@ test('differingFields: only the fields that differ, in the saved fields’ order
   expect(
     differingFields({ ...saved, tags: ['y'], title: 'B', rewardsEnabled: false }, saved),
   ).toEqual(['title', 'tags', 'rewardsEnabled'])
+})
+
+describe('collapseUnchanged (M2)', () => {
+  const paragraphs = (count: number) => Array.from({ length: count }, (_, i) => p(`Paragraph ${i}`))
+  const shape = (nodes: readonly unknown[]) =>
+    nodes.map((node) => {
+      const element = node as { type?: string; count?: number; children?: unknown[] }
+      if (element.type === UNCHANGED_RUN) return `fold ${element.count}`
+      return blockTexts([node as Node]).join('')
+    })
+
+  test('one changed block in the middle keeps one block on each side, and folds the rest', () => {
+    const saved = paragraphs(10)
+    const device = paragraphs(10)
+    device[5] = p('Paragraph 5, edited')
+
+    const nodes = collapseUnchanged(compared(saved, device))
+    const drawn = shape(nodes)
+    expect(drawn[0]).toBe('fold 4')
+    expect(drawn.at(-1)).toBe('fold 3')
+    expect(drawn.slice(1, -1).join(' | ')).toContain('Paragraph 4')
+    expect(drawn.slice(1, -1).join(' | ')).toContain('Paragraph 6')
+    expect(drawn.join(' | ')).not.toContain('Paragraph 3')
+  })
+
+  test('a run of one block is shown, not folded', () => {
+    const saved = paragraphs(5)
+    const device = paragraphs(5)
+    device[1] = p('Paragraph 1, edited')
+    device[3] = p('Paragraph 3, edited')
+
+    expect(shape(collapseUnchanged(compared(saved, device))).join(' | ')).not.toContain('fold')
+  })
+
+  test('nothing changed: nothing is folded', () => {
+    const nodes = paragraphs(6) as unknown as Descendant[]
+    expect(collapseUnchanged(nodes)).toBe(nodes)
+  })
+
+  test('compareBodies itself answers every block, so each side reads back whole', () => {
+    const saved = paragraphs(10)
+    const device = paragraphs(10)
+    device[5] = p('Paragraph 5, edited')
+    expect(compared(saved, device).length).toBeGreaterThanOrEqual(10)
+  })
 })

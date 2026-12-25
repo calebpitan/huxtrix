@@ -11,7 +11,7 @@ import { CodeBlockElementStatic } from '@/components/ui/code-block-node-static'
 import { CONFLICT_COPY } from '@/compositions/editor/draft-save-copy'
 import { cn } from '@/lib/utils'
 
-import type { DiffMark } from './draft-compare'
+import { type DiffMark, UNCHANGED_RUN } from './draft-compare'
 
 /** The look of text only on one side: underline or strike-through, never colour alone. */
 const ONLY_DEVICE = 'bg-emerald-500/15 text-foreground underline decoration-2 underline-offset-4'
@@ -212,6 +212,22 @@ function DiffImage(props: SlateElementProps) {
   )
 }
 
+/** A run of blocks both sides hold as they are, folded to one line (`collapseUnchanged`). */
+function DiffUnchangedRun(props: SlateElementProps<TElement & { count?: number }>) {
+  return (
+    <SlateElement {...props}>
+      <p
+        contentEditable={false}
+        data-component="diff-unchanged"
+        className="text-muted-foreground my-2 border-y border-dashed py-1 text-center text-xs"
+      >
+        {CONFLICT_COPY.unchanged(props.element.count ?? 0)}
+      </p>
+      {props.children}
+    </SlateElement>
+  )
+}
+
 /**
  * What the conflict dialog draws the compared body with: the shared static plugins, code without
  * highlighting, links that are not followed, equations as their TeX, images as placeholders, and
@@ -230,6 +246,10 @@ export const DraftDiffKit = [
     node: { isElement: true, isInline: true, isVoid: true, component: DiffInlineEquation },
   }),
   createSlatePlugin({ key: 'img', node: { isElement: true, isVoid: true, component: DiffImage } }),
+  createSlatePlugin({
+    key: UNCHANGED_RUN,
+    node: { isElement: true, isVoid: true, component: DiffUnchangedRun },
+  }),
   DiffLeafPlugin,
   DiffElementPlugin,
 ]

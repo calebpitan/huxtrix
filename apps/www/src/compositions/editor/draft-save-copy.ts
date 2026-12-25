@@ -183,6 +183,9 @@ export const CONFLICT_COPY = {
   cannotCompare: 'The text can’t be compared here.',
   words: (count: number) => (count === 1 ? '1 word' : `${count.toLocaleString('en')} words`),
   sameBody: 'The text is the same on both.',
+  /** A run of blocks both sides hold as they are, folded */
+  unchanged: (count: number) =>
+    count === 1 ? '1 unchanged paragraph' : `${count.toLocaleString('en')} unchanged paragraphs`,
   keep: {
     label: 'Keep this version',
     line: 'Saves what this device has over the saved copy.',
