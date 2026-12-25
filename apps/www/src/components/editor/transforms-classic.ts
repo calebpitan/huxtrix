@@ -48,6 +48,40 @@ const insertInlineMap: Record<
   [KEYS.link]: (editor) => triggerFloatingLink(editor, { focused: true }),
 };
 
+/**
+ * A divider after the block at `path`, with the cursor on an empty paragraph after it, as the
+ * `---` shortcut leaves it. A divider is void: a cursor left on it drops what is typed.
+ */
+const insertDivider = (
+  editor: PlateEditor,
+  path: Path,
+  isCurrentBlockEmpty: boolean
+) => {
+  const dividerPath = PathApi.next(path);
+  const linePath = PathApi.next(dividerPath);
+
+  editor.tf.insertNodes(
+    { children: [{ text: '' }], type: KEYS.hr },
+    { at: dividerPath }
+  );
+
+  const next = editor.api.node<TElement>(linePath);
+
+  if (!next || next[0].type !== KEYS.p || !editor.api.isEmpty(next[0])) {
+    editor.tf.insertNodes(editor.api.create.block({ type: KEYS.p }), {
+      at: linePath,
+    });
+  }
+
+  editor.tf.select(editor.api.start(linePath) ?? linePath);
+
+  if (isCurrentBlockEmpty) {
+    editor.getApi(SuggestionPlugin).suggestion.withoutSuggestions(() => {
+      editor.tf.removeNodes({ at: path });
+    });
+  }
+};
+
 export const insertBlock = (editor: PlateEditor, type: string) => {
   editor.tf.withoutNormalizing(() => {
     const block = editor.api.block();
@@ -73,6 +107,11 @@ export const insertBlock = (editor: PlateEditor, type: string) => {
         editor,
         isCurrentBlockEmpty && !isSameBlockType ? path : insertPath
       );
+
+      return;
+    }
+    if (type === KEYS.hr) {
+      insertDivider(editor, path, isCurrentBlockEmpty);
 
       return;
     }

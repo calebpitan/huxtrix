@@ -131,7 +131,10 @@ Equation, Link, and Inline Equation. Turn into
 Heading 1 to 3, the three lists, Code, and Quote. All three go through
 [`transforms-classic.ts`](../../apps/www/src/components/editor/transforms-classic.ts), whose maps
 hold only those entries, so a list made from the slash menu is the same `ul`, `ol`, or `taskList` of
-`li` and `lic` as one made from the insert menu, with the cursor in its item.
+`li` and `lic` as one made from the insert menu, with the cursor in its item. The insert menu's
+Divider leaves the cursor on an empty paragraph after the `hr`, reusing an empty one that is already
+there, as the `---` shortcut does: a cursor left on the void `hr` dropped every key typed. The
+divider and that paragraph are one undo step.
 [`editor-menus.test.tsx`](../../apps/www/src/compositions/editor/editor-menus.test.tsx) runs every
 entry of the three exported lists in an editor built from `ArticleEditorKit`: none may throw, open
 `prompt`, `alert` or `confirm`, or leave an element type the editor has no plugin for. It reads the

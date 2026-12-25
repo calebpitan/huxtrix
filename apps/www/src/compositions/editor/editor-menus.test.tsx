@@ -207,6 +207,46 @@ describe('the slash menu’s lists', () => {
   )
 })
 
+describe('the insert menu’s Divider', () => {
+  function chooseDivider(editor: PlateEditor) {
+    const divider = insertEntries.find((entry) => entry.name === 'Basic blocks › Divider')
+    if (!divider) throw new Error('the insert menu has no Divider')
+    act(() => divider.run(editor))
+  }
+
+  test.each([
+    ['an empty line', [paragraph()], 0],
+    ['a line with text', [paragraph('start')], 1],
+    ['an empty line with text after it', [paragraph(), paragraph('after')], 0],
+  ] as const)('on %s leaves the cursor on an empty line after it', (_name, value, at) => {
+    const editor = mountEditor(structuredClone([...value]))
+    chooseDivider(editor)
+
+    expect(editor.children[at]).toEqual({ type: 'hr', children: text() })
+    expect(editor.children[at + 1]).toEqual(paragraph())
+    expect(editor.selection).toEqual({
+      anchor: { path: [at + 1, 0], offset: 0 },
+      focus: { path: [at + 1, 0], offset: 0 },
+    })
+
+    act(() => {
+      editor.tf.insertText('x')
+    })
+    expect(editor.children[at]).toEqual({ type: 'hr', children: text() })
+    expect(editor.children[at + 1]).toEqual(paragraph('x'))
+  })
+
+  test('one undo takes the divider and the line after it away together', () => {
+    const editor = mountEditor([paragraph('start')])
+    const before = structuredClone(editor.children)
+    chooseDivider(editor)
+    act(() => {
+      editor.undo()
+    })
+    expect(editor.children).toEqual(before)
+  })
+})
+
 describe('a draft saved before the menus changed', () => {
   // Blocks the menus no longer make, and the slash menu's old indent-style lists. No migration
   // rewrites them: they open, take edits and delete as they did.
