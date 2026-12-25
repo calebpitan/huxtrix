@@ -1,3 +1,5 @@
+import { DRAFT_LIMIT } from '@hux/content'
+
 import { and, desc, eq, sql } from 'drizzle-orm'
 
 import { DraftEntity, DraftEntityMapper } from '../entities/draft'
@@ -9,7 +11,7 @@ import { DatabaseSession } from '../type'
 const drafts = DraftModel.table
 
 /** The most drafts {@link DraftRepository.listByAuthor} returns, and its default. */
-export const DRAFT_LIST_LIMIT = 200
+export const DRAFT_LIST_LIMIT = DRAFT_LIMIT
 
 /** The fields a save changed. A key left out is not written; on a first save it takes its default. */
 export interface DraftChanges {

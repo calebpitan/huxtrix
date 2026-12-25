@@ -177,6 +177,22 @@ export const insertMenuGroups: Group[] = [
 export function InsertToolbarButton(props: DropdownMenuProps) {
   const editor = useEditorRef();
   const [open, setOpen] = React.useState(false);
+  // The entry chosen from the open menu, read once the menu has closed.
+  const chosenRef = React.useRef<Item | null>(null);
+
+  const handleInsertEntry = (item: Item) => {
+    chosenRef.current = item;
+    item.onSelect(editor, item.value);
+  };
+
+  // A closing menu shrinks away under the pointer, and Radix then focuses the menu content just
+  // before it unmounts. Focus the editor only once the menu has gone, as Turn into does, unless the
+  // entry opened something that keeps its own focus.
+  const handleFocusAfterClose = (event: Event) => {
+    event.preventDefault();
+    if (chosenRef.current?.focusEditor !== false) editor.tf.focus();
+    chosenRef.current = null;
+  };
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen} modal={false} {...props}>
@@ -188,21 +204,19 @@ export function InsertToolbarButton(props: DropdownMenuProps) {
 
       <DropdownMenuContent
         className="flex max-h-[500px] min-w-0 flex-col overflow-y-auto"
+        onCloseAutoFocus={handleFocusAfterClose}
         align="start"
       >
         {insertMenuGroups.map(({ group, items: nestedItems }) => (
           <ToolbarMenuGroup key={group} label={group}>
-            {nestedItems.map(({ icon, label, value, onSelect }) => (
+            {nestedItems.map((item) => (
               <DropdownMenuItem
-                key={value}
+                key={item.value}
                 className="min-w-[180px]"
-                onSelect={() => {
-                  onSelect(editor, value);
-                  editor.tf.focus();
-                }}
+                onSelect={() => handleInsertEntry(item)}
               >
-                {icon}
-                {label}
+                {item.icon}
+                {item.label}
               </DropdownMenuItem>
             ))}
           </ToolbarMenuGroup>

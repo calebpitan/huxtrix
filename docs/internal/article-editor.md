@@ -131,7 +131,25 @@ Equation, Link, and Inline Equation. Turn into
 Heading 1 to 3, the three lists, Code, and Quote. All three go through
 [`transforms-classic.ts`](../../apps/www/src/components/editor/transforms-classic.ts), whose maps
 hold only those entries, so a list made from the slash menu is the same `ul`, `ol`, or `taskList` of
-`li` and `lic` as one made from the insert menu, with the cursor in its item.
+`li` and `lic` as one made from the insert menu, with the cursor in its item. The insert menu's
+Divider leaves the cursor on an empty paragraph after the `hr`, reusing an empty one that is already
+there, as the `---` shortcut does: a cursor left on the void `hr` dropped every key typed. The
+divider and that paragraph are one undo step. With the cursor in a list item, at any depth and in
+any of the three lists, or in a code line, a block from the slash or insert menu goes after the
+outermost list or after the code block, at that block's own level (which can be inside a quote),
+with the cursor in it; the item or code line is left as it was, empty or not. Inserted inside, it
+was torn apart: `normalizeListItem` in `@platejs/list-classic` moves any child of an `li` that is
+not a `lic` or a list in front of the `lic`'s text, and Slate then drops that text. A list chosen in
+a list still nests in the item. A list chosen in a code line is a new list after the code block,
+with one empty item. Turn into from a code line first turns the code block into paragraphs, one per
+line, with `unwrapCodeBlock`, and then applies to the line the cursor is in; Turn into Code toggles
+the block back as before. Link and Inline Equation do nothing in a code line, which holds plain
+text. A quote is left as it is: a block inserted in a quoted paragraph goes after it, inside the
+quote. Each choice is one undo step. Both toolbar menus focus the editor in the content's
+`onCloseAutoFocus`, once the menu has gone: focusing it in `onSelect` lost focus when the closing
+menu shrank from under the pointer, because Radix then focused the menu content just before it
+unmounted. The insert menu skips that for an entry with `focusEditor: false` (Equation and Inline
+Equation), whose own input keeps focus.
 [`editor-menus.test.tsx`](../../apps/www/src/compositions/editor/editor-menus.test.tsx) runs every
 entry of the three exported lists in an editor built from `ArticleEditorKit`: none may throw, open
 `prompt`, `alert` or `confirm`, or leave an element type the editor has no plugin for. It reads the
@@ -179,8 +197,9 @@ title and subtitle as text.
 header and the phone bar both open before `controller.post()`.
 
 [`CreateNavigationGuard`](../../apps/www/src/app/create/navigation-guard.tsx) uses
-`useNavigationGuard` from `next-navigation-guard`. It blocks leaving create while `draft.body` is
-non-empty. Routes under `/create` stay inside the draft, so `/create/publish` does not ask.
+`useNavigationGuard` from `next-navigation-guard`. It asks before leaving create only when work
+would be lost (`store.leaveRisk`, see [Drafts](drafts.md), "Leaving"). Routes under `/create` stay
+inside the draft, so `/create/publish` does not ask.
 [`NavigationGuardProvider`](../../apps/www/src/compositions/layout/Root.tsx) owns the interception.
 
 ## Decisions
@@ -226,17 +245,18 @@ non-empty. Routes under `/create` stay inside the draft, so `/create/publish` do
   is not the root layout.
 - **The check is not the security boundary.** It keeps a signed-out visitor out of an editor that
   cannot save. Each draft procedure checks the session itself (#69).
-- **Saved is a snapshot on the draft's session.** `markSaved()` copies the draft after
-  `controller.save()`. The header shows Saved while the live draft still matches that copy, so a
-  write of the same body keeps the marker, and a trip to `/create/publish` keeps it too. Any real
-  field change drops it. Nothing is written to storage.
+- **Saved comes from the save queue.** The header shows the session's save status
+  (`useSaveStatus()`), which mirrors its queue: Saved only while every saved field is confirmed by
+  the server, so a trip to `/create/publish` keeps it and any real change drops it. See
+  [Drafts](drafts.md), "Autosave".
 - **Words come from plain text.** Title, subtitle, and the text nodes in the Plate body are joined,
   then split on whitespace. Adjacent blocks are separated so two paragraphs stay separate words.
   Read time is `max(1, round(words / 200))` once there is a word, and omitted at zero.
 - **Preview stays on `/create`.** The same column is read-only, and the button label switches to
   Edit. Choosing Post while previewing returns the column to edit, because the Post header has no
   Preview control.
-- **Article Next opens `/create/publish`.** The navigation guard already treats that path as staying
+- **Article Next opens the draft's publish step** (`useDraftPaths().publish`: `/create/<id>/publish`
+  once the draft has an id, `/create/publish` before). The navigation guard treats it as staying
   inside create, so the draft remains and the unsaved-changes dialog stays closed.
   `controller.post()` belongs to the Post button.
 - **The guard package is `next-navigation-guard` 0.2.** 0.1.2 only wrapped `router.push`. Next.js

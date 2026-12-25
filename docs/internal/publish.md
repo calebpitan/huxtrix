@@ -19,9 +19,10 @@ A post draft calls `router.replace('/create')` in a layout effect and renders no
 does not paint.
 
 [`PublishHeader`](../../apps/www/src/app/create/publish/header.tsx) is `hidden` below `lg`, the same
-breakpoint as the create header. Back to editing routes to `/create`. Draft saved is the provider’s
-`saved` snapshot: a green dot and those words, with no word count, and only while the live draft
-still matches the last save.
+breakpoint as the create header. Back to editing routes to the draft's address
+(`useDraftPaths().edit`). Draft saved is the session's save status, as in the editor's header: a
+green dot and those words, with no word count, only while the server holds everything on the page
+(see [Drafts](drafts.md), "Autosave").
 [`SaveDraftButton`](../../apps/www/src/app/create/save-draft-button.tsx) is the same control as on
 `/create`. Publish stays enabled and calls `requestPublish()`.
 
@@ -278,12 +279,11 @@ The retired-id test runs in commit mode, so its `AFTER DELETE ON drafts` trigger
   [`ProfileSetup`](../../apps/www/src/compositions/profile/ProfileSetup.tsx) dialog while `username`
   is null, and `user.update` sets it. The app has a way out, but an API caller can reach publish
   without one, and a post needs a username for its address.
-- **Code over the colouring budget is accepted, drawn plain.** The assignment asked for a refusal
-  for every reader budget. Depth, nodes and equations are refused, because the reader would cut or
-  flatten them. A code block over `CODE_HIGHLIGHT_MAX_BLOCK` (5,000 characters), or a post over
-  `CODE_HIGHLIGHT_MAX_POST` (10,000), loses only its colours: all of the code is shown. A `lang` the
-  picker does not offer is also drawn plain. Refusing an author for colours would be harsher than
-  the cost.
+- **Code over the colouring budget is accepted, drawn plain.** The other reader budgets refuse:
+  depth, nodes and equations, because the reader would cut or flatten them. A code block over
+  `CODE_HIGHLIGHT_MAX_BLOCK` (5,000 characters), or a post over `CODE_HIGHLIGHT_MAX_POST` (10,000),
+  loses only its colours: all of the code is shown. A `lang` the picker does not offer is also drawn
+  plain. Refusing an author for colours would be harsher than the cost.
 - **The answer names each problem once, with no id or index.** `data.problems` holds one entry per
   field, reason and block. It names no node and no asset id, so nothing about the body's shape or
   another author's images leaves the server. The app finds each node by running

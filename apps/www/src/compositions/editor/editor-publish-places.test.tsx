@@ -142,43 +142,7 @@ const ENTRIES: Entry[] = [
  * Pairs whose body publish does not accept, or the reader does not read whole: what publish
  * answers, then the body's shape. Each is checked to be still what happens.
  */
-const PLACED: Record<string, string> = {
-  // The menus act on the code line the cursor is in: a list, a quote or an equation lands inside
-  // the code block, or the line takes the type and keeps its place. The body table allows only
-  // code lines of text in a code block.
-  'slash:Bulleted list in a code line':
-    'body-unsupported-block:other | code_block>[code_line,code_line>li>lic],p',
-  'slash:Numbered list in a code line':
-    'body-unsupported-block:other | code_block>[code_line,code_line>li>lic],p',
-  'slash:To-do list in a code line':
-    'body-unsupported-block:other | code_block>[code_line,code_line>li>lic],p',
-  'slash:Blockquote in a code line':
-    'body-unsupported-block:other | code_block>[code_line,code_line>p],p',
-  'slash:Equation in a code line':
-    'body-unsupported-block:other | code_block>[code_line,code_line],p',
-  'slash:Inline Equation in a code line':
-    'body-unsupported-block:other | code_block>code_line>inline_equation,p',
-  'insert:Quote in a code line':
-    'body-unsupported-block:other | code_block>[code_line,code_line>p],p',
-  'insert:Bulleted list in a code line':
-    'body-unsupported-block:other | code_block>[code_line,code_line>li>lic],p',
-  'insert:Numbered list in a code line':
-    'body-unsupported-block:other | code_block>[code_line,code_line>li>lic],p',
-  'insert:To-do list in a code line':
-    'body-unsupported-block:other | code_block>[code_line,code_line>li>lic],p',
-  'insert:Equation in a code line':
-    'body-unsupported-block:other | code_block>[code_line,code_line],p',
-  'insert:Inline Equation in a code line':
-    'body-unsupported-block:other | code_block>code_line>inline_equation,p',
-  'turn-into:Bulleted list in a code line':
-    'body-unsupported-block:other | code_block>code_line>li>lic,p',
-  'turn-into:Numbered list in a code line':
-    'body-unsupported-block:other | code_block>code_line>li>lic,p',
-  'turn-into:To-do list in a code line':
-    'body-unsupported-block:other | code_block>code_line>li>lic,p',
-  'turn-into:Quote in a code line':
-    'body-unsupported-block:other | code_block>code_line>code_line,p',
-}
+const PLACED: Record<string, string> = {}
 
 const results: Record<string, string> = {}
 

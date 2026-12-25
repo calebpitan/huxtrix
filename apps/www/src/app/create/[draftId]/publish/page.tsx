@@ -1,5 +1,4 @@
-import { DraftScope } from '@/compositions/editor'
-
+import { DraftRouteScope } from '../../DraftRouteScope'
 import { draftRouteMetadata, enterDraftRoute, loadedOf, publishMetadata } from '../../draft-route'
 import { PublishStep } from '../../publish/step'
 
@@ -17,8 +16,8 @@ export default async function CreateDraftPublishPage({ params }: CreateDraftPubl
   const route = await enterDraftRoute(draftId, 'publish')
 
   return (
-    <DraftScope draftId={draftId} loaded={loadedOf(route)} page>
+    <DraftRouteScope draftId={draftId} loaded={loadedOf(route)} page>
       <PublishStep />
-    </DraftScope>
+    </DraftRouteScope>
   )
 }
