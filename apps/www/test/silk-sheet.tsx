@@ -4,6 +4,9 @@
  * never closes. This one keeps the parts of Silk's contract a page relies on, read from its
  * source (0.9.11):
  *
+ * - the sheet is controlled only when both `presented` and `onPresentedChange` are given ("Required
+ *   if `presented` is used"); with `presented` alone it stays closed, as Silk's does;
+ * - a swipe down (`swipeSheetAway()`) asks to dismiss it, except with `sheetRole="alertdialog"`;
  * - the view has `sheetRole` as its role, and is named and described by `Sheet.Title` and
  *   `Sheet.Description`;
  * - while the view is up, everything outside it is inert (`inertOutside` defaults to true), and an
@@ -64,6 +67,12 @@ const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 const pendingTravels = new Set<() => void>()
+const swipeables = new Set<() => void>()
+
+/** Swipes every sheet that is up down, as a finger would: only one Silk lets go asks to close. */
+export function swipeSheetAway() {
+  ;[...swipeables].forEach((swipe) => swipe())
+}
 
 /** Ends every closing travel in progress, as the end of the sheet's animation would. */
 export function finishSheetTravel() {
@@ -95,11 +104,16 @@ interface RootProps extends HTMLAttributes<HTMLDivElement> {
   children?: ReactNode
 }
 
-function Root({ presented = false, onPresentedChange, sheetRole, children }: RootProps) {
+function Root({ presented, onPresentedChange, sheetRole, children }: RootProps) {
   const titleId = useId()
   const descriptionId = useId()
+  // Silk 0.9.11 follows `presented` only with a setter beside it; without one it is uncontrolled,
+  // and with no trigger pressed it stays closed.
+  const shown = presented !== undefined && onPresentedChange !== undefined ? presented : false
   return (
-    <Context value={{ presented, onPresentedChange, role: sheetRole, titleId, descriptionId }}>
+    <Context
+      value={{ presented: shown, onPresentedChange, role: sheetRole, titleId, descriptionId }}
+    >
       {children}
     </Context>
   )
@@ -147,6 +161,15 @@ function View({
       if (!view.isConnected) outside.forEach((element) => element.removeAttribute('inert'))
     }
   }, [presented])
+
+  useEffect(() => {
+    if (!presented || role === 'alertdialog') return
+    const swipe = () => onPresentedChange?.(false)
+    swipeables.add(swipe)
+    return () => {
+      swipeables.delete(swipe)
+    }
+  }, [onPresentedChange, presented, role])
 
   useEffect(() => {
     if (!presented) return

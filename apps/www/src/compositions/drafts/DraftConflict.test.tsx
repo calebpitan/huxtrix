@@ -24,11 +24,15 @@ import { createFakeSaving } from '../../../test/draft-saving'
 import { DraftProbe, createStoreProbe, draftCopy, readDraft } from '../../../test/editor'
 import { mockNextNavigation } from '../../../test/next-navigation'
 import { SERVER_SPACES, TECH_ID } from '../../../test/spaces'
+import { swipeSheetAway } from '../../../test/silk-sheet'
 import { createTestTRPC } from '../../../test/trpc'
 import { DraftConflict } from './DraftConflict'
 
 vi.mock('next/navigation', () => mockNextNavigation())
-vi.mock('@/hooks/use-breakpoint', () => ({ useCurrentBreakpoint: () => 'md' }))
+const width = vi.hoisted(() => ({ breakpoint: 'md' }))
+vi.mock('@/hooks/use-breakpoint', () => ({ useCurrentBreakpoint: () => width.breakpoint }))
+// Silk's sheet never travels in jsdom: the stand-in keeps its rules (test/silk-sheet.tsx).
+vi.mock('@silk-hq/components', () => import('../../../test/silk-sheet'))
 vi.mock('@/hooks/use-mounted', () => ({ useMounted: () => true }))
 const chunk = vi.hoisted(() => ({ failures: 0 }))
 vi.mock('./conflict-dialog-loader', async (importOriginal) => {
@@ -48,6 +52,7 @@ const words = (...texts: string[]) => storedBody(...texts)
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   chunk.failures = 0
+  width.breakpoint = 'md'
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -320,4 +325,18 @@ test('when the dialog’s code cannot load, the warning of before shows, and Try
 
   expect(await dialog).toBeTruthy()
   expect(document.querySelector('[data-component="conflict-fallback"]')).toBeNull()
+})
+
+test('below `sm` the dialog is a sheet that opens, is an alertdialog, and cannot be swiped away', async () => {
+  width.breakpoint = 'base'
+  const { meet } = renderConflict()
+  const dialog = await meet(savedCopy(ID))
+
+  expect(dialog.getAttribute('aria-labelledby')).toBeTruthy()
+  expect(within(dialog).getByText(CONFLICT_COPY.title)).toBeTruthy()
+  act(() => swipeSheetAway())
+  fireEvent.keyDown(dialog, { key: 'Escape' })
+
+  expect(screen.getByRole('alertdialog')).toBe(dialog)
+  expect(within(dialog).getByRole('button', { name: CONFLICT_COPY.keep.label })).toBeTruthy()
 })

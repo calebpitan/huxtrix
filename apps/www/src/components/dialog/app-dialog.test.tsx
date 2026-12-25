@@ -85,6 +85,7 @@ test('the alert float dialog has no close button, and neither Escape nor a press
   const dialog = await screen.findByRole('alertdialog', { name: 'Choose one' })
   expect(screen.queryByRole('button', { name: 'Close' })).toBeNull()
   fireEvent.keyDown(dialog, { key: 'Escape' })
+  // jsdom does not deliver this press to Radix: app-dialog.alert.test.tsx checks the handlers.
   fireEvent.pointerDown(document.body)
   expect(onOpenChange).not.toHaveBeenCalled()
   expect(screen.getByRole('alertdialog')).toBeTruthy()
@@ -114,4 +115,39 @@ test('onOpenAutoFocus can move the opening focus, in the float form', async () =
   await waitFor(() => {
     expect(document.activeElement?.id).toBe('the-heading')
   })
+})
+
+test('an alert sheet given `open` alone is presented: Silk follows `open` only with a setter', async () => {
+  render(
+    <AppDialog.Root type="swipe" alert open title="Choose one">
+      <button type="button">Answer</button>
+    </AppDialog.Root>,
+  )
+
+  expect(await screen.findByRole('alertdialog', { name: 'Choose one' })).toBeTruthy()
+})
+
+test('each form takes only its own content props: none reaches the page as an attribute', async () => {
+  const both = {
+    FloatContentProps: { className: 'float-only' },
+    SwipeContentProps: { className: 'swipe-only' },
+  }
+  const { rerender } = render(
+    <AppDialog.Root type="swipe" alert open title="Choose one" {...both}>
+      <button type="button">Answer</button>
+    </AppDialog.Root>,
+  )
+  await screen.findByRole('alertdialog', { name: 'Choose one' })
+  const leaked = () =>
+    document.querySelector('[floatcontentprops], [swipecontentprops], .float-only')
+
+  expect(leaked()).toBeNull()
+
+  rerender(
+    <AppDialog.Root type="float" alert open title="Choose one" {...both}>
+      <button type="button">Answer</button>
+    </AppDialog.Root>,
+  )
+  await screen.findByRole('alertdialog', { name: 'Choose one' })
+  expect(document.querySelector('[floatcontentprops], [swipecontentprops], .swipe-only')).toBeNull()
 })

@@ -86,11 +86,18 @@ export type AppDialogTriggerProps<T extends DialogType> = {
 
 export function AppDialogRoot<T extends DialogType>(props: AppDialogProps<T>) {
   if (props.type === 'float') {
-    const { type: _, Trigger, ...rest } = props
+    const { type: _, Trigger, ...withSwipe } = props
+    const { SwipeContentProps: __, ...rest } = withSwipe as typeof withSwipe & {
+      SwipeContentProps?: unknown
+    }
     return <AppFloatDialog Trigger={Trigger as AppFloatDialogProps['Trigger']} {...rest} />
   }
 
-  const { type: _, Trigger, ...rest } = props
+  // A caller that draws either form may give both forms' content props: each form takes its own.
+  const { type: _, Trigger, ...withFloat } = props
+  const { FloatContentProps: __, ...rest } = withFloat as typeof withFloat & {
+    FloatContentProps?: unknown
+  }
   return <AppSwipeDialog Trigger={Trigger as AppSwipeDialogProps['Trigger']} {...rest} />
 }
 
@@ -181,6 +188,11 @@ function AppSwipeDialog({
     if (event.defaultPrevented) custom.changeDefault({ focus: false })
   }
 
+  const handlePresentedChange = (presented: boolean) => {
+    if (alert) return
+    onOpenChange?.(presented)
+  }
+
   const handlePresentAutoFocus = (custom: { changeDefault: (o: { focus: boolean }) => void }) => {
     if (!onOpenAutoFocus) return
     const event = new Event('openautofocus', { cancelable: true })
@@ -207,7 +219,9 @@ function AppSwipeDialog({
       // Silk's alert dialog cannot be swiped away, and ignores Escape and a press outside.
       sheetRole={alert ? 'alertdialog' : 'dialog'}
       presented={open}
-      onPresentedChange={onOpenChange}
+      // Silk follows `presented` only with a setter beside it. An alert sheet changes only by its
+      // `open`: nothing of Silk's own closes it.
+      onPresentedChange={open === undefined ? onOpenChange : handlePresentedChange}
       {...rest}
     >
       {trigger}
