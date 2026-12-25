@@ -578,8 +578,11 @@ the only one is open.
 | A publish (#78)                    | `invalidateDraftList(queryClient, trpc)`                                                         |
 | The tab comes back into focus      | read again, whatever its age (`refetchOnWindowFocus: 'always'`): what another tab did shows then |
 
-The saves reach the list through `applySavedDraft`, fed by the store's saved signal once #71 lands
-(below). The layout's prefetch runs again on a full load, on entering `/create`, and on
+The saves reach the list through `applySavedDraft`, fed by the store's saved signal:
+[`DraftListSync`](../../apps/www/src/compositions/drafts/DraftListSync.tsx), mounted in the create
+layout beside `DraftAutosave`, subscribes for as long as the layout is mounted. So the panel's list
+follows the author's typing in any open draft, and a new draft shows after its first save without a
+reload. The layout's prefetch runs again on a full load, on entering `/create`, and on
 `router.refresh()`. Hydrating its answer never puts an older list over a newer one: TanStack Query
 hydrates an existing query only when the dehydrated `dataUpdatedAt` is newer than the cache's
 (`draft-list.test.tsx` pins it).
@@ -621,12 +624,17 @@ and gives it back to the row's button. The row's button is 44 px square below `l
 and the 36 px icon button from `lg`. Then:
 
 1. `pauseSaving(id)`: this tab's saves of the draft stop, and the delete waits until none is in
-   flight. A first save still on the wire would otherwise insert the row again after the delete (a
-   deleted id is free; `race.test.ts` "limit: a first save of the id still in flight…").
+   flight, at most the request timeout (30 s). A first save still on the wire would otherwise insert
+   the row again after the delete (a deleted id is free; `race.test.ts` "limit: a first save of the
+   id still in flight…"). A draft whose save is failing is deleted the same way: a retry waiting for
+   its backoff is not sent, and one already on the wire is waited for. A change typed and not yet
+   sent is not sent: the draft is being deleted.
 2. `draft.delete`.
-3. Done, or `draft-not-found` (done: the draft is not the caller's now): `drop()` the sessions, take
-   the row out, read the list again, remember the id for the tab
-   ([`deleted-drafts.ts`](../../apps/www/src/compositions/drafts/deleted-drafts.ts)),
+3. Done, or `draft-not-found` (done: the draft is not the caller's now): remember the id for the
+   tab, then `drop()` the sessions (their queues are disposed and they leave the store and the
+   handover; `store.onDrop` listeners run, and an editor or publish step of the draft that is
+   mounted leaves for `/create/drafts`, because the id is already marked), take the row out, read
+   the list again ([`deleted-drafts.ts`](../../apps/www/src/compositions/drafts/deleted-drafts.ts)),
    `router.refresh()`, move focus to the page's heading, and say "Deleted “On engines”." once in the
    page's polite status (`role="status"`), since a row leaving is not announced by itself.
 4. Anything else: `resume()`, the row stays and says "Couldn't delete “On engines”. Try again."
@@ -642,6 +650,12 @@ end of the closing travel gives focus back to what was focused when it opened, i
 inside. Both forms take `onCloseAutoFocus`: prevent its default to put focus somewhere else (the
 sheet's is Silk's `onDismissAutoFocus`). Every sheet in the app gets this: the Post confirmation,
 the navigation guard, and the profile setup.
+
+The leave prompt ([`navigation-guard.tsx`](../../apps/www/src/app/create/navigation-guard.tsx)) has
+no trigger, and by the time it draws, focus has left the link the author followed. So the guard
+remembers what had focus when it decided to ask, and its `onCloseAutoFocus` gives focus back there
+when the prompt is closed with Close or Escape and the author stays
+(`navigation-guard.focus.test.tsx`, at `lg` and at the base breakpoint).
 
 The page is inert until the sheet's closing travel ends, and an inert element cannot take focus. So
 a delete answered before then cannot focus the heading; the page focuses it in `onCloseAutoFocus`
@@ -682,19 +696,23 @@ minute boundary; right after, the browser's clock and zone take over. One clock 
 ([`clock.ts`](../../apps/www/src/compositions/drafts/clock.ts)): one interval of 15 s while anything
 reads it, and a fresh reading when the tab becomes visible.
 
-**Joins with autosave (#71).** The lists need three calls from its store, in
-[`draft-joins.ts`](../../apps/www/src/compositions/drafts/draft-joins.ts). Until #71 is merged they
-are stubs, since nothing saves a draft on its own yet:
+**Joins with autosave (#71).** The lists reach the store through three calls, in
+[`draft-joins.ts`](../../apps/www/src/compositions/drafts/draft-joins.ts), each the store's own (see
+"For publish and the draft list" below):
 
-- `saveNow(key)`: start saving the draft held under `key` now (a row was clicked). #71's store
-  flushes on leaving the create routes, hiding the tab, and Save draft, not on a navigation between
-  drafts, so this is new.
-- `subscribeSaved(listener) → unsubscribe`: told after every confirmed save, with
-  `{ id, revision, created, title, type, savedAt }`. `savedAt` is `draft.save`'s answer, the row's
-  `updated_at`.
-- `pauseSaving(id) → Promise<{ resume, drop }>`: stops this tab's saves of the draft and resolves
-  once none is in flight; never rejects. `drop()` disposes everything that belongs to the draft's
-  sessions and removes them from the store; `resume()` lets them save again.
+- `saveNow(key)` is `store.get(key)?.saveQueue?.flush()`: following a row or the Drafts link sends
+  the open draft's change now instead of after the save delay. The store flushes on leaving the
+  create routes, hiding the tab, and Save draft, not on a navigation between drafts, so this is the
+  lists' own. It does not wait: the navigation goes at once, and the layout keeps the session.
+- `subscribeSaved(listener)` is `store.subscribeSaved`:
+  `{ id, revision, created, title, type, savedAt }`, synchronously after every confirmed save of any
+  session. `savedAt` is `draft.save`'s answer, the row's `updated_at`.
+- `pauseSaving(id)` is `store.pauseSaving`. It never rejects. The delete uses `resume()` and
+  `drop()`, not `hasUnsavedChanges()`: the pause comes after the author confirmed, and a delete
+  discards an unsent change anyway, so the confirmation's words do not depend on it.
+
+The deleted-draft exit listens to `store.onDrop`. Tests of the lists run against the real store,
+saving through #71's fake transport (`test/draft-saving.ts`, wrapped by `test/drafts-store.tsx`).
 
 ### Autosave
 
@@ -1018,6 +1036,8 @@ constraint's name.
   saves before it deletes, so only a second tab, holding a draft whose very first save has not been
   answered yet, can do it. `race.test.ts` "limit: a first save of the id still in flight…" pins it.
 - The exact edited time is only in the row's `title`: a pointer shows it, touch has no way to it.
+- A delete of a draft whose save gets no answer waits for it up to the request timeout (30 s) before
+  it is sent; the row says "Deleting…" meanwhile.
 - A second tab still showing a deleted draft's row (it has not come back into focus since) opens
   `/create/<deleted id>` from it. The draft is gone, so that address is an empty new draft at that
   id, and its first save creates a draft again under the old id.

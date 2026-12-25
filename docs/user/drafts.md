@@ -81,13 +81,17 @@ draft starts a new one. On a narrower window both are in the bar at the top.
 To delete a draft, use the bin beside it. You are asked “Delete …?”, with the draft's title, and
 told that it can't be undone. Delete removes it; it leaves both lists once it is deleted, and a
 screen reader hears that it was deleted. If deleting fails, the draft stays and the page says so:
-try again. A deleted draft can't be brought back, and going back to it shows the Drafts page
-instead.
+try again. Deleting a draft that is saving, or whose saving is failing, waits for the save already
+on its way, then deletes the draft; changes not saved yet go with it. If a save gets no answer, this
+can take up to half a minute. A deleted draft can't be brought back, and going back to it shows the
+Drafts page instead.
 
 A draft whose text this page can't read opens to a notice. Its See your drafts link opens the Drafts
 page, where you can delete it.
 
-A draft you make or change in another tab shows here when you come back to this tab.
+The lists follow your writing: a draft you change moves to the top with its new title, and a new
+draft shows once it is first saved, without a reload. A draft you make or change in another tab
+shows here when you come back to this tab.
 
 Signed out, the Drafts page asks you to sign in.
 
