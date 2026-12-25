@@ -4,4 +4,5 @@
 
 export * from './asset/index'
 export * from './draft/index'
+export * from './post/index'
 export * from './user/index'
