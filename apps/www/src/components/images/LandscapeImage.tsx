@@ -1,4 +1,6 @@
-import type { ReactNode } from 'react'
+'use client'
+
+import { type ReactNode, useState } from 'react'
 
 import { Plus, X } from 'lucide-react'
 
@@ -28,9 +30,12 @@ export function LandscapeImage({
   onRemove,
   onAdd,
 }: LandscapeImageProps) {
+  // The address that failed to draw (a refused file's preview): hidden, not a broken-image mark.
+  const [broken, setBroken] = useState<string | null>(null)
+
   return (
     <ImageFrame>
-      {src === null ? null : (
+      {src === null || src === broken ? null : (
         // Previews and the image host: next/image does not render a preview.
         // eslint-disable-next-line @next/next/no-img-element
         <img
@@ -39,7 +44,10 @@ export function LandscapeImage({
           draggable={false}
           className="absolute inset-0 h-full w-full object-contain"
           onLoad={onSettled}
-          onError={onSettled}
+          onError={() => {
+            setBroken(src)
+            onSettled?.()
+          }}
         />
       )}
       {overlay}

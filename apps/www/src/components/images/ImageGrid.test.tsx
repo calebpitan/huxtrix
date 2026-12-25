@@ -35,6 +35,15 @@ test('a click opens the viewer on the image clicked, not the one at that place a
   expect(shown).toEqual(['https://images.test/i/B.webp'])
 })
 
+test('a preview that cannot be drawn is hidden, not shown as a broken image; the cell stays', () => {
+  const { container } = render(<ImageGrid urls={['blob:http://localhost/not-an-image']} alt="" />)
+  const img = container.querySelector('img')
+  if (!img) throw new Error('expected the preview')
+  fireEvent.error(img)
+  expect(container.querySelector('img')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Image 1' })).toBeTruthy()
+})
+
 test('a grid given a first place names its cells from that place', () => {
   render(<ImageGrid urls={urls} alt="" firstPlace={3} onRemove={() => undefined} />)
 

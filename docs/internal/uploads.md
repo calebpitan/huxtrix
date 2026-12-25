@@ -248,6 +248,10 @@ failure that cannot be retried stays that failure, so a refused file that comes 
 paste shows why it was refused, with Remove and no Retry, and never asks the server again. Both
 release their preview.
 
+A preview the browser cannot draw (a refused file that is not an image) is hidden, not shown as the
+browser's broken-image mark: `ImageGridCell` and `LandscapeImage` drop the `img` whose address
+failed to load and keep the cell, its status and its text. Another address is drawn again.
+
 - **Checks first.** The size against `MAX_UPLOAD_BYTES` and the type from the first `SNIFF_BYTES`,
   both from `@hux/content`. The sniffed type is what `createUpload` declares. Nothing is sent for a
   file that fails them.

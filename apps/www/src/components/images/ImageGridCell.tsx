@@ -1,6 +1,6 @@
 'use client'
 
-import type { DragEvent, MouseEvent, ReactNode } from 'react'
+import { type DragEvent, type MouseEvent, type ReactNode, useState } from 'react'
 
 import { X } from 'lucide-react'
 
@@ -47,6 +47,8 @@ export function ImageGridCell({
   onDragEnd,
 }: ImageGridCellProps) {
   const compact = size < COMPACT_CELL
+  // The address that failed to draw (a refused file's preview): hidden, not a broken-image mark.
+  const [broken, setBroken] = useState<string | null>(null)
 
   const handleRemove = (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation()
@@ -83,14 +85,19 @@ export function ImageGridCell({
         >
           {/* Previews and the image host: next/image does not render a preview. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={url}
-            alt=""
-            draggable={false}
-            className="absolute inset-0 h-full w-full object-cover"
-            onLoad={onSettled && (() => onSettled(index))}
-            onError={onSettled && (() => onSettled(index))}
-          />
+          {broken === url ? null : (
+            <img
+              src={url}
+              alt=""
+              draggable={false}
+              className="absolute inset-0 h-full w-full object-cover"
+              onLoad={onSettled && (() => onSettled(index))}
+              onError={() => {
+                setBroken(url)
+                onSettled?.(index)
+              }}
+            />
+          )}
         </button>
       )}
       {overlay}
