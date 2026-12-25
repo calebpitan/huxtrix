@@ -1353,9 +1353,14 @@ is the restored copy's text and pictures. Use the saved copy (and publish's relo
 `removeIfHolds` would then leave the copy, which holds other text, for the next load to restore. So
 `replaceWithCopy` calls `session.discardRecoveryCopy()`: through the writer and the gate it removes
 the copy whatever it holds, turns `onDevice` off, and leaves the writer ready, so the next change
-writes a copy again. Keep this version saves the restored text at the server's revision, and the
-copy goes once that is saved, by the ordinary rule. Keep both saves the server's text as the new
-draft, whose session (a manual queue) has no copy writer, so no copy of it is ever written; then
+writes a copy again. The session is then no longer a restored one (`takeCopy` clears `restoring`):
+`restored` answers null, and the next queue sends no request of the earlier page, so the next change
+is an ordinary save on the server's revision with a new save id. The store's `takeRecovery` answer
+for the id stays `restored` for the page load; it is not cleared, since deciding again on the same
+read would restore the copy over the saved one, and with `restoring` gone it only draws the session
+(`startRestore` does nothing). Keep this version saves the restored text at the server's revision,
+and the copy goes once that is saved, by the ordinary rule. Keep both saves the server's text as the
+new draft, whose session (a manual queue) has no copy writer, so no copy of it is ever written; then
 this version is saved, and its copy goes the same way. `draft-store.conflict-recovery.test.ts` runs
 each choice through the real store and copies.
 

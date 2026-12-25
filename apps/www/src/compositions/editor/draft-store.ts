@@ -738,7 +738,7 @@ export class DraftSession {
     if (this.writerHost === this.host) return
     const id = this.snapshot.draftId ?? this.queue?.id ?? null
     if (!this.queue || id === null) return
-    const next = this.host.copyWriter(this, id, false)
+    const next = this.copyWriterFor(id, false)
     if (!next) return
     this.writer?.handOver(next)
     this.writer = next
@@ -1003,6 +1003,16 @@ export class DraftSession {
     return this.restoring?.copy ?? null
   }
 
+  /**
+   * The recovery copy writer (#73) for this session's queue, from its host. The Keep both copy's
+   * session (a manual queue) has none, in `ensureQueue` and `bindWriter` alike: it holds the
+   * server's text, sent by its one press, and a copy of it would be restored as a draft that may
+   * never exist.
+   */
+  private copyWriterFor(id: string, minted: boolean): DraftCopyWriter | null {
+    return this.manual ? null : this.host.copyWriter(this, id, minted)
+  }
+
   private ensureQueue(): DraftSaveQueue | null {
     if (this.dropped || !isDraftOpenable(this.snapshot)) return null
     if (this.queue) return this.queue
@@ -1050,9 +1060,7 @@ export class DraftSession {
     if (this.paused) queue.pause()
     this.queue = queue
     this.unsubscribeQueue = queue.subscribe(this.handleQueueStatus)
-    // The Keep both copy's session (a manual queue) writes no recovery copy: it holds the server's
-    // text, sent by its one press; a copy of it would be restored as a draft that may never exist.
-    this.writer = this.manual ? null : this.host.copyWriter(this, id, draftId === null)
+    this.writer = this.copyWriterFor(id, draftId === null)
     this.writerHost = this.writer ? this.host : null
     if (draftId === null) saving.onMinted?.(this, id)
     return queue
@@ -1253,6 +1261,10 @@ export class DraftSession {
     this.comparedConflict = undefined
     this.writer?.dispose()
     this.writer = null
+    // No longer a restored session (#73): the next queue sends no request of the earlier page, and
+    // `restored` answers null. The store's `takeRecovery` answer for the id stays `restored` for
+    // the page load; with this cleared it only draws the session, and `startRestore` does nothing.
+    this.restoring = null
     const contentEpoch = this.snapshot.contentEpoch + 1
     this.snapshot = { ...snapshotFrom(this.snapshot.draftId, copy), contentEpoch }
     this.draftRef.current = this.snapshot.draft
@@ -1586,6 +1598,11 @@ export class DraftStore {
 
   /** The copy Keep both made for a session's conflict, by the saved copy's revision: one only */
   private readonly madeCopies = new WeakMap<DraftSession, { revision: number; copyId: string }>()
+
+  /** The Keep both copy's session pending for `session`'s conflict, if there is one */
+  keptCopyOf(session: DraftSession): DraftSession | null {
+    return this.keptCopies.get(session)?.copy ?? null
+  }
 
   /**
    * Drops the Keep both copy pending for `session`, if there is one: its queue is disposed, so
