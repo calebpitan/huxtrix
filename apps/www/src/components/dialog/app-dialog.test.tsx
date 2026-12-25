@@ -1,4 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { useState } from 'react'
+
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 import { expect, test, vi } from 'vitest'
 
@@ -151,3 +153,35 @@ test('each form takes only its own content props: none reaches the page as an at
   await screen.findByRole('alertdialog', { name: 'Choose one' })
   expect(document.querySelector('[floatcontentprops], [swipecontentprops], .swipe-only')).toBeNull()
 })
+
+test.for(['closed by its own button', 'closed with Escape'] as const)(
+  'a float dialog opened by state, %s, gives focus back to what had it',
+  async (how) => {
+    function Opener() {
+      const [open, setOpen] = useState(false)
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open it
+          </button>
+          <AppDialog.Root type="float" open={open} onOpenChange={setOpen} title="Choose one">
+            <button type="button" onClick={() => setOpen(false)}>
+              Cancel
+            </button>
+          </AppDialog.Root>
+        </>
+      )
+    }
+    render(<Opener />)
+    const opener = screen.getByRole('button', { name: 'Open it' })
+    opener.focus()
+    fireEvent.click(opener)
+    const dialog = await screen.findByRole('dialog', { name: 'Choose one' })
+
+    if (how === 'closed with Escape') fireEvent.keyDown(dialog, { key: 'Escape' })
+    else fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(document.activeElement).toBe(opener)
+  },
+)

@@ -9,17 +9,23 @@ import { SaveAlert } from './SaveAlert'
 import { SaveAnnouncer } from './SaveAnnouncer'
 import { CreateHeader } from './create-header'
 import { PostComposer } from './post-composer/composer'
+import { focusComposerEnd } from './post-composer/focus-end'
 import { PublishProblemSummary } from './publish/PublishProblemSummary'
 
 /** What a short post's page shows no problem beside: all but the body, which the composer shows. */
 const POST_SUMMARY_FIELDS = ['author', 'title', 'space', 'cover', 'tags', 'media'] as const
 
-/** After a conflict's choice, focus goes back into the editor: a replaced draft's new one. */
-const editorEditable = () => document.querySelector<HTMLElement>('[data-slate-editor="true"]')
-
 export function PostCreator() {
   const editor = useTextEditor()
   const openable = useDraftOpenable()
+
+  // After a conflict's choice, focus goes into the editor: a replaced draft's new one. In the short
+  // post the caret goes after the text, so what is typed next follows it; the article starts at
+  // its top, where focusing the editable puts it.
+  const handleFocusPage = () => {
+    if (focusComposerEnd()) return
+    document.querySelector<HTMLElement>('[data-slate-editor="true"]')?.focus()
+  }
 
   if (!openable) {
     // Only the notice: no header (type switch, word count, Preview, Save draft, Next or Post).
@@ -34,7 +40,7 @@ export function PostCreator() {
     <div className="mx-auto flex h-full min-h-0 w-full max-w-4xl flex-col">
       <CreateHeader />
       <SaveAlert />
-      <DraftConflict focusTarget={editorEditable} />
+      <DraftConflict focusPage={handleFocusPage} />
       <SaveAnnouncer />
       {editor.draft.type === 'post' ? <PublishProblemSummary fields={POST_SUMMARY_FIELDS} /> : null}
       <div className="min-h-0 flex-1">

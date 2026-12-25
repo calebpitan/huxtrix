@@ -174,6 +174,10 @@ export const CONFLICT_COPY = {
   onlyDevice: 'Only on this device',
   onlySaved: 'Only in the saved copy',
   legend: 'Marked text is only on one side:',
+  /** The name of the region that holds what differs */
+  compared: 'What differs',
+  /** A block only on one side that holds no text */
+  emptyBlock: 'An empty line',
   body: 'Text',
   comparing: 'Comparing…',
   cannotCompare: 'The text can’t be compared here.',

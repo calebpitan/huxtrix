@@ -22,6 +22,7 @@ import { createTestTRPC } from '../../../test/trpc'
 import { CreatePrimaryButton } from './create-primary-button'
 import { PostCreator } from './creator'
 import { CreatePlateController } from './plate-controller'
+import { FOCUS_COMPOSER_END } from './post-composer/focus-end'
 import { PublishRequestProvider } from './publish/request'
 import { PublishStep } from './publish/step'
 
@@ -130,6 +131,7 @@ test('on the editor page, the saved copy is a new editor with its text, and focu
 
 test('a short post replaced by its saved copy is a new composer with the copy’s text', async () => {
   setNavigation({ pathname: `/create/${ID}` })
+  const dispatched = vi.spyOn(window, 'dispatchEvent')
   loaded.type = 'post'
   loaded.title = ''
   try {
@@ -141,6 +143,13 @@ test('a short post replaced by its saved copy is a new composer with the copy’
 
   expect(screen.getByText('Words saved elsewhere.')).toBeTruthy()
   expect(screen.queryByText('Words on this device.')).toBeNull()
+  // The page asked the new composer for the caret after its text, and the composer took it
+  // (`editor.tf.focus({ edge: 'end' })`; jsdom does not keep Slate's selection through a focus).
+  const asked = dispatched.mock.calls.findIndex(([event]) => event.type === FOCUS_COMPOSER_END)
+  expect(asked).toBeGreaterThan(-1)
+  expect(dispatched.mock.results[asked]?.value).toBe(false)
+  const editable = document.querySelector('[data-slate-editor="true"]')
+  await waitFor(() => expect(document.activeElement).toBe(editable))
 })
 
 test('a conflict met while the confirmation is open closes it: one modal at a time', async () => {
@@ -163,7 +172,8 @@ test('a conflict met while the confirmation is open closes it: one modal at a ti
   await act(() => fake.calls[0]?.answer(conflictWith(savedCopy(ID))))
 
   const dialog = await screen.findByRole('alertdialog')
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Publish this?', hidden: true })).toBeNull(),
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog', { name: 'Publish this?', hidden: true })).toBeNull(),
   )
   fireEvent.click(within(dialog).getByRole('button', { name: CONFLICT_COPY.useSaved.label }))
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())

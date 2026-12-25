@@ -653,7 +653,10 @@ the page inert. Silk focuses the first focusable control once the opening travel
 end of the closing travel gives focus back to what was focused when it opened, if focus was still
 inside. Both forms take `onCloseAutoFocus`: prevent its default to put focus somewhere else (the
 sheet's is Silk's `onDismissAutoFocus`). Every sheet in the app gets this: the Post confirmation,
-the navigation guard, and the profile setup.
+the navigation guard, and the profile setup. Radix gives focus back to a dialog's trigger only, so
+the float form opened by state (no `trigger`) remembers what had focus as it opened and gives focus
+back there as it closes, unless `onCloseAutoFocus` prevented that (`app-dialog.test.tsx`). The
+sheet's content fills the sheet's width, however short it is.
 
 The leave prompt ([`navigation-guard.tsx`](../../apps/www/src/app/create/navigation-guard.tsx)) has
 no trigger, and by the time it draws, focus has left the link the author followed. So the guard
@@ -1013,9 +1016,10 @@ time a conflict needs it. When it cannot be fetched, the warning of before #72
 with Try again, which fetches it again. There is no Reload button.
 
 `DraftConflictDialog` is an `AppDialog` with `alert`: role `alertdialog`, no close button, and
-Escape, a press outside and a swipe do not close it. The float form shows from `md`, the sheet
-below, with the three buttons in a footer that stays in view. Focus goes to the title as it opens.
-It shows:
+Escape, a press outside and a swipe do not close it. The float form shows from `sm`, the sheet
+below, with the three buttons in a footer that stays in view. Focus goes to the title as it opens;
+like the publish step's heading, the title draws no focus ring (`focus:outline-none`). What differs
+scrolls in a region named "What differs" (`tabIndex` 0), so the keyboard can scroll it. It shows:
 
 - "Saved copy last changed" and the copy's `updatedAt` in local time.
 - Each saved field that differs (`differingFields`, in `SAVED_FIELDS` order), as a pair, "This
@@ -1028,9 +1032,9 @@ It shows:
   visually hidden "Only on this device:" or "Only in the saved copy:". Neither side is "before".
   Links are not followed (`DiffLink` draws a `span`), and a link only on one side shows its address,
   so two links that differ only by address show both. Equations show their TeX, images a labelled
-  placeholder. A comparison that throws shows each side's word count instead. `draft-diff-kit.tsx`
-  is the static plugin set; it shares `BodyStaticPlugins` (`components/editor/static/`) with the
-  post reader.
+  placeholder. A block only on one side that holds no text reads "An empty line" inside its mark. A
+  comparison that throws shows each side's word count instead. `draft-diff-kit.tsx` is the static
+  plugin set; it shares `BodyStaticPlugins` (`components/editor/static/`) with the post reader.
 - For a copy this editor cannot open (a newer `bodyFormat`): a line that a newer editor wrote it, in
   place of the body.
 
@@ -1045,6 +1049,9 @@ copy changed again", and moves focus to the title.
 After a choice the dialog closes, one polite `status` line says what was done ("Kept this version."
 / "Now showing the saved copy." / "The saved copy is now a separate draft."), and focus goes into
 the editor's editable on the editor page, or to the "Ready to publish?" heading on the publish step.
+In the short post the caret goes after the text: the page sends `focusComposerEnd()`
+(`post-composer/focus-end.ts`, a window event), and the composer's field answers it with
+`editor.tf.focus({ edge: 'end' })`. The article's editor starts at its top.
 
 **The choices**, in `draft-store.ts`:
 
@@ -1089,6 +1096,10 @@ or on another device. The latest version is shown now. Review it, then publish."
 at the copy's revision. This runs in `publish().then`, after `runPublish` answered, because
 `runPublish` holds the lock until then and the lock refuses `replaceWithCopy`. When the read fails,
 or the author changed something meanwhile, the draft is left as it is and the notice says to reload.
+
+One modal at a time: a conflict met while "Publish this?" is open closes the confirmation, and
+Publish does not open it while the save is stopped by a conflict (`request.tsx`,
+`creator.conflict.test.tsx`).
 
 **Tests.** `draft-store.conflict.test.ts` (the stop, nothing to choose, each choice, the lock),
 `conflict-copy.test.ts`, `draft-compare.test.ts` (the word widening, with a property test over

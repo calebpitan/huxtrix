@@ -215,7 +215,12 @@ export function DraftConflictDialog({
       alert
       open={open}
       title={
-        <AppDialog.Title type={type} data-component="conflict-title" tabIndex={-1}>
+        <AppDialog.Title
+          type={type}
+          data-component="conflict-title"
+          tabIndex={-1}
+          className="focus:outline-none"
+        >
           {CONFLICT_COPY.title}
         </AppDialog.Title>
       }
@@ -226,7 +231,14 @@ export function DraftConflictDialog({
       FloatContentProps={{ className: 'flex max-h-[90dvh] flex-col sm:max-w-2xl' }}
       SwipeContentProps={{ className: 'rounded-t-4xl' }}
     >
-      <div className="flex min-h-0 flex-col gap-4 overflow-y-auto" data-component="conflict-body">
+      {/* Scrolls on its own in the float form: reachable by keyboard, and named. */}
+      <div
+        role="region"
+        aria-label={CONFLICT_COPY.compared}
+        tabIndex={0}
+        className="flex min-h-0 flex-col gap-4 overflow-y-auto"
+        data-component="conflict-body"
+      >
         {changedAgain ? <p className="text-sm font-medium">{CONFLICT_COPY.changedAgain}</p> : null}
         <p className="text-muted-foreground text-sm">
           {CONFLICT_COPY.savedAt}{' '}

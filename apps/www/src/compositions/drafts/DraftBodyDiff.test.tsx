@@ -56,3 +56,11 @@ test('a comparison that fails shows that it cannot compare, with each side’s w
   expect(screen.getByText(CONFLICT_COPY.words(3))).toBeTruthy()
   expect(screen.queryByText(CONFLICT_COPY.sameBody)).toBeNull()
 })
+
+test('an empty line only on one side says it is one, not an empty mark', async () => {
+  render(<DraftBodyDiff saved={[p('Shared')]} device={[p('Shared'), p('')]} />)
+  const body = await compared()
+
+  const added = [...body.querySelectorAll('ins')].map((element) => element.textContent)
+  expect(added.join(' | ')).toContain(`${CONFLICT_COPY.onlyDevice}: ${CONFLICT_COPY.emptyBlock}`)
+})

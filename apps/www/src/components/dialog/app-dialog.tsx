@@ -1,6 +1,6 @@
 'use client'
 
-import { ComponentProps, ReactElement, ReactNode } from 'react'
+import { ComponentProps, ReactElement, ReactNode, useRef } from 'react'
 
 import { Sheet } from '@silk-hq/components'
 
@@ -201,7 +201,7 @@ function AppSwipeDialog({
   }
 
   const content = (
-    <div data-component="content" className="flex flex-col gap-4 p-4">
+    <div data-component="content" className="flex w-full flex-col gap-4 p-4">
       {(titleElement !== undefined || descriptionElement !== undefined) && (
         <div data-component="header" className="block flex-1 space-y-3">
           {titleElement}
@@ -245,7 +245,9 @@ function AppSwipeDialog({
             <Sheet.Handle className="Sheet-handle dark:bg-muted mt-2 rounded-full" />
 
             {footer === undefined ? (
-              <div className="mt-12 flex h-fit max-h-dvh flex-col overflow-auto">{content}</div>
+              <div className="mt-12 flex h-fit max-h-dvh w-full flex-col overflow-auto">
+                {content}
+              </div>
             ) : (
               <div className="mt-12 flex max-h-[calc(100dvh-3rem)] w-full flex-col">
                 <div data-component="scroll" className="min-h-0 flex-1 overflow-auto">
@@ -286,6 +288,24 @@ function AppFloatDialog({
   const preventClose = (event: Event) => {
     event.preventDefault()
   }
+
+  // Radix's modal dialog gives focus back to its trigger only. One opened by state has none, so
+  // focus would fall to the page's body: it goes back to what had it when the dialog opened.
+  const returnFocusRef = useRef<Element | null>(null)
+  const handleOpenAutoFocus = (event: Event) => {
+    returnFocusRef.current = document.activeElement
+    onOpenAutoFocus?.(event)
+  }
+  const handleCloseAutoFocus = (event: Event) => {
+    onCloseAutoFocus?.(event)
+    const previous = returnFocusRef.current
+    returnFocusRef.current = null
+    if (event.defaultPrevented || trigger !== undefined) return
+    if (previous instanceof HTMLElement && previous.isConnected && previous !== document.body) {
+      event.preventDefault()
+      previous.focus()
+    }
+  }
   const alertProps = alert
     ? {
         role: 'alertdialog',
@@ -301,8 +321,8 @@ function AppFloatDialog({
       {trigger}
       <DialogContent
         className={cn('rounded-4xl gap-6', contentClassName)}
-        onCloseAutoFocus={onCloseAutoFocus}
-        onOpenAutoFocus={onOpenAutoFocus}
+        onCloseAutoFocus={handleCloseAutoFocus}
+        onOpenAutoFocus={handleOpenAutoFocus}
         {...contentProps}
         {...alertProps}
       >

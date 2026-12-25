@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 
 import { BaseCodeBlockPlugin } from '@platejs/code-block'
 
-import { type TElement, type TText, createSlatePlugin } from 'platejs'
+import { NodeApi, type TElement, type TText, createSlatePlugin } from 'platejs'
 import type { SlateElementProps, SlateLeafProps } from 'platejs/static'
 import { SlateElement, SlateLeaf } from 'platejs/static'
 
@@ -96,10 +96,26 @@ function BlockChange({ element, children }: { element: TElement & DiffMark; chil
       )}
     >
       <SpokenSide side={operation.type} />
+      {NodeApi.string(element) === '' && !hasVoid(element) ? (
+        <span className="text-muted-foreground text-xs italic" contentEditable={false}>
+          {CONFLICT_COPY.emptyBlock}
+        </span>
+      ) : null}
       {children}
     </Tag>
   )
 }
+
+/** Whether the element holds a void (an image, an equation, a rule): it draws, with no text. */
+function hasVoid(element: TElement): boolean {
+  return (
+    element.children.some(
+      (child) => 'type' in child && (VOIDS.has(String(child.type)) || hasVoid(child as TElement)),
+    ) || VOIDS.has(element.type)
+  )
+}
+
+const VOIDS = new Set(['img', 'equation', 'inline_equation', 'hr'])
 
 /**
  * Wraps each element `computeDiff` marked: a whole block or inline only on one side, or one whose

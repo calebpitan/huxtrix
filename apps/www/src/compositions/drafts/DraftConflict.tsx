@@ -14,10 +14,10 @@ type DialogModule = ComponentType<DraftConflictDialogProps>
 
 export interface DraftConflictProps {
   /**
-   * Where focus goes once the dialog closes: the editor's editable on the editor page, the
-   * heading on the publish step. Read at that moment, after a replaced draft has remounted.
+   * Moves focus into the page once the dialog closes: into the editor on the editor page, to the
+   * heading on the publish step. Called at that moment, after a replaced draft has remounted.
    */
-  focusTarget: () => HTMLElement | null
+  focusPage: () => void
 }
 
 /**
@@ -26,7 +26,7 @@ export interface DraftConflictProps {
  * what the choice did. When the dialog's code cannot load, the warning of before #72 shows in its
  * place, with a way to load it again.
  */
-export function DraftConflict({ focusTarget }: DraftConflictProps) {
+export function DraftConflict({ focusPage }: DraftConflictProps) {
   const status = useSaveStatus()
   const raw =
     status?.phase === 'stopped' && status.reason === 'conflict' ? status.conflict : undefined
@@ -78,7 +78,7 @@ export function DraftConflict({ focusTarget }: DraftConflictProps) {
   }
   const handleCloseAutoFocus = (event: Event) => {
     event.preventDefault()
-    focusTarget()?.focus()
+    focusPage()
   }
   const handleTryAgain = () => {
     void load()

@@ -83,7 +83,9 @@ function renderConflict() {
       <StoreProbe />
       <DraftScope draftId={ID} initial={initial} page>
         <SaveAlert />
-        <DraftConflict focusTarget={() => screen.queryByRole('button', { name: 'The editor' })} />
+        <DraftConflict
+          focusPage={() => screen.queryByRole('button', { name: 'The editor' })?.focus()}
+        />
         <button type="button">The editor</button>
         <DraftProbe />
         <SessionProbe onRender={(next) => Object.assign(held, next)} />
@@ -153,6 +155,8 @@ describe('the dialog', () => {
     expect(describedBy(button(dialog, CONFLICT_COPY.keepBoth.label))).toBe(
       CONFLICT_COPY.keepBoth.line,
     )
+    const region = within(dialog).getByRole('region', { name: CONFLICT_COPY.compared })
+    expect(region.tabIndex).toBe(0)
     expect(document.body.textContent).not.toContain(STOP_REASON_COPY.conflict.message)
     expect(document.querySelector('[data-component="save-alert"]')).toBeNull()
   })
