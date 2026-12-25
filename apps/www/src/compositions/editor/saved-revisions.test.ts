@@ -4,6 +4,7 @@ import {
   type RecordStorage,
   SAVED_REVISIONS_KEY,
   SAVED_REVISIONS_LIMIT,
+  STALE_COPY_ANSWER_WAIT_MS,
   STALE_COPY_READ_DELAYS_MS,
   createSavedRevisions,
   decideCopy,
@@ -172,22 +173,27 @@ describe('decideCopy', () => {
     expect(decideCopy({ revision: 0, unsettled: true }, 1, 0).kind).toBe('load-and-reset')
   })
 
-  test('reads again at most three times within about 2 s, then loads anyway', () => {
+  test('reads again at most three times, waits for the last answer, then loads anyway: 3 s at most', () => {
     const record = { revision: 4, unsettled: true }
     const delays: number[] = []
     let reads = 0
     for (;;) {
       const decision = decideCopy(record, 4, reads)
       if (decision.kind !== 'read-again') {
-        expect(decision).toEqual({ kind: 'load-and-reset' })
+        expect(decision).toEqual({ kind: 'await-answer', delayMs: STALE_COPY_ANSWER_WAIT_MS })
+        delays.push(STALE_COPY_ANSWER_WAIT_MS)
         break
       }
       delays.push(decision.delayMs)
       reads++
     }
+    // The last read answered, or its wait over: what the server has is loaded.
+    expect(decideCopy(record, 4, reads, true)).toEqual({ kind: 'load-and-reset' })
+    // Its answer holding the save: loaded at once.
+    expect(decideCopy(record, 5, reads)).toEqual({ kind: 'load-and-reset' })
 
-    expect(delays).toHaveLength(3)
-    expect(delays.reduce((sum, delay) => sum + delay, 0)).toBe(2_000)
+    expect(reads).toBe(3)
+    expect(delays.reduce((sum, delay) => sum + delay, 0)).toBe(3_000)
   })
 })
 

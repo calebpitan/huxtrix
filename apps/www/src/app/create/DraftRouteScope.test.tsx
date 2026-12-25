@@ -10,7 +10,11 @@ import { TextEditorProvider, useTextEditor } from '@/compositions/editor/TextEdi
 import { SAVE_DELAY_MS } from '@/compositions/editor/draft-save-queue'
 import { initialDraft } from '@/compositions/editor/draft-store'
 import type { LoadedDraft } from '@/compositions/editor/loaded-draft'
-import { STALE_COPY_READ_DELAYS_MS, getSavedRevisions } from '@/compositions/editor/saved-revisions'
+import {
+  STALE_COPY_ANSWER_WAIT_MS,
+  STALE_COPY_READ_DELAYS_MS,
+  getSavedRevisions,
+} from '@/compositions/editor/saved-revisions'
 
 import { createFakeSaving } from '../../../test/draft-saving'
 import { createStoreProbe } from '../../../test/editor'
@@ -457,6 +461,46 @@ describe('a stored draft after a full load (hydration), the record ahead of the 
     expect(router.refresh).toHaveBeenCalledTimes(STALE_COPY_READ_DELAYS_MS.length)
     expect(titles()).toEqual([`${id}:Old`, `${id}:Old`])
     expect(page.record.get(id)).toEqual({ revision: 2, unsettled: false })
+  })
+
+  test('the newer copy comes only in answer to the third read: it is shown', async () => {
+    vi.useFakeTimers()
+    const id = '01JFROUTE00000000000000023'
+    const page = await hydrateStored(loadedAt(id, 2, 'Old'))
+    const [first, second, third] = STALE_COPY_READ_DELAYS_MS
+    for (const delay of [first, second]) {
+      await act(() => vi.advanceTimersByTimeAsync(delay))
+      page.render(loadedAt(id, 2, 'Old'))
+    }
+    await act(() => vi.advanceTimersByTimeAsync(third))
+    expect(router.refresh).toHaveBeenCalledTimes(3)
+    // The third read is out: nothing is drawn until it is answered.
+    expect(titles()).toEqual([])
+
+    await act(() => vi.advanceTimersByTimeAsync(40))
+    page.render(loadedAt(id, 3, 'New'))
+    expect(titles()).toEqual([`${id}:New`, `${id}:New`])
+    expect(page.record.get(id)).toEqual({ revision: 3, unsettled: false })
+    expect(router.refresh).toHaveBeenCalledTimes(3)
+  })
+
+  test('no answer to the third read: the copy the page has is loaded at the bound', async () => {
+    vi.useFakeTimers()
+    const id = '01JFROUTE00000000000000024'
+    const page = await hydrateStored(loadedAt(id, 2, 'Old'))
+    const [first, second, third] = STALE_COPY_READ_DELAYS_MS
+    for (const delay of [first, second]) {
+      await act(() => vi.advanceTimersByTimeAsync(delay))
+      page.render(loadedAt(id, 2, 'Old'))
+    }
+    await act(() => vi.advanceTimersByTimeAsync(third))
+    await act(() => vi.advanceTimersByTimeAsync(STALE_COPY_ANSWER_WAIT_MS - 1))
+    expect(titles()).toEqual([])
+
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    expect(titles()).toEqual([`${id}:Old`, `${id}:Old`])
+    expect(page.record.get(id)).toEqual({ revision: 2, unsettled: false })
+    expect(router.refresh).toHaveBeenCalledTimes(3)
   })
 })
 
