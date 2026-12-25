@@ -4,7 +4,8 @@
 
 A space is the community an article is published to. A tag helps people find an article beyond its
 space. Both are tables. The space chooser and the tag field read their choices from the server.
-Membership (join, leave, member counts) is not built (#79).
+Membership (join, leave, member counts) is not built (follow-up: “feat: join and leave a space, with
+member counts and members-only posts”).
 
 ## Implementation
 
@@ -197,7 +198,7 @@ States:
 
 - **Real entities now, membership later.** The tables exist before membership, so `drafts.space_id`
   and `posts.space_id` are foreign keys from their first migration. Joining, leaving, and member
-  counts wait (#79).
+  counts wait for the follow-up named in Limits.
 - **Seed data ships as a migration**, not a seed script, so every environment that runs
   `yarn ds:migrate` has the seven spaces and the starter tags. An article cannot be published
   without a space.
@@ -221,7 +222,10 @@ States:
 ## Limits
 
 - Membership, members-only visibility, a page per space, and creating, editing, or deleting a space
-  from the app are not built.
+  from the app are not built. Spaces are a table and posts link to them. The members-only option is
+  stored (`visibility` `space`), and until membership ships such a post opens only for its author;
+  everyone else gets the 403 page (`PostReadRule`, see [Posts](posts.md)) (follow-up: “feat: join
+  and leave a space, with member counts and members-only posts”).
 - The home page's Popular list
   ([`PopularSpacesSection`](../../apps/www/src/compositions/section/PopularSpacesSection.tsx), fed
   from `apps/www/src/app/page.tsx`) is fixed sample data, not `space.list`. It shows six spaces with
