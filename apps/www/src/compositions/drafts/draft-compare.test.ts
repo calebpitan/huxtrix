@@ -137,6 +137,14 @@ describe('compareBodies', () => {
     expect(compareBodies([], [p('')])).toEqual({ kind: 'same' })
   })
 
+  test('node ids are not content: bodies that differ only by them have no marks', () => {
+    const withId = (id: string, text: string) => ({ type: 'p', id, children: [{ text }] })
+    const result = compareBodies([withId('a1', 'Same words')], [withId('b2', 'Same words')])
+
+    expect(result.kind).toBe('compared')
+    expect(JSON.stringify(result)).not.toContain('diffOperation')
+  })
+
   test('a body that is not nodes cannot be compared', () => {
     expect(compareBodies(undefined, [p('A')])).toEqual({ kind: 'unavailable' })
     expect(compareBodies([p('A')], 'text')).toEqual({ kind: 'unavailable' })

@@ -283,6 +283,8 @@ describe('Keep both', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(calls[2]?.request).toMatchObject({ baseRevision: 0 })
     expect(calls[2]?.request.saveId).not.toBe(calls[1]?.request.saveId)
+    // The refused copy is dropped: the next try is a draft of its own, at a new id.
+    expect(calls[2]?.request.id).not.toBe(calls[1]?.request.id)
   })
 
   test('a failed step 1 is sent again, as the same request, when the author tries again', async () => {
@@ -318,6 +320,21 @@ describe('while this tab publishes the draft, no choice writes', () => {
     await vi.advanceTimersByTimeAsync(60_000)
     expect(calls).toHaveLength(1)
     expect(session.getSnapshot().save).toMatchObject({ reason: 'conflict', revision: 4 })
+  })
+
+  test('Use the saved copy checks again once a save in flight has ended, and refuses then', async () => {
+    const { session, calls, lock, saved } = await conflicted()
+    void session.keepThisVersion(saved)
+    await vi.advanceTimersByTimeAsync(0)
+    const inFlight = calls[1]
+    if (!inFlight) throw new Error('No save in flight')
+
+    const replaced = session.replaceWithCopy(copyFromLoaded(saved), saved.updatedAt)
+    lock.held = true
+    await inFlight.answer({ kind: 'retry' })
+
+    await expect(replaced).resolves.toEqual({ ok: false, reason: 'publishing' })
+    expect(session.getSnapshot().draft.title).toBe('Mine, edited')
   })
 
   test('Use the saved copy refuses, and the draft stays as it is', async () => {

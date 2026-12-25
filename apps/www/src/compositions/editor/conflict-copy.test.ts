@@ -102,6 +102,8 @@ describe('copyTitle', () => {
 
   test('a short post, and an article with no title, keep theirs', () => {
     expect(copyTitle({ type: 'post', title: '' })).toBe('')
+    // A short post's title is not shown: it is never "Copy of" anything.
+    expect(copyTitle({ type: 'post', title: 'Kept from an article' })).toBe('Kept from an article')
     expect(copyTitle({ type: 'article', title: '  ' })).toBe('  ')
   })
 })

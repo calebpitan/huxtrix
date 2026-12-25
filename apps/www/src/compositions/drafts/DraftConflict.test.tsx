@@ -23,8 +23,8 @@ import { conflictWith, savedCopy, storedBody } from '../../../test/draft-conflic
 import { createFakeSaving } from '../../../test/draft-saving'
 import { DraftProbe, createStoreProbe, draftCopy, readDraft } from '../../../test/editor'
 import { mockNextNavigation } from '../../../test/next-navigation'
-import { SERVER_SPACES, TECH_ID } from '../../../test/spaces'
 import { swipeSheetAway } from '../../../test/silk-sheet'
+import { SERVER_SPACES, TECH_ID } from '../../../test/spaces'
 import { createTestTRPC } from '../../../test/trpc'
 import { DraftConflict } from './DraftConflict'
 
@@ -197,6 +197,16 @@ describe('the dialog', () => {
     expect(button(dialog, CONFLICT_COPY.keep.label).matches(':disabled')).toBe(false)
   })
 
+  test('a gallery that differs is a row of its own, by count', async () => {
+    const { meet } = renderConflict()
+    const dialog = await meet(
+      savedCopy(ID, { media: ['01JFASSET0000000000000000A', '01JFASSET0000000000000000B'] }),
+    )
+
+    const row = dialog.querySelector('[data-field="media"]')
+    expect(row?.textContent).toBe('ImagesThis deviceNo imagesSaved copy2 images')
+  })
+
   test('a copy with images says Keep both saves it without them', async () => {
     const { meet } = renderConflict()
     const image = { type: 'img', assetId: 'A1', children: [{ text: '' }] }
@@ -274,6 +284,22 @@ describe('the choices', () => {
     fireEvent.click(button(dialog, CONFLICT_COPY.keep.label))
     await waitFor(() => expect(fake.calls).toHaveLength(3))
     expect(fake.calls[2]?.request).toEqual(fake.calls[1]?.request)
+  })
+
+  test('the provider hands the store its lock: under it, the session refuses a choice', async () => {
+    const { held, session, meet, fake } = renderConflict()
+    const saved = savedCopy(ID)
+    await meet(saved)
+
+    act(() => {
+      held.locks?.lock(session())
+    })
+
+    await expect(session().keepThisVersion(saved)).resolves.toEqual({
+      ok: false,
+      reason: 'publishing',
+    })
+    expect(fake.calls).toHaveLength(1)
   })
 
   test('while this tab publishes the draft, every choice is disabled and says why', async () => {

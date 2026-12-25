@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import { DraftScope } from '@/compositions/editor/DraftScope'
 import { TextEditorProvider, useTextEditor } from '@/compositions/editor/TextEditorProvider'
+import type { SavedCopy } from '@/compositions/editor/conflict-copy'
 import { CONFLICT_COPY } from '@/compositions/editor/draft-save-copy'
 import { SAVE_DELAY_MS } from '@/compositions/editor/draft-save-queue'
 import type { DraftSession } from '@/compositions/editor/draft-store'
@@ -76,7 +77,7 @@ function SessionProbe({ onSession }: { onSession: (session: DraftSession) => voi
   return null
 }
 
-async function chooseSavedCopyOn(page: ReactNode) {
+async function chooseSavedCopyOn(page: ReactNode, copy: Partial<SavedCopy> = {}) {
   const fake = createFakeSaving()
   const { StoreProbe, heldStore } = createStoreProbe()
   const held: { session?: DraftSession } = {}
@@ -96,9 +97,13 @@ async function chooseSavedCopyOn(page: ReactNode) {
   )
   heldStore().enableSaving(fake.saving)
 
-  act(() => held.session?.updateDraft({ title: 'Mine, edited' }))
+  act(() => held.session?.updateDraft({ subtitle: 'Edited here' }))
   await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
-  const saved = savedCopy(ID, { title: 'Saved title', body: storedBody('Words saved elsewhere.') })
+  const saved = savedCopy(ID, {
+    title: 'Saved title',
+    body: storedBody('Words saved elsewhere.'),
+    ...copy,
+  })
   await act(() => fake.calls[0]?.answer(conflictWith(saved)))
   const dialog = await screen.findByRole('alertdialog')
 
@@ -115,6 +120,21 @@ test('on the editor page, the saved copy is a new editor with its text, and focu
   expect(screen.queryByText('Words on this device.')).toBeNull()
   const editable = document.querySelector('[data-slate-editor="true"]')
   await waitFor(() => expect(document.activeElement).toBe(editable))
+})
+
+test('a short post replaced by its saved copy is a new composer with the copy’s text', async () => {
+  setNavigation({ pathname: `/create/${ID}` })
+  loaded.type = 'post'
+  loaded.title = ''
+  try {
+    await chooseSavedCopyOn(<PostCreator />, { type: 'post', title: '' })
+  } finally {
+    loaded.type = 'article'
+    loaded.title = 'Mine'
+  }
+
+  expect(screen.getByText('Words saved elsewhere.')).toBeTruthy()
+  expect(screen.queryByText('Words on this device.')).toBeNull()
 })
 
 test('on the publish step, focus goes to its heading', async () => {

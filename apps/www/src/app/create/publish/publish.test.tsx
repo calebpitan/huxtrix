@@ -498,6 +498,26 @@ describe('a publish that meets a newer saved copy', () => {
     expect(publishCalls(trpc)[1]?.input).toEqual({ draftId: ID, revision: 3 })
   })
 
+  test('text typed while the saved copy is read is kept: the copy is not shown over it', async () => {
+    const { trpc } = await publishIntoConflict()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Type' }))
+    act(() => trpc.callsTo('draft.get')[0]?.resolve({ status: 'draft', draft: latest() }))
+
+    await waitFor(() => expect(announcer()).toBe(publishNotice({ kind: 'conflict' })))
+    expect(draftShown().body).toEqual(words('Just typed'))
+  })
+
+  test('a copy of another draft is not shown', async () => {
+    const { trpc } = await publishIntoConflict()
+
+    const other = savedCopy('01JF000000000000000000000B', { revision: 3, body: words('Another') })
+    act(() => trpc.callsTo('draft.get')[0]?.resolve({ status: 'draft', draft: other }))
+
+    await waitFor(() => expect(announcer()).toBe(publishNotice({ kind: 'conflict' })))
+    expect(draftShown().body).toEqual(words('Hello'))
+  })
+
   test('when the saved copy cannot be read, the draft stays as it was and the conflict is said', async () => {
     const { trpc } = await publishIntoConflict()
 
