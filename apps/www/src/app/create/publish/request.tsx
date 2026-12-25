@@ -244,7 +244,7 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
 
   const show = useCallback(
     (session: DraftSession, outcome: PublishOutcome) => {
-      const announced = publishNotice(outcome) ?? ''
+      const announced = publishNotice(outcome, session.draftRef.current.type) ?? ''
       setAnnouncement(announced)
       if (outcome.kind === 'published') {
         // The draft is gone: so is its view.

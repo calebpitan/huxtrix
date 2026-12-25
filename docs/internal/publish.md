@@ -272,8 +272,11 @@ plain function with its dependencies passed in, in this order:
    cannot hold a publish. On the bound the outcome is `uploads-pending`, “An image is still
    uploading. Wait for it to finish, then publish.” A `failed` above 0 stops the run
    (`upload-failed`) with “An image didn’t upload. Remove it or try again.” on every field in
-   `fields`; with none named, on the gallery of a post or the cover of an article. The server's
-   `image-uploading` and `image-not-usable` stay the backstop.
+   `fields`; with none named, on the gallery of a post or the cover of an article. A failed field
+   this page does not show is listed in the summary by `uploadFailedText`: for the body, “An image
+   in the article didn’t upload. Go back to editing to see why.” (a refused file has no Retry, so it
+   offers none), and the announcement of an article whose only failures are in the body says the
+   same. The server's `image-uploading` and `image-not-usable` stay the backstop.
 4. **The last save.** `session.flush({ timeoutMs: PUBLISH_FLUSH_TIMEOUT_MS })`, 30 s, the save
    request's own timeout (`REQUEST_TIMEOUT_MS`). Every answer that is not `ok` has its own outcome
    (`not-saved` with `why`): `stopped` with each `StopReason`, `failed`, `offline`, `timeout`,

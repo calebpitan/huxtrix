@@ -78,5 +78,7 @@ There is no control for sharing the article as a highlight.
 Changes on this page save themselves, as in the editor. A cover is saved with the draft once it has
 finished uploading: until a new cover has finished uploading, the saved draft keeps the old one, and
 if the upload fails the old one stays. A draft that was never saved is saved first, then its cover
-uploads. The chosen time is not saved, and nothing publishes on a schedule. On a narrow window there
-is no feed card, and Save draft stays on the wide header.
+uploads. Publish waits for images still uploading. If a picture in the article didn't upload,
+Publish says so and that you go back to editing to see why; nothing is published. The chosen time is
+not saved, and nothing publishes on a schedule. On a narrow window there is no feed card, and Save
+draft stays on the wide header.

@@ -11,6 +11,7 @@ import type { PublishBlock, PublishProblem, PublishProblemReason } from '@hux/tr
 
 import type { Draft } from '@/compositions/editor/TextEditorProvider'
 import { draftBodyNodes } from '@/compositions/editor/draft-body'
+import type { ImageField } from '@/compositions/editor/publish-uploads'
 
 /**
  * What a block the page cannot publish is called, in "<name> can't be published yet.", and whether
@@ -98,3 +99,13 @@ export function publishProblemText(problem: PublishProblem, draft: Draft): strin
 
 /** The text for an upload of the draft that failed (`PublishUploads.settle`). */
 export const UPLOAD_FAILED_TEXT = 'An image didn’t upload. Remove it or try again.'
+
+/**
+ * The text for a failed upload of `field`, read on a page that does not show that field: the
+ * publish step for an article's body. It says where the image is and how to get there; a refused
+ * file has no Retry, so it does not offer one.
+ */
+export function uploadFailedText(field: ImageField, type: Draft['type']): string {
+  if (field !== 'body') return UPLOAD_FAILED_TEXT
+  return `An image in the ${type === 'article' ? 'article' : 'post'} didn’t upload. Go back to editing to see why.`
+}
