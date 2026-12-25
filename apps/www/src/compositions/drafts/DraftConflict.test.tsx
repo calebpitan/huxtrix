@@ -35,6 +35,7 @@ import { swipeSheetAway } from '../../../test/silk-sheet'
 import { SERVER_SPACES, TECH_ID } from '../../../test/spaces'
 import { createTestTRPC } from '../../../test/trpc'
 import { DraftConflict } from './DraftConflict'
+import { wantConflictDialog } from './conflict-dialog-loader'
 
 vi.mock('next/navigation', () => mockNextNavigation())
 const width = vi.hoisted(() => ({ breakpoint: 'md' }))
@@ -46,6 +47,7 @@ const chunk = vi.hoisted(() => ({ failures: 0 }))
 vi.mock('./conflict-dialog-loader', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./conflict-dialog-loader')>()
   return {
+    ...actual,
     loadConflictDialog: () => {
       if (chunk.failures === 0) return actual.loadConflictDialog()
       chunk.failures -= 1
@@ -503,6 +505,21 @@ test('when the dialog’s code cannot load, the warning of before shows, and Try
   expect(within(fallback).queryByRole('button', { name: 'Reload' })).toBeNull()
 
   fireEvent.click(within(fallback).getByRole('button', { name: 'Try again' }))
+
+  expect(await dialog).toBeTruthy()
+  expect(document.querySelector('[data-component="conflict-fallback"]')).toBeNull()
+})
+
+test('N1: when the dialog’s code could not load, a press elsewhere that wants it (Publish) loads it again', async () => {
+  chunk.failures = 1
+  const { meet } = renderConflict()
+  const dialog = meet(savedCopy(ID))
+  await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
+  await waitFor(() =>
+    expect(document.querySelector('[data-component="conflict-fallback"]')).not.toBeNull(),
+  )
+
+  act(() => wantConflictDialog())
 
   expect(await dialog).toBeTruthy()
   expect(document.querySelector('[data-component="conflict-fallback"]')).toBeNull()

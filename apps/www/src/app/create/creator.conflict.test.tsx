@@ -22,7 +22,6 @@ import { createTestTRPC } from '../../../test/trpc'
 import { CreatePrimaryButton } from './create-primary-button'
 import { PostCreator } from './creator'
 import { CreatePlateController } from './plate-controller'
-import { FOCUS_COMPOSER_END } from './post-composer/focus-end'
 import { PublishRequestProvider } from './publish/request'
 import { PublishStep } from './publish/step'
 
@@ -118,9 +117,43 @@ async function chooseSavedCopyOn(page: ReactNode, copy: Partial<SavedCopy> = {})
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
 }
 
+/** The focus requests the page sent, and whether an editor took each */
+function focusRequests(dispatched: { mock: { calls: [Event][]; results: { value: unknown }[] } }) {
+  return dispatched.mock.calls.flatMap(([event], index) =>
+    event.type === 'hux:editor-focus' && event instanceof CustomEvent
+      ? [{ place: event.detail as unknown, taken: dispatched.mock.results[index]?.value === false }]
+      : [],
+  )
+}
+
+test.for([
+  ['Keep this version', CONFLICT_COPY.keep.label],
+  ['Keep both', CONFLICT_COPY.keepBoth.label],
+] as const)('%s on the article asks the editor for its caret where it was', async ([, label]) => {
+  setNavigation({ pathname: `/create/${ID}` })
+  const dispatched = vi.spyOn(window, 'dispatchEvent')
+  const { fake, held } = renderPage(<PostCreator />)
+  act(() => held.session?.updateDraft({ subtitle: 'Edited here' }))
+  await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
+  await act(() => fake.calls[0]?.answer(conflictWith(savedCopy(ID, { title: 'Saved title' }))))
+  const dialog = await screen.findByRole('alertdialog')
+
+  fireEvent.click(within(dialog).getByRole('button', { name: label }))
+  if (label === CONFLICT_COPY.keepBoth.label) {
+    await waitFor(() => expect(fake.calls).toHaveLength(2))
+    await act(() => fake.calls[1]?.answer(fake.applied(fake.calls[1].request)))
+  }
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+
+  await waitFor(() => expect(focusRequests(dispatched)).toEqual([{ place: 'kept', taken: true }]))
+})
+
 test('on the editor page, the saved copy is a new editor with its text, and focus goes into it', async () => {
   setNavigation({ pathname: `/create/${ID}` })
+  const dispatched = vi.spyOn(window, 'dispatchEvent')
   await chooseSavedCopyOn(<PostCreator />)
+  // The article's new editor, at its top
+  expect(focusRequests(dispatched)).toEqual([{ place: 'start', taken: true }])
 
   expect(screen.getByDisplayValue('Saved title')).toBeTruthy()
   expect(screen.getByText('Words saved elsewhere.')).toBeTruthy()
@@ -144,10 +177,8 @@ test('a short post replaced by its saved copy is a new composer with the copy’
   expect(screen.getByText('Words saved elsewhere.')).toBeTruthy()
   expect(screen.queryByText('Words on this device.')).toBeNull()
   // The page asked the new composer for the caret after its text, and the composer took it
-  // (`editor.tf.focus({ edge: 'end' })`; jsdom does not keep Slate's selection through a focus).
-  const asked = dispatched.mock.calls.findIndex(([event]) => event.type === FOCUS_COMPOSER_END)
-  expect(asked).toBeGreaterThan(-1)
-  expect(dispatched.mock.results[asked]?.value).toBe(false)
+  // (`focusEditorAt` pins the call; jsdom does not keep Slate's selection through a focus).
+  expect(focusRequests(dispatched)).toEqual([{ place: 'end', taken: true }])
   const editable = document.querySelector('[data-slate-editor="true"]')
   await waitFor(() => expect(document.activeElement).toBe(editable))
 })
@@ -182,6 +213,35 @@ test('a conflict met while the confirmation is open closes it: one modal at a ti
   await waitFor(() => expect(document.activeElement).toBe(heading))
   expect(screen.queryByRole('dialog', { hidden: true })).toBeNull()
 })
+
+test.for(['editor', 'publish step'] as const)(
+  'N2: on the %s, the header and the notices under it are one block that sticks from lg up, and the toolbar sits below it',
+  async (page) => {
+    setNavigation({ pathname: page === 'editor' ? `/create/${ID}` : `/create/${ID}/publish` })
+    renderPage(page === 'editor' ? <PostCreator /> : <PublishStep />)
+
+    const top = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>('[data-component="create-top"]')
+      if (!found) throw new Error('No top block')
+      return found
+    })
+    expect(top.className.split(' ')).toEqual(expect.arrayContaining(['lg:sticky', 'lg:top-0']))
+    // The header, the save alert's place and the conflict's lines are all inside it.
+    expect(top.querySelector('header')).not.toBeNull()
+    expect(top.querySelector('[data-component="conflict-status"]')).not.toBeNull()
+    // The header no longer sticks on its own: the block does.
+    expect(top.querySelector('header')?.className).not.toMatch(/\bsticky\b/)
+    // Its height is what the toolbar sticks under, on the element both share.
+    expect(top.parentElement?.style.getPropertyValue('--create-header-height')).toMatch(/^\d+px$/)
+    if (page === 'editor') {
+      const toolbar = top.parentElement?.querySelector(
+        '.lg\\:top-\\[var\\(--create-header-height\\,0px\\)\\]',
+      )
+      expect(toolbar).not.toBeNull()
+      expect(top.contains(toolbar ?? null)).toBe(false)
+    }
+  },
+)
 
 test('on the publish step, focus goes to its heading', async () => {
   setNavigation({ pathname: `/create/${ID}/publish` })

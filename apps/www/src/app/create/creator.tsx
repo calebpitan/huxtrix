@@ -1,15 +1,16 @@
 'use client'
 
-import { DraftConflict } from '@/compositions/drafts/DraftConflict'
+import { type ConflictClosedBy, DraftConflict } from '@/compositions/drafts/DraftConflict'
 import { useTextEditor } from '@/compositions/editor'
 import { ArticleEditor } from '@/compositions/editor/ArticleEditor'
+import { requestEditorFocus } from '@/compositions/editor/editor-focus'
 
+import { CreateTop } from './CreateTop'
 import { DraftBodyUnreadable, useDraftOpenable } from './DraftBodyUnreadable'
 import { SaveAlert } from './SaveAlert'
 import { SaveAnnouncer } from './SaveAnnouncer'
 import { CreateHeader } from './create-header'
 import { PostComposer } from './post-composer/composer'
-import { focusComposerEnd } from './post-composer/focus-end'
 import { PublishProblemSummary } from './publish/PublishProblemSummary'
 
 /** What a short post's page shows no problem beside: all but the body, which the composer shows. */
@@ -19,12 +20,15 @@ export function PostCreator() {
   const editor = useTextEditor()
   const openable = useDraftOpenable()
 
-  // After a conflict's choice, focus goes into the editor: a replaced draft's new one. In the short
-  // post the caret goes after the text, so what is typed next follows it; the article starts at
-  // its top, where focusing the editable puts it.
-  const handleFocusPage = () => {
-    if (focusComposerEnd()) return
-    document.querySelector<HTMLElement>('[data-slate-editor="true"]')?.focus()
+  // After a conflict's choice, focus goes back into the editor. This device's text kept (Keep this
+  // version, Keep both): the caret where it was. Replaced by the saved copy: a new editor, its caret
+  // after the text in the short post, so what is typed next follows it, and at the article's top.
+  const handleFocusPage = (after: ConflictClosedBy) => {
+    const post = editor.session.draftRef.current.type === 'post'
+    if (requestEditorFocus(after === 'kept' ? 'kept' : post ? 'end' : 'start')) return
+    document
+      .querySelector<HTMLElement>('[data-slate-editor="true"]')
+      ?.focus({ preventScroll: true })
   }
 
   if (!openable) {
@@ -38,9 +42,11 @@ export function PostCreator() {
 
   return (
     <div className="mx-auto flex h-full min-h-0 w-full max-w-4xl flex-col">
-      <CreateHeader />
-      <SaveAlert />
-      <DraftConflict focusPage={handleFocusPage} />
+      <CreateTop>
+        <CreateHeader />
+        <SaveAlert />
+        <DraftConflict focusPage={handleFocusPage} />
+      </CreateTop>
       <SaveAnnouncer />
       {editor.draft.type === 'post' ? <PublishProblemSummary fields={POST_SUMMARY_FIELDS} /> : null}
       <div className="min-h-0 flex-1">

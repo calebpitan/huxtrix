@@ -1,33 +1,24 @@
 'use client'
 
-import { useEffect } from 'react'
-
 import { useEditorRef } from 'platejs/react'
 
 import { Editor, EditorContainer } from '@/components/ui/editor'
 import { useTextEditor } from '@/compositions/editor'
+import { useEditorFocusRequests } from '@/compositions/editor/editor-focus'
 
 import { PublishFieldProblems } from '../publish/PublishFieldProblems'
 import { usePublishField } from '../publish/request'
-import { FOCUS_COMPOSER_END } from './focus-end'
 
 export function PostComposerField() {
   const { state } = useTextEditor()
   const previewing = state.mode === 'preview'
   const editor = useEditorRef()
-  const { invalid, describedBy } = usePublishField('body', () => editor.tf.focus({ edge: 'end' }))
-
-  // The page asks for the caret after the text (`focusComposerEnd`).
-  useEffect(() => {
-    const handleFocusEnd = (event: Event) => {
-      event.preventDefault()
-      editor.tf.focus({ edge: 'end' })
-    }
-    window.addEventListener(FOCUS_COMPOSER_END, handleFocusEnd)
-    return () => {
-      window.removeEventListener(FOCUS_COMPOSER_END, handleFocusEnd)
-    }
-  }, [editor])
+  // The end of the text: `edge: 'end'` is the end of the selection, and a fresh editor has none.
+  const { invalid, describedBy } = usePublishField('body', () =>
+    editor.tf.focus({ edge: 'endEditor' }),
+  )
+  // The page focuses the composer after a conflict's choice (`requestEditorFocus`).
+  useEditorFocusRequests(editor)
 
   return (
     <EditorContainer className="h-auto">

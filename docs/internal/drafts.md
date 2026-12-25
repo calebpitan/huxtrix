@@ -1013,11 +1013,18 @@ rebases on it at once (`queue.rebase`, `record.reset`), the flush finds nothing 
 dialog shows. The comparison runs once per copy (`comparedConflict`).
 
 **The dialog.** `DraftConflict` (`compositions/drafts/`) sits beside `SaveAlert` on the editor page
-and the publish step. `SaveAlert` says nothing about a conflict, so one place says it. The dialog's
-code, with `@platejs/diff`, is a chunk of its own (`conflict-dialog-loader.ts`), fetched the first
-time a conflict needs it. When it cannot be fetched, the warning of before #72
-(`STOP_REASON_COPY.conflict`: copy your text; reloading shows the saved copy) shows in its place
-with Try again, which fetches it again. There is no Reload button.
+and the publish step. `SaveAlert` says nothing about a conflict, so one place says it. Both are in
+[`CreateTop`](../../apps/www/src/app/create/CreateTop.tsx) with the page's header: one block that
+sticks at the top from `lg` up, where the document scrolls, so the conflict's lines and the save
+alert stay in view wherever the page is scrolled. The dialog's code is a chunk of its own
+(`conflict-dialog-loader.ts`), fetched the first time a conflict needs it; `@platejs/diff`, which it
+uses, is in the editor's code already through `@platejs/suggestion`. When the chunk cannot be
+fetched, the warning of before #72 (`STOP_REASON_COPY.conflict`: copy your text; reloading shows the
+saved copy) shows in its place with Try again, which fetches it again. There is no Reload button.
+Publish or Post pressed while saving is stopped at the conflict asks for the dialog again
+(`wantConflictDialog()`, a window event `DraftConflict` answers as Try again does) and shows the
+publish notice "Nothing was published. Choose which version to keep, then publish."; it is never
+silent.
 
 `DraftConflictDialog` is an `AppDialog` with `alert`: role `alertdialog`, no close button, and
 Escape, a press outside and a swipe do not close it. The float form shows from `sm`, the sheet
@@ -1079,11 +1086,19 @@ After a choice one polite `status` line says only what is true when it says it: 
 of Keep this version, then "Kept this version." once this draft's save is confirmed; "Now showing
 the saved copy."; and for Keep both "The saved copy is now a separate draft." at once, then "The
 saved copy is now a separate draft, and this version is kept here." once this draft's save is
-confirmed. A line clears at the next edit or the next save. Focus goes into the editor's editable on
-the editor page, or to the "Ready to publish?" heading on the publish step. In the short post the
-caret goes after the text: the page sends `focusComposerEnd()` (`post-composer/focus-end.ts`, a
-window event), and the composer's field answers it with `editor.tf.focus({ edge: 'end' })`. The
-article's editor starts at its top.
+confirmed. A line clears at the next edit or the next save. On the publish step focus goes to the
+"Ready to publish?" heading. On the editor page it goes into the editor: the page sends
+`requestEditorFocus(place)` (`compositions/editor/editor-focus.ts`, a window event), which the
+mounted editor, the article's or the short post's, answers through `useEditorFocusRequests`:
+
+- after Keep this version and Keep both (`kept`), the editor's own selection is restored
+  (`editor.tf.focus()`, which Slate keeps through a blur), with `preventScroll`, so the page does
+  not jump;
+- after Use the saved copy, a new editor: the short post's caret goes after its text
+  (`edge: 'endEditor'`; `edge: 'end'` does nothing on an editor with no selection), and the
+  article's to its top (`at: editor.api.start([])`; Plate's `edge: 'startEditor'` lands at the end).
+
+When no editor answers, the editable itself is focused.
 
 **The choices**, in `draft-store.ts`:
 

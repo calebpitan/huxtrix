@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation'
 import { DraftConflict } from '@/compositions/drafts/DraftConflict'
 import { useDraftReadOnly, useTextEditor } from '@/compositions/editor/TextEditorProvider'
 
+import { CreateTop } from '../CreateTop'
 import { useDraftOpenable } from '../DraftBodyUnreadable'
 import { SaveAlert } from '../SaveAlert'
 import { SaveAnnouncer } from '../SaveAnnouncer'
@@ -52,9 +53,11 @@ export function PublishStep() {
 
   return (
     <div className="mx-auto flex h-full min-h-0 w-full max-w-4xl flex-col overflow-y-auto xl:h-auto xl:overflow-visible">
-      <PublishHeader />
-      <SaveAlert />
-      <DraftConflict focusPage={focusStepHeading} />
+      <CreateTop>
+        <PublishHeader />
+        <SaveAlert />
+        <DraftConflict focusPage={focusStepHeading} />
+      </CreateTop>
       <SaveAnnouncer />
       <PublishProblemSummary fields={STEP_SUMMARY_FIELDS} />
       {/* While publishing, and once published until the page has left, nothing here changes. */}

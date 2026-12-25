@@ -302,9 +302,11 @@ draft) is the save alert's, with Open the post; the run names it `not-saved` `st
 meets a newer saved copy is the conflict dialog's (#72): the run answers `not-saved` `stopped`
 `conflict` with the lock already released, so the dialog's choices (which refuse under the lock)
 work at once, and the notice says only "Nothing was published. Choose which version to keep, then
-publish." A `conflict` outcome (`publish-conflict`) loads the saved copy in place from
-`request.tsx`, once the run has answered and released the lock; see "Conflicts" in
-[Drafts](drafts.md).
+publish." A Publish or Post pressed while saving is already stopped at a conflict does not publish
+and is not silent: it asks for the conflict dialog again (`wantConflictDialog()`, as its Try again
+does when its code failed to load) and shows that same notice. A `conflict` outcome
+(`publish-conflict`) loads the saved copy in place from `request.tsx`, once the run has answered and
+released the lock; see "Conflicts" in [Drafts](drafts.md).
 
 A `publish-conflict` means another tab or device saved the draft since this tab's copy, and this tab
 has nothing unsaved. When reading the copy fails, or the author changed something meanwhile, the
@@ -340,8 +342,8 @@ reason, per block for `body-unsupported-block`, and “This one is N over.” fo
 stop reason). A field reads its share with `usePublishField(field, focus)`, which gives
 `aria-invalid` and `aria-describedby` to the id of its
 [`PublishFieldProblems`](../../apps/www/src/app/create/publish/PublishFieldProblems.tsx). The space
-group, the tags input, the cover's Browse button and the composer show theirs. What a page has no
-control for goes in
+group, the tags input, the cover's Browse button and the composer show theirs. Focus on the composer
+puts the caret after its text (`edge: 'endEditor'`). What a page has no control for goes in
 [`PublishProblemSummary`](../../apps/www/src/app/create/publish/PublishProblemSummary.tsx): on the
 step, the author, the title, the body and the gallery; on a short post's page, everything but the
 body. After any outcome that leaves something to read, focus goes to the first problem's control on

@@ -8,7 +8,7 @@ import { type SavedCopy, readSavedCopy } from '@/compositions/editor/conflict-co
 import { STOP_REASON_COPY, TRY_AGAIN_LABEL } from '@/compositions/editor/draft-save-copy'
 
 import type { ConflictDone, DraftConflictDialogProps } from './DraftConflictDialog'
-import { loadConflictDialog } from './conflict-dialog-loader'
+import { loadConflictDialog, onConflictDialogWanted } from './conflict-dialog-loader'
 
 type DialogModule = ComponentType<DraftConflictDialogProps>
 
@@ -17,8 +17,11 @@ export interface DraftConflictProps {
    * Moves focus into the page once the dialog closes: into the editor on the editor page, to the
    * heading on the publish step. Called at that moment, after a replaced draft has remounted.
    */
-  focusPage: () => void
+  focusPage: (after: ConflictClosedBy) => void
 }
+
+/** How the dialog's choice left this draft: its own text `kept`, or `replaced` by the saved copy */
+export type ConflictClosedBy = 'kept' | 'replaced'
 
 /**
  * Shows the conflict dialog while saving is stopped by a newer saved copy, beside the save alert
@@ -86,8 +89,18 @@ export function DraftConflict({ focusPage }: DraftConflictProps) {
   useEffect(() => {
     if (wanted) void load()
   }, [load, wanted])
+  // A press elsewhere that needs the conflict answered tries the dialog's code again.
+  useEffect(
+    () =>
+      onConflictDialogWanted(() => {
+        if (wanted) void load()
+      }),
+    [load, wanted],
+  )
 
+  const [closedBy, setClosedBy] = useState<ConflictClosedBy>('kept')
   const handleDone = (outcome: ConflictDone) => {
+    setClosedBy(outcome.replaced ? 'replaced' : 'kept')
     setActive(null)
     setChangedAgain(false)
     setDone(outcome.now)
@@ -98,7 +111,7 @@ export function DraftConflict({ focusPage }: DraftConflictProps) {
   }
   const handleCloseAutoFocus = (event: Event) => {
     event.preventDefault()
-    focusPage()
+    focusPage(closedBy)
   }
   const handleTryAgain = () => {
     void load()

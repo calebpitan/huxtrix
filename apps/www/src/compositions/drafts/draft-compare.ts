@@ -1,7 +1,8 @@
 /**
  * What differs between this device's draft and the saved copy a conflict handed back (#72): the
  * saved fields as plain values, and the body as one marked document. Imported only by the conflict
- * dialog's chunk, which is loaded when a conflict happens, so `@platejs/diff` loads with it.
+ * dialog's chunk, which is loaded when a conflict happens. `@platejs/diff` itself is in the
+ * editor's code already, through `@platejs/suggestion`.
  *
  * The body comparison is `computeDiff(saved, device)` from `@platejs/diff`: a leaf or a node marked
  * `delete` is only in the saved copy, one marked `insert` only on this device. Neither side is

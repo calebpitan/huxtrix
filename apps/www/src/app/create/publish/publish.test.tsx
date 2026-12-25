@@ -333,6 +333,10 @@ test('a refusal of the body shows under the composer, tied to it, and focus goes
   expect(editable?.getAttribute('aria-invalid')).toBe('true')
   expect(editable?.getAttribute('aria-describedby')).toBe(text.parentElement?.id)
   await waitFor(() => expect(editable?.contains(document.activeElement)).toBe(true))
+  // After the text, where the author goes on writing (`edge: 'endEditor'`).
+  const editor = composer.editor
+  if (!editor) throw new Error('No composer')
+  expect(editor.selection?.anchor).toEqual(editor.api.end([]))
   // The publish let go: the post can be fixed and published again.
   expect(pageButton().textContent).toBe('Post')
   expect(screen.getByTestId('edit').getAttribute('data-read-only')).toBe('false')
@@ -577,6 +581,37 @@ test('a save that stops with a conflict during publish lets go of the lock befor
   // The conflict's choices refuse under the lock: it is gone by the time the page says why.
   expect(screen.getByTestId('edit').getAttribute('data-read-only')).toBe('false')
   expect(pageButton().textContent).toBe('Post')
+})
+
+test('N1: with saving stopped at a conflict, Post asks for the dialog again and says why, never silent', async () => {
+  const { trpc, fake, store } = renderPublish({ body: words('Hello') })
+  const session = store.get(ID)
+  if (!session) throw new Error('No session')
+  act(() => session.updateDraft({ title: 'Mine' }))
+  void session.flush()
+  await waitFor(() => expect(fake.calls).toHaveLength(1))
+  const save = fake.calls[0]
+  if (!save) throw new Error('No save')
+  await act(() => save.answer(conflictWith(savedCopy(ID, { revision: 2, type: 'post' }))))
+  expect(announcer()).toBe('')
+
+  const wanted = vi.fn()
+  window.addEventListener('hux:conflict-dialog-wanted', wanted)
+  try {
+    fireEvent.click(pageButton())
+    fireEvent.click(barButton())
+  } finally {
+    window.removeEventListener('hux:conflict-dialog-wanted', wanted)
+  }
+
+  expect(wanted).toHaveBeenCalledTimes(2)
+  const said = publishNotice({ kind: 'not-saved', why: 'stopped', stop: 'conflict' })
+  expect(said).toBe('Nothing was published. Choose which version to keep, then publish.')
+  await waitFor(() => expect(announcer()).toBe(said))
+  // Where publish notices show, once: the summary beside the page holds it.
+  expect(summary()?.textContent).toContain(said)
+  expect(screen.queryByRole('button', { name: 'Confirm Post' })).toBeNull()
+  expect(publishCalls(trpc)).toHaveLength(0)
 })
 
 test('an article switched to Post and not typed in is refused beside the composer: no save, no request, its body unchanged', async () => {

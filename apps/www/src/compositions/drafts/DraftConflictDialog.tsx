@@ -55,6 +55,8 @@ export interface ConflictDone {
   now: string
   /** Said once this draft's next save is confirmed, in place of `now` */
   afterSave?: string
+  /** The draft now shows the saved copy (a new editor), not this device's text */
+  replaced?: boolean
 }
 
 const TITLE_SELECTOR = '[data-component="conflict-title"]'
@@ -171,6 +173,7 @@ export function DraftConflictDialog({
   const handleUseSavedCopy = () => {
     void run('use-saved', () => session.replaceWithCopy(copyFromLoaded(copy), copy.updatedAt), {
       now: CONFLICT_COPY.done.useSaved,
+      replaced: true,
     })
   }
   // Step 1 (the copy's first save) is sent by this press alone; once it is saved, this version

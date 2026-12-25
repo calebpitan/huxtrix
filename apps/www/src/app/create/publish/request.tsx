@@ -15,6 +15,7 @@ import type { PublishField, PublishProblem } from '@hux/trpc'
 import { useTRPC, useTRPCClient } from '@hux/trpc/react'
 import { useQueryClient } from '@tanstack/react-query'
 
+import { wantConflictDialog } from '@/compositions/drafts/conflict-dialog-loader'
 import { removeFromDraftList } from '@/compositions/drafts/draft-list'
 import { markDraftPublished } from '@/compositions/drafts/published-drafts'
 import {
@@ -363,7 +364,14 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
 
   const requestPublish = useCallback(() => {
     const session = activeRef.current
-    if (!session || locks.isLocked(session) || isConflictStopped(session)) return
+    if (!session || locks.isLocked(session)) return
+    // Saving stopped at a newer saved copy: the conflict is answered first. Never silent: the
+    // dialog is asked for again (its code may have failed to load), and the notice says why.
+    if (isConflictStopped(session)) {
+      wantConflictDialog()
+      show(session, { kind: 'not-saved', why: 'stopped', stop: 'conflict' })
+      return
+    }
     const problems = localPublishProblems(session.draftRef.current, { spaces, spacesState: state })
     if (problems.length > 0) {
       show(session, { kind: 'refused', problems, local: true })
