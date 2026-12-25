@@ -2,6 +2,8 @@ import { render } from '@testing-library/react'
 
 import { expect, test, vi } from 'vitest'
 
+import { forgetDeletedDrafts, markDraftDeleted } from '@/compositions/drafts/deleted-drafts'
+
 import { EditorTestProvider } from '../../../../test/editor'
 import { mockNextNavigation, router, setNavigation } from '../../../../test/next-navigation'
 import { createTestTRPC } from '../../../../test/trpc'
@@ -54,4 +56,21 @@ test('an article the editor cannot open goes from its publish step back to its e
   expect(router.replace).toHaveBeenCalledExactlyOnceWith(`/create/${id}`)
   // Nothing of the form, only the provider's probe.
   expect(container.querySelectorAll('section, header, button')).toHaveLength(0)
+})
+
+test('the publish step of a draft this tab deleted leaves for the drafts page', () => {
+  markDraftDeleted(id)
+  setNavigation({ pathname: `/create/${id}/publish` })
+  const trpc = createTestTRPC()
+
+  const { container } = render(
+    <EditorTestProvider draft={{ type: 'article', title: 'T' }} draftId={id}>
+      <PublishStep />
+    </EditorTestProvider>,
+    { wrapper: trpc.wrapper },
+  )
+
+  expect(router.replace).toHaveBeenCalledExactlyOnceWith('/create/drafts')
+  expect(container.querySelectorAll('section, header, button')).toHaveLength(0)
+  forgetDeletedDrafts()
 })

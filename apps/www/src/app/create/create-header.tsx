@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef } from 'react'
 
+import { DraftsLink } from './DraftsLink'
 import { CreatePrimaryButton } from './create-primary-button'
 import { DraftStatus } from './draft-status'
 import { DraftTypeToggle } from './draft-type-toggle'
@@ -37,6 +38,7 @@ export function CreateHeader() {
     >
       <div className="flex w-full items-center gap-3 py-2">
         <DraftTypeToggle />
+        <DraftsLink />
 
         <div className="ms-auto flex min-w-0 items-center justify-end gap-3">
           <DraftStatus />

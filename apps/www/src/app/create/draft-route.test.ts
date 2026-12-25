@@ -88,6 +88,22 @@ describe('an id the page refuses before any call', () => {
       expect(state.request).toBeUndefined()
     },
   )
+
+  // `/create/drafts` is its own page. Next routes `/create/drafts/publish` by pattern to
+  // `[draftId]/publish` with `drafts` as the id, and `/create/Drafts` to `[draftId]`: neither is a
+  // ULID in any spelling, so both are the 404 page with no call, never a redirect to the list.
+  plain.for([
+    ['drafts', 'publish'],
+    ['Drafts', 'edit'],
+    ['Drafts', 'publish'],
+  ] as const)(
+    '/create/%s on the %s step is the 404 page, with no call',
+    async ([draftId, step]) => {
+      await expect(readDraftRoute(draftId)).resolves.toEqual({ kind: 'not-found' })
+      await expect(enterDraftRoute(draftId, step)).rejects.toThrow('404')
+      expect(state.request).toBeUndefined()
+    },
+  )
 })
 
 describe('an id in another spelling', () => {
