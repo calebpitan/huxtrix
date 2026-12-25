@@ -52,7 +52,7 @@ export function DeleteDraftDialog({
       description="This can’t be undone."
       onOpenChange={handleOpenChange}
       SwipeContentProps={{ className: 'rounded-t-4xl' }}
-      FloatContentProps={{ onCloseAutoFocus }}
+      onCloseAutoFocus={onCloseAutoFocus}
       activeDetent={0.5}
     >
       <div className={cn('flex flex-col gap-4 sm:gap-6', { 'mb-5': dialogType === 'swipe' })}>
