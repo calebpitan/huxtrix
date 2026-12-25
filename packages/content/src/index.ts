@@ -4,9 +4,11 @@
 
 export * from './code-languages'
 export * from './dates'
+export * from './excerpt'
 export * from './limits'
 export * from './reading'
 export * from './reserved'
+export * from './slug'
 export * from './tag'
 export * from './text'
 export * from './title'
