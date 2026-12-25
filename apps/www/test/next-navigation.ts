@@ -32,6 +32,12 @@ const BFCACHE_ID = 'test'
 export function setNavigation(next: { pathname?: string; search?: string }) {
   if (next.pathname !== undefined) state.pathname = next.pathname
   if (next.search !== undefined) state.search = new URLSearchParams(next.search)
+  // The window's location follows, as Next keeps them together; the entry's state stays.
+  if (typeof window !== 'undefined' && next.pathname !== undefined) {
+    if (window.location.pathname !== next.pathname) {
+      window.history.replaceState(window.history.state, '', next.pathname)
+    }
+  }
 }
 
 /** Called after every test by `test/setup-dom.ts`. */

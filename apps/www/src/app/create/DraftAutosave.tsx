@@ -22,6 +22,21 @@ import { addressCreatedDraft, markNewDraftEntry, readNewDraftMark } from './draf
  */
 export const SAVE_AFTER_LEAVE_MS = 60_000
 
+/** The part of the Navigation API used here; TypeScript's DOM types do not have it yet. */
+interface EntryChangeTarget {
+  addEventListener(type: 'currententrychange', listener: () => void): void
+  removeEventListener(type: 'currententrychange', listener: () => void): void
+}
+
+function navigationOf(win: Window): EntryChangeTarget | undefined {
+  if (!('navigation' in win)) return undefined
+  const navigation: unknown = win.navigation
+  if (typeof navigation !== 'object' || navigation === null) return undefined
+  if (!('addEventListener' in navigation) || !('removeEventListener' in navigation))
+    return undefined
+  return navigation as EntryChangeTarget
+}
+
 /** Turns saving on for the create layout's drafts, in the browser, while the layout is mounted. */
 export function DraftAutosave() {
   const store = useDraftStore()
@@ -31,7 +46,10 @@ export function DraftAutosave() {
   useEffect(() => {
     // The page's new draft, saved while the location was another entry (Back with the leave prompt
     // open: the guard restores the entry only when the author stays). Its entry is addressed when
-    // the location is that entry again: the one that records this draft's id.
+    // the location is that entry again: the one that records this draft's id. Not on `popstate`:
+    // the navigation guard stops every pop it holds or undoes before other listeners see it. The
+    // Navigation API's `currententrychange` fires for every traversal whatever a `popstate`
+    // listener does; where the browser has no Navigation API, the draft's next confirmed save.
     let unaddressed: { session: DraftSession; id: string } | null = null
     const addressWhenBack = () => {
       if (!unaddressed) return
@@ -42,13 +60,15 @@ export function DraftAutosave() {
       if (readNewDraftMark(window) !== unaddressed.id) return
       if (addressCreatedDraft(unaddressed.id, window)) unaddressed = null
     }
-    // After Next and the guard have handled the pop: the restored entry is current then.
-    let popTimer: ReturnType<typeof setTimeout> | undefined
-    const handlePopState = () => {
-      clearTimeout(popTimer)
-      popTimer = setTimeout(addressWhenBack, 0)
+    // After Next and the guard have handled the traversal: the restored entry is current then.
+    let entryTimer: ReturnType<typeof setTimeout> | undefined
+    const handleEntryChange = () => {
+      clearTimeout(entryTimer)
+      entryTimer = setTimeout(addressWhenBack, 0)
     }
-    window.addEventListener('popstate', handlePopState)
+    const navigation = navigationOf(window)
+    navigation?.addEventListener('currententrychange', handleEntryChange)
+    const unsubscribeSaved = store.subscribeSaved(addressWhenBack)
 
     const env = browserQueueEnv()
     const saving: DraftSaving = {
@@ -81,8 +101,9 @@ export function DraftAutosave() {
     document.addEventListener('visibilitychange', handleVisibilityChange)
 
     return () => {
-      window.removeEventListener('popstate', handlePopState)
-      clearTimeout(popTimer)
+      navigation?.removeEventListener('currententrychange', handleEntryChange)
+      unsubscribeSaved()
+      clearTimeout(entryTimer)
       window.removeEventListener('pagehide', handlePageHide)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
       store.disableSaving(SAVE_AFTER_LEAVE_MS)

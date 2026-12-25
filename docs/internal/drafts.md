@@ -602,8 +602,14 @@ Passing Next's keys through would skip Next's update, and the next router state 
 back. Only the session the page shows changes the address. The create routes build their links from
 the session's id when it has one (`createPaths(draftId ?? scopeKey)`). When the answer comes while
 the location is another entry (Back with the leave prompt open: the guard restores the entry only
-when the author stays), `DraftAutosave` keeps the id and addresses the entry on the next `popstate`
-whose entry records that id (`hux:newDraft`), never another entry.
+when the author stays), `DraftAutosave` keeps the id and addresses the entry once it is current
+again and records that id (`hux:newDraft`), never another entry. It learns that from the Navigation
+API's `currententrychange`, which every traversal fires; not from `popstate`, which
+`next-navigation-guard` stops (`stopImmediatePropagation`) for every pop it holds or undoes, ahead
+of any listener added after its provider. Where the browser has no Navigation API, it checks at each
+confirmed save of the draft (`store.subscribeSaved`). While the window is outside the create routes
+(the prompt open after Back), the new draft's scope keeps what it shows and acts on nothing: no
+start-over, no re-address, no router call.
 
 **Which session a route shows**
 ([`DraftRouteScope`](../../apps/www/src/app/create/DraftRouteScope.tsx), which every create page and
@@ -906,6 +912,9 @@ constraint's name.
   aside.
 - A draft whose body could not be opened is never saved, and the page offers no control that edits
   it.
+- In a browser without the Navigation API, a new draft whose first save was answered behind the
+  leave prompt (Back, then Close) keeps the address `/create` until its next confirmed save, which
+  moves it to `/create/<id>`.
 - A change made in the last seconds before leaving goes out after the leave and is retried for
   `SAVE_AFTER_LEAVE_MS` (a minute). If nothing gets through it is dropped: no prompt opened, because
   nothing had failed yet, and a new draft in that state is in nobody's list. The recovery copy (#73)

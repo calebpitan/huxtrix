@@ -1,6 +1,6 @@
 import { act, render } from '@testing-library/react'
 
-import { type MockInstance, afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { type MockInstance, afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { DraftScope } from '@/compositions/editor/DraftScope'
 import { TextEditorProvider } from '@/compositions/editor/TextEditorProvider'
@@ -131,33 +131,94 @@ test('the layout unmounts: unsaved drafts are sent at once, retried for the wind
   expect(session?.saveQueue).toBeNull()
 })
 
-test('saved while Back had left the entry (the leave prompt open): addressed once the entry is back, never another', async () => {
-  const { trpc } = renderAutosave()
-  act(() => {
-    heldStore().get(null)?.updateDraft({ title: 'Typed, then Back' })
+describe('saved while Back had left the entry (the leave prompt open)', () => {
+  /** The navigation guard's own listener: it stops every pop it holds or undoes, ahead of ours. */
+  const stopPop = (event: Event) => {
+    event.stopImmediatePropagation()
+  }
+  let navigation: EventTarget | undefined
+
+  beforeEach(() => {
+    window.addEventListener('popstate', stopPop)
   })
-  const entry: unknown = window.history.state
-  await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
-  const [save] = trpc.callsTo('draft.save')
-  const input = save?.input as { id: string }
 
-  // Back: the location is the previous entry while the prompt is open.
-  window.history.replaceState({ other: true }, '', '/')
-  await act(async () => {
-    save?.resolve({ status: 'applied', id: input.id, revision: 1 })
-    await vi.advanceTimersByTimeAsync(0)
+  afterEach(() => {
+    window.removeEventListener('popstate', stopPop)
+    if (navigation) {
+      Reflect.deleteProperty(window, 'navigation')
+      navigation = undefined
+    }
   })
-  expect(window.location.pathname).toBe('/')
 
-  // Another /create entry pops in first (it records no draft): left alone.
-  window.history.replaceState(null, '', '/create')
-  window.dispatchEvent(new PopStateEvent('popstate', { state: null }))
-  await act(() => vi.advanceTimersByTimeAsync(0))
-  expect(window.location.pathname).toBe('/create')
+  /** A browser with the Navigation API: only what the layout listens to. */
+  function withNavigationApi(): EventTarget {
+    const target = new EventTarget()
+    Object.defineProperty(window, 'navigation', { value: target, configurable: true })
+    navigation = target
+    return target
+  }
 
-  // The author stays: the guard restores the draft's entry.
-  window.history.replaceState(entry, '', '/create')
-  window.dispatchEvent(new PopStateEvent('popstate', { state: entry }))
-  await act(() => vi.advanceTimersByTimeAsync(0))
-  expect(window.location.pathname).toBe(`/create/${input.id}`)
+  /** Types, sends, and has the first save answered while the location is another entry. */
+  async function savedAwayFromTheEntry() {
+    const rendered = renderAutosave()
+    act(() => {
+      heldStore().get(null)?.updateDraft({ title: 'Typed, then Back' })
+    })
+    const entry: unknown = window.history.state
+    await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
+    const [save] = rendered.trpc.callsTo('draft.save')
+    const input = save?.input as { id: string }
+
+    // Back: the location is the previous entry while the prompt is open.
+    window.history.replaceState({ other: true }, '', '/')
+    window.dispatchEvent(new PopStateEvent('popstate', { state: { other: true } }))
+    await act(async () => {
+      save?.resolve({ status: 'applied', id: input.id, revision: 1 })
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(window.location.pathname).toBe('/')
+    return { ...rendered, entry, id: input.id }
+  }
+
+  /** The guard puts the entry back (`history.go`), its pop stopped before ours. */
+  function traverseTo(state: unknown, path: string, target?: EventTarget) {
+    window.history.replaceState(state, '', path)
+    window.dispatchEvent(new PopStateEvent('popstate', { state }))
+    target?.dispatchEvent(new Event('currententrychange'))
+  }
+
+  test("with the Navigation API: addressed when the draft's entry is current again, never another", async () => {
+    const target = withNavigationApi()
+    const { entry, id } = await savedAwayFromTheEntry()
+
+    // Another /create entry first (it records no draft): left alone.
+    traverseTo(null, '/create', target)
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(window.location.pathname).toBe('/create')
+
+    // The author stays: the guard restores the draft's entry.
+    traverseTo(entry, '/create', target)
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(window.location.pathname).toBe(`/create/${id}`)
+  })
+
+  test("without it: addressed at the draft's next confirmed save", async () => {
+    const { entry, id, trpc } = await savedAwayFromTheEntry()
+    traverseTo(entry, '/create')
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    // Nothing tells the page the entry is back.
+    expect(window.location.pathname).toBe('/create')
+
+    act(() => {
+      heldStore().get(null)?.updateDraft({ title: 'Typed, then Back, then more' })
+    })
+    await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
+    const next = trpc.callsTo('draft.save')[1]
+    const input = next?.input as { id: string }
+    await act(async () => {
+      next?.resolve({ status: 'applied', id: input.id, revision: 2 })
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(window.location.pathname).toBe(`/create/${id}`)
+  })
 })
