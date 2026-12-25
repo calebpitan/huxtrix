@@ -50,9 +50,8 @@ menu. It offers text, three sizes of heading, a bulleted, numbered or to-do list
 quote, and an equation, on its own line or inside a sentence. Insert in the pill offers the same,
 and also a divider, a picture, and a link. Turn into, beside it, changes the line you are on into
 text, a heading, one of the three lists, code, or a quote. Typing `---` or `___` at the start of an
-empty line makes a divider. Undo right after it turns the divider back into the line with the first
-two characters. A code block is a rounded panel with the language and a copy icon in its top corner.
-Copy copies the code.
+empty line makes a divider. Undo right after it brings the characters back. A code block is a
+rounded panel with the language and a copy icon in its top corner. Copy copies the code.
 
 Preview hides the chips and shows the title, the subtitle, and the writing. Pictures stay in the
 same frames, and a square still opens. The remove, add, and drag controls hide.

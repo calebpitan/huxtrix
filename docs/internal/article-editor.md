@@ -202,8 +202,12 @@ non-empty. Routes under `/create` stay inside the draft, so `/create/publish` do
   editor: a divider stands between top-level blocks, and in a code line (front matter and diffs
   start with `---`), a list item, a quote, or a heading the characters stay as typed. Plate's rule
   had no such check: it turned a heading into a divider, put one inside a quote, and swallowed the
-  characters in a list item or a code line. The typing and the rule are separate undo steps, so one
-  undo right after the divider gives back the paragraph with the first two characters.
+  characters in a list item or a code line. The third character goes in as ordinary typing, and the
+  conversion runs in `editor.tf.withNewBatch`, its own undo step after it. One undo right after the
+  divider gives back the line with all three characters and the cursor at its end, which is how an
+  author keeps a literal `---` line: the rule matches only the two characters before the one typed,
+  so typing on adds to the line. A second undo takes the characters away as any typing is undone,
+  and redo after the first makes the divider again.
   [`basic-blocks-kit.test.tsx`](../../apps/www/src/components/editor/plugins/basic-blocks-kit.test.tsx)
   types each case a character at a time.
 - **The menus share one transform module.** The slash menu used `transforms.ts`, written for the

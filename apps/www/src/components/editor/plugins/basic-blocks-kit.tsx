@@ -9,7 +9,7 @@ import {
   HorizontalRulePlugin,
 } from '@platejs/basic-nodes/react'
 
-import { KEYS, createBlockStartInputRule } from 'platejs'
+import { KEYS, RangeApi, createBlockStartInputRule } from 'platejs'
 import { ParagraphPlugin } from 'platejs/react'
 
 import { BlockquoteElement } from '@/components/ui/blockquote-node'
@@ -21,9 +21,13 @@ import { ParagraphElement } from '@/components/ui/paragraph-node'
  * `---` or `___` at the start of an empty line turns it into a divider, on the third character.
  *
  * Plate's own rule leaves the first two characters inside the divider, where they are not drawn
- * but are saved, and its `___` waits for a space. A divider stands only between top-level
- * blocks, so the rule fires only in a paragraph that is a direct child of the editor: never in a
- * code line (front matter and diffs start with `---`), a list item, a quote, or a heading.
+ * but are saved, and its `___` waits for a space. This one fires only on an empty top-level line,
+ * a paragraph that is a direct child of the editor: never in a code line (front matter and diffs
+ * start with `---`), a list item, a quote, or a heading.
+ *
+ * The third character goes in as ordinary typing, and the conversion is its own undo step after
+ * it. One undo gives back all three characters, which is how an author keeps a literal `---`
+ * line: the rule matches only two characters before the one typed, so typing on adds to it.
  */
 const dividerRule = (variant: '-' | '_') =>
   createBlockStartInputRule({
@@ -33,10 +37,15 @@ const dividerRule = (variant: '-' | '_') =>
       const entry = editor.api.block()
       return entry !== undefined && entry[1].length === 1 && entry[0].type === KEYS.p
     },
-    apply: ({ editor }, match) => {
-      editor.tf.delete({ at: match.range })
-      editor.tf.setNodes({ type: KEYS.hr })
-      editor.tf.insertNodes({ type: KEYS.p, children: [{ text: '' }] }, { select: true })
+    apply: ({ editor, insertText, options, text }, match) => {
+      insertText(text, options)
+      const typed = editor.selection
+      if (!typed) return true
+      editor.tf.withNewBatch(() => {
+        editor.tf.delete({ at: { anchor: RangeApi.start(match.range), focus: typed.focus } })
+        editor.tf.setNodes({ type: KEYS.hr })
+        editor.tf.insertNodes({ type: KEYS.p, children: [{ text: '' }] }, { select: true })
+      })
       return true
     },
   })

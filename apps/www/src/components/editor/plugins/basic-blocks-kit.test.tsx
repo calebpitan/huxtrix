@@ -42,6 +42,18 @@ function type(editor: PlateEditor, typed: string) {
   for (const character of typed) editor.tf.insertText(character)
 }
 
+/**
+ * Types as a person does, each character in its own tick. Operations applied in one tick are one
+ * undo step, so typing all three at once would undo to an empty line and prove nothing.
+ */
+async function typeInTicks(editor: PlateEditor, typed: string) {
+  for (const character of typed) {
+    editor.tf.insertText(character)
+    await Promise.resolve()
+    expect(editor.operations).toEqual([])
+  }
+}
+
 /** The node the insert menu's Divider makes. */
 function insertMenuDivider() {
   const divider = insertMenuGroups
@@ -78,28 +90,54 @@ describe('the divider shortcut on an empty line', () => {
     ])
   })
 
-  test.each(['---', '___'])(
-    'one undo after %j takes the divider away and gives back the characters before the last',
+  const cursorAt = (path: number[], offset: number) => ({
+    anchor: { path, offset },
+    focus: { path, offset },
+  })
+
+  test.each(SHORTCUTS)(
+    'one undo after %j takes the divider away and gives back all three characters',
     async (typed) => {
       const editor = editorAt([paragraph()], [0, 0])
-      // A person types each character in its own tick. Operations applied in one tick are one
-      // undo step, so typing all three at once would undo to an empty line.
-      for (const character of typed) {
-        editor.tf.insertText(character)
-        await Promise.resolve()
-        expect(editor.operations).toEqual([])
-      }
+      await typeInTicks(editor, typed)
       expect(editor.children[0]).toEqual({ type: 'hr', children: text() })
 
       editor.undo()
 
-      expect(editor.children).toEqual([paragraph(typed.slice(0, 2))])
-      expect(editor.selection).toEqual({
-        anchor: { path: [0, 0], offset: 2 },
-        focus: { path: [0, 0], offset: 2 },
-      })
+      expect(editor.children).toEqual([paragraph(typed)])
+      expect(editor.selection).toEqual(cursorAt([0, 0], typed.length))
     },
   )
+
+  test.each(SHORTCUTS)('after that undo, typing on adds to the %j line', async (typed) => {
+    const editor = editorAt([paragraph()], [0, 0])
+    await typeInTicks(editor, typed)
+    editor.undo()
+    await typeInTicks(editor, '-x')
+
+    expect(editor.children).toEqual([paragraph(`${typed}-x`)])
+  })
+
+  test.each(SHORTCUTS)('a second undo after %j takes the characters away', async (typed) => {
+    const editor = editorAt([paragraph()], [0, 0])
+    await typeInTicks(editor, typed)
+    editor.undo()
+    editor.undo()
+
+    expect(editor.children).toEqual([paragraph()])
+  })
+
+  test.each(SHORTCUTS)('redo after the undo makes the %j divider again', async (typed) => {
+    const editor = editorAt([paragraph()], [0, 0])
+    await typeInTicks(editor, typed)
+    const converted = structuredClone(editor.children)
+    editor.undo()
+    editor.redo()
+
+    expect(editor.children).toEqual(converted)
+    expect(editor.children[0]).toEqual({ type: 'hr', children: text() })
+    expect(editor.selection).toEqual(cursorAt([1, 0], 0))
+  })
 })
 
 describe('where the divider shortcut does not fire', () => {
