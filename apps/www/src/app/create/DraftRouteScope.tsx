@@ -9,6 +9,7 @@ import { useDraftStore } from '@/compositions/editor/TextEditorProvider'
 import type { DraftStore } from '@/compositions/editor/draft-store'
 import type { LoadedDraft } from '@/compositions/editor/loaded-draft'
 import { decideCopy, getSavedRevisions } from '@/compositions/editor/saved-revisions'
+import { useMounted } from '@/hooks/use-mounted'
 
 import { addressCreatedDraft, readNewDraftMark } from './draft-address'
 import { createPaths, createRouteOf } from './paths'
@@ -222,6 +223,13 @@ function copyDecisionKey(
   return holdsMoreThanCopy(store, draftId) ? 'load' : `${decision.kind}:${decision.delayMs}`
 }
 
+/** The decision a stored draft's scope loaded with, kept for the draft. */
+interface LoadedOnce {
+  draftId: string
+  decision: 'load' | 'load-and-reset'
+  revision: number
+}
+
 function subscribeRecord(listener: () => void) {
   return getSavedRevisions().subscribe(listener)
 }
@@ -249,18 +257,32 @@ function StoredDraftRouteScope({
   // The server renders the copy and hydration draws what it sent; the client's render then decides.
   // The session the hydrating render opened from this copy is not held (`holdsMoreThanCopy`): when a
   // newer copy comes, no scope is mounted on it, and `DraftStore.open` takes the newer one in.
-  const decision = useSyncExternalStore(
+  // The scope decides only until it loads: the first `load` or `load-and-reset` after hydration is
+  // kept for the draft, with the revision it loaded. From then on the record belongs to the save
+  // queue alone: no reset after a save, no read again, never nothing drawn.
+  const [loadedOnce, setLoadedOnce] = useState<LoadedOnce | null>(null)
+  const latched = loadedOnce?.draftId === draftId ? loadedOnce : null
+  const mounted = useMounted()
+  const live = useSyncExternalStore(
     subscribeRecord,
-    () => copyDecisionKey(store, draftId, revision, reads, lastAnswered),
+    () => (latched ? 'load' : copyDecisionKey(store, draftId, revision, reads, lastAnswered)),
     () => 'load',
   )
+  // Not on the hydrating render: it draws what the server sent, before the client has decided.
+  if (!latched && mounted && (live === 'load' || live === 'load-and-reset')) {
+    setLoadedOnce({ draftId, decision: live, revision })
+  }
+  const decision = latched ? latched.decision : live
+
+  useEffect(() => {
+    // Once, at the moment of loading: the bound passed or a newer copy came.
+    if (page && latched?.decision === 'load-and-reset') {
+      getSavedRevisions().reset(latched.draftId, latched.revision)
+    }
+  }, [latched, page])
 
   useEffect(() => {
     if (!page) return
-    if (decision === 'load-and-reset') {
-      getSavedRevisions().reset(draftId, revision)
-      return
-    }
     const [kind, delay] = decision.split(':')
     if (kind !== 'read-again' && kind !== 'await-answer') return
     const timer = setTimeout(() => {
@@ -273,7 +295,7 @@ function StoredDraftRouteScope({
       router.refresh()
     }, Number(delay))
     return () => clearTimeout(timer)
-  }, [decision, draftId, page, revision, router])
+  }, [decision, page, router])
 
   if (decision !== 'load' && decision !== 'load-and-reset') return null
   return (
