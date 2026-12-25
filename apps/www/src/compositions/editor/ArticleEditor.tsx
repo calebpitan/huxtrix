@@ -7,6 +7,8 @@ import { SUBTITLE_MAX_LENGTH, TITLE_MAX_LENGTH } from '@hux/content'
 import { TrailingBlockPlugin, Value } from 'platejs'
 import { Plate, TPlateEditor, usePlateEditor } from 'platejs/react'
 
+import { ImagePasteNote } from '@/components/editor/ImagePasteNote'
+import { cancelUploadsLeft, uploadIdsIn } from '@/components/editor/image-uploads-in'
 import { AutoformatKit } from '@/components/editor/plugins/autoformat-classic-kit'
 import { BasicNodesKit } from '@/components/editor/plugins/basic-nodes-kit'
 import { BlockPlaceholderKit } from '@/components/editor/plugins/block-placeholder-kit'
@@ -15,11 +17,13 @@ import { CodeBlockKit } from '@/components/editor/plugins/code-block-kit'
 import { DndKit } from '@/components/editor/plugins/dnd-kit'
 import { ExitBreakKit } from '@/components/editor/plugins/exit-break-kit'
 import { ImageKit } from '@/components/editor/plugins/image-kit'
+import { ImageSessionPlugin } from '@/components/editor/plugins/image-session-kit'
 import { LinkKit } from '@/components/editor/plugins/link-kit'
 import { ListKit } from '@/components/editor/plugins/list-classic-kit'
 import { MathKit } from '@/components/editor/plugins/math-kit'
 import { SlashKit } from '@/components/editor/plugins/slash-kit'
 import { SuggestionKit } from '@/components/editor/plugins/suggestion-kit'
+import { useImageSession } from '@/components/images/image-session'
 import { EditorContainer } from '@/components/ui/editor'
 import { useBreakpoint } from '@/hooks/use-breakpoint'
 import { cn } from '@/lib/utils'
@@ -85,11 +89,26 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
     plugins: ArticleEditorKit,
   })
 
+  // The editor's transforms (insert, drop, paste) read the draft's images from the plugin.
+  const imageSession = useImageSession()
+  useEffect(() => {
+    editor.setOption(ImageSessionPlugin, 'session', imageSession)
+  }, [editor, imageSession])
+
+  // The uploads the document shows: one that leaves it, by any edit, is canceled.
+  const shownUploadsRef = useRef<Set<string> | null>(null)
+  shownUploadsRef.current ??= uploadIdsIn(value)
+
   const handleChange = useCallback<NonNullable<ComponentProps<typeof Plate>['onChange']>>(
     ({ value }) => {
+      const shown = uploadIdsIn(value)
+      if (imageSession.images && shownUploadsRef.current) {
+        cancelUploadsLeft(shownUploadsRef.current, shown, imageSession.images)
+      }
+      shownUploadsRef.current = shown
       onChange?.(serializePlateBody(value))
     },
-    [onChange],
+    [imageSession.images, onChange],
   )
 
   const handleTitleChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
@@ -169,6 +188,7 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
               }
               data-editor-root={true}
             />
+            <ImagePasteNote />
           </div>
         </EditorContainer>
       </Plate>

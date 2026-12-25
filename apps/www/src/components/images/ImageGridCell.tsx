@@ -1,6 +1,6 @@
 'use client'
 
-import type { DragEvent, MouseEvent } from 'react'
+import type { DragEvent, MouseEvent, ReactNode } from 'react'
 
 import { X } from 'lucide-react'
 
@@ -12,8 +12,12 @@ const COMPACT_CELL = 120
 
 interface ImageGridCellProps {
   index: number
-  url: string
+  /** `null` for an image that cannot be drawn now: the cell stays, empty, and does not open */
+  url: string | null
   label: string
+  /** Drawn over the cell: the image's upload state */
+  overlay?: ReactNode
+  onLoad?: (index: number) => void
   size: number
   dragging: boolean
   dropTarget: boolean
@@ -29,6 +33,8 @@ export function ImageGridCell({
   index,
   url,
   label,
+  overlay,
+  onLoad,
   size,
   dragging,
   dropTarget,
@@ -61,17 +67,21 @@ export function ImageGridCell({
         onMouseDown={onDragStart ? undefined : (event) => event.preventDefault()}
         onDragStart={onDragStart && ((event) => onDragStart(event, index))}
         onDragEnd={onDragEnd}
-        onClick={() => onOpen(index)}
+        onClick={url === null ? undefined : () => onOpen(index)}
       >
-        {/* blob: URLs are session previews. next/image does not render them. */}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={url}
-          alt=""
-          draggable={false}
-          className="absolute inset-0 h-full w-full object-cover"
-        />
+        {url === null ? null : (
+          // Previews and the image host: next/image does not render a preview.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={url}
+            alt=""
+            draggable={false}
+            className="absolute inset-0 h-full w-full object-cover"
+            onLoad={onLoad && (() => onLoad(index))}
+          />
+        )}
       </button>
+      {overlay}
       {onRemove && (
         <Button
           type="button"
@@ -81,7 +91,7 @@ export function ImageGridCell({
             'bg-background/80 absolute rounded-full',
             compact ? 'right-0.5 top-0.5 size-6' : 'right-1 top-1',
           )}
-          aria-label="Remove image"
+          aria-label={`Remove ${label.charAt(0).toLowerCase()}${label.slice(1)}`}
           onMouseDown={(event) => event.stopPropagation()}
           onClick={handleRemove}
         >

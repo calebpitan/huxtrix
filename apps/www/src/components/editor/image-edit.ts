@@ -1,38 +1,24 @@
-import { KEYS, NodeApi, type Path, type TImageElement } from 'platejs'
+import { NodeApi, type Path } from 'platejs'
 import type { PlateEditor } from 'platejs/react'
 
-import { createPreview, releasePreview } from '@/components/images/previews'
+import { isImageNode } from './image-ref'
+import { insertImageUploads } from './insert-image'
 
-function imageUrl(editor: PlateEditor, path: Path) {
-  const node = NodeApi.get(editor, path)
-  if (!node || !('url' in node) || typeof node.url !== 'string') return null
-  return node.url
-}
-
+/**
+ * Removes an image node: an ordinary, saved edit, so undo brings it back, showing whatever its
+ * upload is then. The article editor cancels an upload once no node shows it.
+ */
 export function removeImage(editor: PlateEditor, path: Path) {
-  const url = imageUrl(editor, path)
-  if (url === null) return
+  if (!isImageNode(NodeApi.get(editor, path))) return
   editor.tf.removeNodes({ at: path, voids: true })
-  releasePreview(url)
 }
 
+/** Uploads `files` and inserts their nodes right after the image at `after`, in picker order */
 export function insertImagesAfter(editor: PlateEditor, after: Path, files: File[]) {
-  const images = files.filter((file) => file.type.startsWith('image/'))
-  if (images.length === 0 || after.length === 0) return
-
+  if (after.length === 0) return
   const parent = after.slice(0, -1)
-  const start = (after[after.length - 1] ?? 0) + 1
-
-  editor.tf.withoutNormalizing(() => {
-    images.forEach((file, offset) => {
-      const node: TImageElement = {
-        type: KEYS.img,
-        url: createPreview(file).url,
-        children: [{ text: '' }],
-      }
-      editor.tf.insertNodes(node, { at: [...parent, start + offset], select: false })
-    })
-  })
+  const next = (after[after.length - 1] ?? 0) + 1
+  insertImageUploads(editor, files, { at: [...parent, next] })
 }
 
 export function moveImage(editor: PlateEditor, from: Path, to: Path) {

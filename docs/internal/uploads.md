@@ -416,6 +416,12 @@ added."). Remove takes the reference out, cancels its upload when no other tile 
 focus to the next tile's Remove. Every picker's `accept` is `IMAGE_ACCEPT`, built from
 `IMAGE_TYPES`.
 
+**The body's images.** An article's image node holds `{ assetId }` or `{ uploadId }` and nothing
+else. Every way in (the pickers, a drop, a paste of files) calls `insertImageUploads`, which starts
+one upload per file; a pasted fragment keeps a reference only when `dropsOnPaste` lets it, and never
+its `url`. The article editor cancels an upload once no node shows it, on any edit. See
+[Article editor](article-editor.md).
+
 **The transport.** [`transport.ts`](../../apps/www/src/lib/uploads/transport.ts) makes the three
 calls. `createUpload` and `confirm` go through `createUploadClient()` from `@hux/trpc/react`
 ([`links.ts`](../../packages/trpc/src/react/links.ts)): an `httpLink`, one request per call and

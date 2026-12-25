@@ -30,20 +30,27 @@ Tech. While the list of spaces loads, opening the chip says “Loading spaces…
 space is not known yet reads “Loading space…”. If the list cannot be loaded, the menu says “Couldn't
 load spaces.” and offers Try again.
 
-Add cover picks an image from your computer and shows it on the chip. Choose the image again to
-replace it, or remove it. Reloading the page clears the image. It is not uploaded.
+Add cover picks an image from your computer and uploads it. The chip shows the picture with a line
+that fills as it uploads, then "Processing…". If it fails, the chip says why, with Retry when trying
+again can help. Choose another image to replace it: the earlier cover stays until the new one is
+ready. Remove takes it off.
 
 Pictures you attached on a short post show in the writing after you turn that post into an article.
-They sit after the paragraph, in one grid. Image in the insert menu also picks pictures from your
-computer, and you can pick several at once. One picture sits in a 4:3 frame with a light fill behind
-it, and the whole picture stays visible. Pictures that follow each other share that same frame as
-squares. The frame stays the same size as you add more, and the squares get smaller, down to a small
-limit. Past that, the frame scrolls. While you are writing, each picture has a remove button, and
-the frame has a button to add more from your computer. Those join the same group. In a grid, drag a
-square onto another to change their order. Click a square to open it. A drag does not open it.
-Swipe, the arrow keys, or the arrows on either side move through the pictures in that group. Escape,
-the dark area, or Close dismisses it. A paragraph between pictures shows each one in its own frame.
-Reloading the page clears them. They are not uploaded.
+They sit after your writing, in one grid. Image in the insert menu or in the / menu picks pictures
+from your computer, and you can pick several at once. You can also drop picture files on the writing
+or paste them. Each one uploads, with its progress over it, and says why if it fails, with Retry
+when that can help. Pictures copied from a web page are not added: their text is, and a note says
+"Images from links can't be added. Upload the file instead." A picture from before uploads says
+"This image isn't uploaded and won't be kept." Remove it, and add the file again. One picture sits
+in a 4:3 frame with a light fill behind it, and the whole picture stays visible. Pictures that
+follow each other share that same frame as squares. The frame stays the same size as you add more,
+and the squares get smaller, down to a small limit. Past that, the frame scrolls. While you are
+writing, each picture has a remove button, and the frame has a button to add more from your
+computer. Those join the same group. In a grid, drag a square onto another to change their order.
+Click a square to open it. A drag does not open it. Swipe, the arrow keys, or the arrows on either
+side move through the pictures in that group. Escape, the dark area, or Close dismisses it. A
+paragraph between pictures shows each one in its own frame. Removing a picture that is still
+uploading stops its upload. Undo brings it back, stopped, with Retry.
 
 An empty line reads “Type / to insert a heading, image, code block…”. Typing / opens the insert
 menu. A code block is a rounded panel with the language and a copy icon in its top corner. Copy
@@ -111,8 +118,8 @@ nothing you do there can change the draft. Its publish page takes you back to th
 
 ## Limits
 
-Save draft and Post do not store the article. The cover image is not stored either. Pictures in the
-writing are not stored either. Choosing Post opens the short post composer. This side panel is
-replaced by the short post panel on a wide window. The publish page is described in
-[Publish](publish.md). Nothing is saved on its own. Drafts are not listed. On a narrow window the
-panel is hidden.
+Save draft and Post do not store the article. A draft that was never saved cannot upload its cover
+or pictures yet: each one says "Save the draft, then retry to upload this image." Pictures have no
+alt text or caption. Choosing Post opens the short post composer. This side panel is replaced by the
+short post panel on a wide window. The publish page is described in [Publish](publish.md). Nothing
+is saved on its own. Drafts are not listed. On a narrow window the panel is hidden.

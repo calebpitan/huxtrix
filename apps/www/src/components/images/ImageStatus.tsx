@@ -132,7 +132,7 @@ function statusBody(
     case 'canceled':
       return (
         <>
-          {compact ? null : <p>{IMAGE_STATUS_TEXT.canceled}</p>}
+          {compact ? null : <p role="status">{IMAGE_STATUS_TEXT.canceled}</p>}
           {retry}
         </>
       )
