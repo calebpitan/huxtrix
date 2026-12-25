@@ -1,5 +1,6 @@
 import { type Descendant, KEYS, type TElement, type TImageElement, type Value } from 'platejs'
 
+import { type DraftBody, draftBodyNodes } from '@/compositions/editor/draft-body'
 import { platePlainText } from '@/compositions/editor/draft-text'
 
 const EMPTY_POST_VALUE: Value = [{ type: 'p', children: [{ text: '' }] }]
@@ -30,17 +31,9 @@ function inlinesFrom(node: Descendant): Descendant[] {
   return node.children.flatMap((child) => inlinesFrom(child))
 }
 
-export function postParagraphValue(body: string): Value {
-  if (!body) return EMPTY_POST_VALUE
-
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(body) as unknown
-  } catch {
-    return EMPTY_POST_VALUE
-  }
-
-  if (!Array.isArray(parsed)) return EMPTY_POST_VALUE
+export function postParagraphValue(body: DraftBody): Value {
+  const parsed = draftBodyNodes(body)
+  if (!parsed) return EMPTY_POST_VALUE
 
   let first: Value | null = null
   for (const node of parsed) {
@@ -53,7 +46,7 @@ export function postParagraphValue(body: string): Value {
   return first ?? EMPTY_POST_VALUE
 }
 
-export function articleBodyFromPost(body: string, media: string[]): string {
+export function articleBodyFromPost(body: DraftBody, media: string[]): string {
   const paragraph = postParagraphValue(body)[0]
   const images: TImageElement[] = media.map((url) => ({
     type: KEYS.img,
@@ -65,9 +58,18 @@ export function articleBodyFromPost(body: string, media: string[]): string {
   return JSON.stringify(value)
 }
 
-export function serializePostBody(value: Value): string {
+/**
+ * The post's body as the draft holds it: its one paragraph, as nodes. The children are the
+ * editor's own (by reference): nothing is copied or serialised on a change of the text.
+ */
+export function postBodyNodes(value: Value): Value {
   const paragraph = value.find((node) => node.type === 'p')
-  const stored: Value = [{ type: 'p', children: paragraph?.children ?? [{ text: '' }] }]
+  return [{ type: 'p', children: paragraph?.children ?? [{ text: '' }] }]
+}
+
+/** The post's body as JSON, `''` when it holds no text. For tests and one-off readers only. */
+export function serializePostBody(value: Value): string {
+  const stored = postBodyNodes(value)
   if (platePlainText(stored).trim().length === 0) return ''
   return JSON.stringify(stored)
 }

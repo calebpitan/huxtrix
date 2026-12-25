@@ -7,6 +7,7 @@ import { ArticleEditor } from '@/compositions/editor/ArticleEditor'
 
 import { DraftBodyUnreadable, useDraftOpenable } from './DraftBodyUnreadable'
 import { SaveAlert } from './SaveAlert'
+import { SaveAnnouncer } from './SaveAnnouncer'
 import { CreateHeader } from './create-header'
 import { PostComposer } from './post-composer/composer'
 
@@ -34,6 +35,7 @@ export function PostCreator() {
     <div className="mx-auto flex h-full min-h-0 w-full max-w-4xl flex-col">
       <CreateHeader />
       <SaveAlert />
+      <SaveAnnouncer />
       <div className="min-h-0 flex-1">
         {editor.draft.type === 'post' ? (
           <PostComposer />
