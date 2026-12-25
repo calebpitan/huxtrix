@@ -1,6 +1,8 @@
-import { type Descendant, KEYS, type TElement, type TImageElement, type Value } from 'platejs'
+import { type Descendant, KEYS, type TElement, type Value } from 'platejs'
 
+import { imageNodeOf } from '@/components/editor/image-ref'
 import { platePlainText } from '@/compositions/editor/draft-text'
+import type { ImageRef } from '@/lib/uploads/images'
 
 const EMPTY_POST_VALUE: Value = [{ type: 'p', children: [{ text: '' }] }]
 
@@ -53,13 +55,9 @@ export function postParagraphValue(body: string): Value {
   return first ?? EMPTY_POST_VALUE
 }
 
-export function articleBodyFromPost(body: string, media: string[]): string {
+export function articleBodyFromPost(body: string, media: readonly ImageRef[]): string {
   const paragraph = postParagraphValue(body)[0]
-  const images: TImageElement[] = media.map((url) => ({
-    type: KEYS.img,
-    url,
-    children: [{ text: '' }],
-  }))
+  const images = media.map(imageNodeOf)
   const value: Value = [paragraph, ...images]
   if (platePlainText(value).trim().length === 0 && images.length === 0) return ''
   return JSON.stringify(value)

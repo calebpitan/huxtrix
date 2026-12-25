@@ -2,6 +2,8 @@
 
 import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 
+import { type ImageSession, ImageSessionContext } from '@/components/images/image-session'
+
 import {
   TextEditorContext,
   type TextEditorContextType,
@@ -93,5 +95,16 @@ function DraftScopeSession({ draftId, loaded, initial, page = false, children }:
     [controller, draftId, session, snapshot],
   )
 
-  return <TextEditorContext value={value}>{children}</TextEditorContext>
+  // Built the first time a scope of the draft renders; the layout's unmount ends them.
+  const images = session.images
+  const imageSession = useMemo<ImageSession>(
+    () => ({ images, canAdd: images !== null && snapshot.bodyIssue === null }),
+    [images, snapshot.bodyIssue],
+  )
+
+  return (
+    <TextEditorContext value={value}>
+      <ImageSessionContext value={imageSession}>{children}</ImageSessionContext>
+    </TextEditorContext>
+  )
 }

@@ -1,47 +1,51 @@
 'use client'
 
-import { type ChangeEvent, useRef } from 'react'
+import { type ChangeEvent, useRef, useState } from 'react'
+
+import { MEDIA_LIMIT } from '@hux/content'
 
 import { ImageIcon } from 'lucide-react'
 
-import { createPreview } from '@/components/images/previews'
+import { IMAGE_ACCEPT } from '@/components/images/accept'
+import { useImageSession } from '@/components/images/image-session'
 import { Button } from '@/components/ui/button'
-import { useTextEditor } from '@/compositions/editor'
+import { useTextEditor } from '@/compositions/editor/TextEditorProvider'
 
-const postMediaLimit = 10
+import { galleryAfterAdding } from './gallery'
+
+/** What the author reads when the picker held more images than the gallery has room for */
+export function galleryFullNote(skipped: number): string {
+  return `A post holds up to ${MEDIA_LIMIT} images. ${skipped} ${skipped === 1 ? "wasn't" : "weren't"} added.`
+}
 
 export function PostImageButton() {
   const inputRef = useRef<HTMLInputElement>(null)
-  const { draft, updateDraft } = useTextEditor()
-  const full = draft.media.length >= postMediaLimit
-
-  function choose(files: FileList | undefined) {
-    const room = postMediaLimit - draft.media.length
-    if (!files || room <= 0) return
-
-    const urls: string[] = []
-    for (const file of files) {
-      if (urls.length >= room) break
-      if (!file.type.startsWith('image/')) continue
-      urls.push(createPreview(file).url)
-    }
-    if (urls.length === 0) return
-    updateDraft({ media: [...draft.media, ...urls] })
-  }
+  const { draft, draftRef, updateDraft } = useTextEditor()
+  const { images, canAdd } = useImageSession()
+  // Images still uploading, and failed ones not removed, hold their place in the 10.
+  const full = draft.media.length >= MEDIA_LIMIT
+  const [skipped, setSkipped] = useState(0)
 
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
-    choose(event.target.files ?? undefined)
+    const files = [...(event.target.files ?? [])]
     event.target.value = ''
+    if (!images) return
+    const media = galleryAfterAdding(draftRef.current.media, files, images)
+    setSkipped(files.length - (media.length - draftRef.current.media.length))
+    updateDraft({ media })
   }
+
+  if (!canAdd) return null
 
   return (
     <>
       <input
         ref={inputRef}
         type="file"
-        accept="image/*"
+        accept={IMAGE_ACCEPT}
         multiple
         className="sr-only"
+        tabIndex={-1}
         disabled={full}
         onChange={handleChange}
       />
@@ -56,6 +60,9 @@ export function PostImageButton() {
       >
         <ImageIcon />
       </Button>
+      <span role="status" className="text-muted-foreground text-xs">
+        {skipped > 0 ? galleryFullNote(skipped) : null}
+      </span>
     </>
   )
 }

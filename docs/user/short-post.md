@@ -17,8 +17,9 @@ The post is one paragraph. Pressing Enter starts a new line in that paragraph. Y
 code, add a link, or attach pictures from your computer. You can pick several at once, and you can
 add more later, up to 10. Each picture shows on the card and in the feed preview. One picture is
 wide. Two, three, or four sit in a grid. Five or more slide sideways, and the next one stays partly
-in view. You can remove a picture while you are editing. Reloading the page clears them. They are
-not uploaded.
+in view. Each one uploads as soon as you pick it, with a bar, then "Processing…". If one fails, it
+says why, and offers Retry when trying again can help. You can remove a picture while you are
+editing, and that stops its upload. Pictures still uploading count toward the 10.
 
 A ring beside the text counts toward 280. An emoji counts as one. A web address counts in full. Past
 280 the ring and the count change color. Post still asks “Post this?”. Confirming posts and leaves
@@ -46,7 +47,8 @@ On a narrow window the right side is hidden. The card stays. The top bar is Canc
 
 ## Limits
 
-Save draft and Post do not store the post. The pictures are not stored either. A post holds at
-most 10. The post cannot hold a heading or a code block until you turn it into an article. Switching
-back to Post and changing the text drops the pictures that moved into the article. On a narrow
-window there is no feed preview and no Preview button. Nothing is saved on its own.
+Save draft and Post do not store the post. A draft that was never saved cannot upload its pictures
+yet: each one says "Save the draft, then retry to upload this image." A post holds at most 10. The
+post cannot hold a heading or a code block until you turn it into an article. Switching back to Post
+and changing the text drops the pictures that moved into the article. On a narrow window there is no
+feed preview and no Preview button. Nothing is saved on its own.

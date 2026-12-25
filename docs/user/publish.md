@@ -16,8 +16,11 @@ The page asks where the article appears.
 - Space is required. The choices are Tech, Food, DIY, Productivity, Home, Life, and Maths & Science.
   The one you pick is filled and shows a check. While the spaces load, grey pills stand in for them.
   If they cannot be loaded, the page says “Couldn't load spaces.” and offers Try again.
-- Cover image is optional. You can drop a picture or browse for one. It shows in the box. You can
-  replace it or remove it. Reloading the page clears it. It is not uploaded. 16:9 works best.
+- Cover image is optional. You can drop a picture or browse for one: a JPEG, PNG, WebP, or GIF of up
+  to 10 MB. It shows in the box at once, with a bar while it uploads and "Processing…" after. If it
+  fails, the box says why, and offers Retry when trying again can help. You can replace it or remove
+  it. While a new picture uploads, your draft keeps the old one; removing a new picture that failed
+  brings the old one back. 16:9 works best.
 - Tags take up to five. As you type, the field suggests tags that start with what you typed, and you
   can create one that is not in the list. Press space to finish a tag as you typed it. Press Enter
   to add the highlighted row, which is the top suggestion unless you moved to another row. A tag is
@@ -53,6 +56,6 @@ There is no control for sharing the article as a highlight.
 
 ## Limits
 
-Save draft and Publish do not store the article. The cover is not stored either. The chosen time is
-not sent to a scheduler. On a narrow window there is no feed card, and Save draft stays on the wide
-header.
+Save draft and Publish do not store the article. A cover uploads, but a draft that was never saved
+waits: its cover says "Save the draft, then retry to upload this image." The chosen time is not sent
+to a scheduler. On a narrow window there is no feed card, and Save draft stays on the wide header.

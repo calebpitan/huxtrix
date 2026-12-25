@@ -182,3 +182,110 @@ test('a lazy copy is read only when the store uses it', () => {
   expect(same).not.toHaveBeenCalled()
   expect(store.open(ID).getSnapshot().draft.title).toBe('First')
 })
+
+describe("a session's images", () => {
+  function fakeImages() {
+    return {
+      add: vi.fn(),
+      resolve: vi.fn(),
+      savedRef: vi.fn(),
+      dropsOnPaste: vi.fn(),
+      retry: vi.fn(),
+      cancel: vi.fn(),
+      imageLoaded: vi.fn(),
+      setListing: vi.fn(),
+      subscribe: vi.fn(),
+      version: vi.fn(),
+      dispose: vi.fn(),
+    }
+  }
+
+  test('are built on first use, with the listing of the copy, once', () => {
+    const built: unknown[] = []
+    const store = new DraftStore(({ listing }) => {
+      built.push(listing)
+      return fakeImages()
+    })
+    const listing = { images: [], complete: false }
+    const session = store.open(ID, { ...copy({}, 2), images: listing })
+
+    expect(built).toHaveLength(0)
+    expect(session.images).toBe(session.images)
+    expect(built).toEqual([listing])
+  })
+
+  test('a new draft holds no stored image; a copy without a listing knows none', () => {
+    const listings: unknown[] = []
+    const store = new DraftStore(({ listing }) => {
+      listings.push(listing)
+      return fakeImages()
+    })
+    void store.open(null).images
+    void store.open(ID, copy({}, 1)).images
+    expect(listings).toEqual([{ images: [], complete: true }, null])
+  })
+
+  test('an upload that becomes ready counts as a change of the body', () => {
+    let ready: () => void = () => undefined
+    const store = new DraftStore(({ onBodyChanged }) => {
+      ready = onBodyChanged
+      return fakeImages()
+    })
+    const session = store.open(ID, copy({}, 1))
+    void session.images
+    const listener = vi.fn()
+    session.subscribe(listener)
+
+    ready()
+
+    expect(session.getSnapshot().readyImages).toBe(1)
+    expect(listener).toHaveBeenCalledTimes(1)
+  })
+
+  test("the store ends every session's uploads, and a later use builds new ones", () => {
+    const made: ReturnType<typeof fakeImages>[] = []
+    const store = new DraftStore(() => {
+      const images = fakeImages()
+      made.push(images)
+      return images
+    })
+    const session = store.open(ID, copy({}, 1))
+    const first = session.images
+
+    store.dispose()
+
+    expect(made[0]?.dispose).toHaveBeenCalledTimes(1)
+    expect(session.images).not.toBe(first)
+    expect(made).toHaveLength(2)
+  })
+
+  test('a newer copy loaded in place hands its listing to the images', () => {
+    const images = fakeImages()
+    const store = new DraftStore(() => images)
+    const session = leftSession(store, copy({}, 1))
+    void session.images
+    const listing = { images: [], complete: true }
+
+    store.open(ID, { ...copy({}, 2), images: listing })
+
+    expect(images.setListing).toHaveBeenCalledWith(listing)
+  })
+
+  test('without a factory a session has no images', () => {
+    expect(new DraftStore().open(ID).images).toBeNull()
+  })
+})
+
+describe('the cover and the gallery compare by reference', () => {
+  test('the same ids are equal; an asset and an upload never are', () => {
+    const store = new DraftStore()
+    const session = store.open(ID, copy({ cover: { assetId: 'A' }, media: [{ assetId: 'M' }] }, 1))
+    expect(session.hasUnsavedChanges).toBe(false)
+
+    session.updateDraft({ cover: { assetId: 'A' }, media: [{ assetId: 'M' }] })
+    expect(session.hasUnsavedChanges).toBe(false)
+
+    session.updateDraft({ cover: { uploadId: 'A', replaces: null } })
+    expect(session.hasUnsavedChanges).toBe(true)
+  })
+})

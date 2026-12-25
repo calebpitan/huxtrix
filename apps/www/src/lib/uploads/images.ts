@@ -53,6 +53,11 @@ export interface SessionImages {
   imageLoaded(uploadId: string): void
   setListing(listing: ImageListing | null): void
   subscribe(listener: () => void): () => void
+  /**
+   * A number that changes whenever anything `resolve` answers may have changed: the snapshot for
+   * `useSyncExternalStore`, since `resolve` builds a new object on every call.
+   */
+  version(): number
   dispose(): void
 }
 
@@ -75,7 +80,9 @@ export function createSessionImages(options: SessionImagesOptions): SessionImage
   let listing = options.listing
   let listed = indexOf(listing)
 
+  let version = 0
   const notify = () => {
+    version += 1
     for (const listener of [...listeners]) listener()
   }
 
@@ -140,6 +147,7 @@ export function createSessionImages(options: SessionImagesOptions): SessionImage
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
+    version: () => version,
     dispose() {
       stopUploads()
       listeners.clear()

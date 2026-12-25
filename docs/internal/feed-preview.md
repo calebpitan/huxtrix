@@ -15,9 +15,10 @@ on a short post, makes the excerpt the body text. `media`, when it has items, us
 [`PostMediaGallery`](../../apps/www/src/compositions/card/PostMediaGallery.tsx): one image is full
 width at 4:3, two to four sit in a two-column grid of squares, and five or more scroll sideways.
 That gallery replaces `coverUrl`. `coverUrl` is one 16:9 image, used when `media` is empty or
-absent. An empty cover renders no image. The three action buttons use the same classes as the home
-card and show no counts. The footer is `inert`. The overflow menu lists Share, Copy link, and
-Report, and those items do nothing.
+absent. The card takes addresses: its callers resolve the draft's references first and pass only the
+images that can be drawn now. An empty cover renders no image. The three action buttons use the same
+classes as the home card and show no counts. The footer is `inert`. The overflow menu lists Share,
+Copy link, and Report, and those items do nothing.
 
 [`PostCard`](../../apps/www/src/compositions/card/Post.tsx) is only the home feed card: full-bleed,
 the lorem paragraph after `summary`, and `media` through
@@ -46,12 +47,13 @@ characters of `author.name`.
 - **The preview is its own component.** The home card and the compact card are different layouts. A
   `preview` flag on `PostCard` kept both in one return and made the feed props carry space and
   cover. `FeedPreviewCard` owns the compact card. `PostCard` stays the home card.
-- **The cover is a plain image.** `coverUrl` is a session `blob:` URL. `PostImage` uses
-  `next/image`, which does not render those URLs. The preview uses `img`. The feed still uses
-  `PostImage`. A short-post gallery uses the same `img`, because those URLs are blobs too.
-- **A gallery replaces the cover.** The short-post aside passes `draft.media`. When that list has
-  items, the card shows the gallery and leaves `coverUrl` out. The publish aside passes only
-  `coverUrl`, so an article cover stays one 16:9 image.
+- **The cover is a plain image.** `coverUrl` is a preview made in this tab while the cover uploads,
+  or the image host's address once it is ready. `PostImage` uses `next/image`, which does not render
+  a preview. The preview uses `img`. The feed still uses `PostImage`. A short-post gallery uses the
+  same `img`, for the same reason.
+- **A gallery replaces the cover.** The short-post aside passes the gallery's drawable images. When
+  that list has items, the card shows the gallery and leaves `coverUrl` out. The publish aside
+  passes only `coverUrl`, so an article cover stays one 16:9 image.
 - **Preview actions are inert without `disabled`.** `disabled` fades a button to half opacity. The
   footer uses `inert`, so Works for me, Bookmark, and Reward stay at full color and cannot be
   activated. Counts stay off the preview. The overflow items have no handlers.

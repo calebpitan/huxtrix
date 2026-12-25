@@ -172,8 +172,10 @@ describe('the listing', () => {
     const { images } = setup(null)
     const heard = vi.fn()
     images.subscribe(heard)
+    const before = images.version()
     images.setListing({ images: [stored('b')], complete: true })
     expect(heard).toHaveBeenCalled()
+    expect(images.version()).not.toBe(before)
     expect(images.resolve({ assetId: 'b' })).toMatchObject({ phase: 'stored' })
     expect(images.resolve({ assetId: 'c' })).toMatchObject({ phase: 'missing' })
 

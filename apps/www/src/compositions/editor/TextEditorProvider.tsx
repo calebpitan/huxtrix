@@ -1,6 +1,6 @@
 'use client'
 
-import { type RefObject, createContext, use, useState } from 'react'
+import { type RefObject, createContext, use, useEffect, useState } from 'react'
 
 import {
   type Draft,
@@ -13,6 +13,7 @@ import {
   draftEditorId,
   initialDraft,
 } from './draft-store'
+import { type ImageUploadDeps, browserUploadDeps, sessionImagesFactory } from './session-images'
 
 export type { Draft, DraftKey, DraftType, DraftVisibility, EditorMode } from './draft-store'
 
@@ -131,6 +132,8 @@ export function useActiveSessionRef(): ActiveSessionRef {
 }
 
 interface TextEditorProviderProps {
+  /** What image uploads are sent with; the browser's own when left out. Read on first use. */
+  uploads?: () => ImageUploadDeps
   children: React.ReactNode
 }
 
@@ -138,12 +141,15 @@ interface TextEditorProviderProps {
  * Holds every draft the create routes open while the create layout stays mounted, and the
  * controller. A route reads a draft through `DraftScope`.
  */
-export function TextEditorProvider({ children }: TextEditorProviderProps) {
+export function TextEditorProvider({
+  uploads = browserUploadDeps,
+  children,
+}: TextEditorProviderProps) {
   const [value] = useState<TextEditorProviderContextType>(() => {
     const activeRef: ActiveSessionRef = { current: null }
     return {
       controller: new TextEditorController(),
-      store: new DraftStore(),
+      store: new DraftStore(sessionImagesFactory(uploads)),
       activeRef,
       activeDraftRef: {
         get current() {
@@ -152,6 +158,10 @@ export function TextEditorProvider({ children }: TextEditorProviderProps) {
       },
     }
   })
+
+  // Uploads end with the layout: every PUT is aborted and every preview released. A session used
+  // again after this (strict mode mounts twice) builds new images.
+  useEffect(() => () => value.store.dispose(), [value])
 
   return <TextEditorProviderContext value={value}>{children}</TextEditorProviderContext>
 }

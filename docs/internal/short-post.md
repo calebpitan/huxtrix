@@ -41,14 +41,22 @@ typing cannot change its width. The count uses the mono face.
 [`actions.tsx`](../../apps/www/src/app/create/post-composer/actions.tsx) is image, code, and link.
 Those buttons hide while the text is read-only. Code toggles the `code` mark. Link opens the
 existing floating link editor. Both use `Button`.
-[`image-button.tsx`](../../apps/www/src/app/create/post-composer/image-button.tsx) appends session
-`blob:` URLs on `draft.media`, up to 10. The file input accepts several images at once, in picker
-order. Files that are not images are skipped, and files past 10 are ignored. At 10 the button is
-disabled. [`image-preview.tsx`](../../apps/www/src/app/create/post-composer/image-preview.tsx) shows
-them through [`PostMediaGallery`](../../apps/www/src/compositions/card/PostMediaGallery.tsx). One
-image is full width at 4:3. Two to four sit in a two-column grid of squares. Five or more scroll
-sideways: each slide is about three quarters of the width, at 4:3, and snaps to its start. While
-editing, each image has a remove control that revokes that blob. Nothing is uploaded.
+[`image-button.tsx`](../../apps/www/src/app/create/post-composer/image-button.tsx) uploads each
+picked file and appends its `{ uploadId }` to `draft.media`, up to `MEDIA_LIMIT` (10). The file
+input takes several images at once, in picker order, and offers only the types the server takes. A
+file that is not an image is still added and fails at the browser's check, with Remove. Files past
+10 are not uploaded, and a polite note says how many. Images still uploading, and failed ones not
+removed, count toward the 10. At 10 the button is disabled. A draft whose body could not be opened
+shows no button.
+[`image-preview.tsx`](../../apps/www/src/app/create/post-composer/image-preview.tsx) shows them
+through [`PostMediaGallery`](../../apps/www/src/compositions/card/PostMediaGallery.tsx). One image
+is full width at 4:3. Two to four sit in a two-column grid of squares. Five or more scroll sideways:
+each slide is about three quarters of the width, at 4:3, and snaps to its start. Each tile draws its
+preview, then the stored image, with
+[`ImageStatus`](../../apps/www/src/components/images/ImageStatus.tsx) over it ("image N" in its bar
+and buttons). While editing, each image has a "Remove image N" control: it cancels the upload the
+gallery no longer shows and moves focus to the next Remove. See
+[Image uploads](uploads.md#the-editors-uploads).
 
 [`turn-into-article.tsx`](../../apps/www/src/app/create/post-composer/turn-into-article.tsx) sets
 `type` to `article` and sets `body` to that paragraph followed by one `img` node per gallery URL.
@@ -99,10 +107,9 @@ to `/create/publish`. Below `lg`, the top bar is still Cancel and Post.
   ring plus `280 / 280`, and the visible label is placed inside it, so the width stays that size
   while typing. The count uses the mono face because the loaded DM Sans face keeps proportional
   digits.
-- **Post images are a gallery.** `draft.media` holds up to 10 session object URLs. `coverUrl` stays
-  the article cover. The file input can add several images, and each one is appended. `next/image`
-  does not render `blob:` URLs, so the gallery uses `img`, as the feed preview does. Nothing is
-  uploaded.
+- **Post images are a gallery.** `draft.media` holds up to 10 references, never addresses. `cover`
+  stays the article cover. The file input can add several images, and each one is appended.
+  `next/image` does not render a preview, so the gallery uses `img`, as the feed preview does.
 - **Five or more images scroll.** One image matches the home card: full width, 4:3. Two to four
   match its two-column grid of squares, so three images leave the last cell empty. Past four, a
   taller grid would keep growing, so the row scrolls sideways and snaps. Each slide is about three
@@ -123,8 +130,9 @@ to `/create/publish`. Below `lg`, the top bar is still Cancel and Post.
 
 ## Limits
 
-There is no autosave, upload, or alt text. A post holds at most 10 images. URLs are not shortened.
-The composer has no headings, lists, or code blocks, and it does not mount the article toolbar.
-Confirming Post logs through `controller.post()` and stays on `/create`. The aside, including
-Preview, is hidden below `xl`. The phone bar is Cancel and Post. Returning to Post and editing the
-paragraph drops the image nodes that were written into the article body.
+There is no autosave or alt text. A new draft's images wait for a save that does not exist yet. A
+post holds at most 10 images. URLs are not shortened. The composer has no headings, lists, or code
+blocks, and it does not mount the article toolbar. Confirming Post logs through `controller.post()`
+and stays on `/create`. The aside, including Preview, is hidden below `xl`. The phone bar is Cancel
+and Post. Returning to Post and editing the paragraph drops the image nodes that were written into
+the article body.

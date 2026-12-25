@@ -340,7 +340,9 @@ nothing is ever written into a document when an upload finishes.
 `savedRef(ref)` is what a save writes: `{ assetId }` for a stored or unknown image and for an upload
 once it is ready, nothing for the rest. `dropsOnPaste(ref)` is true for a foreign upload and a
 missing image. When an upload becomes ready, `onBodyChanged` is called: the body's saved form
-changed though no node did. The page's listing can be replaced with `setListing`.
+changed though no node did. The page's listing can be replaced with `setListing`. `version()`
+changes whenever anything `resolve` answers may have, so React reads it with `useSyncExternalStore`.
+`dispose()` stops every upload of the session.
 
 **The images come with the draft.** `/create/<id>` reads a stored draft with `draft.get`, then calls
 `asset.listForDraft` in process for the same request, and hands `{ id, url, width, height }` of each
@@ -348,7 +350,6 @@ image and `complete` to the editor as `LoadedDraft.images` (the listing the sess
 When the list cannot be read (no storage, or a fault, which is logged; `storage-unavailable` is not)
 `images` is `null`, and the page still opens: the words come without their pictures, and every
 stored image is `unknown`, so a save keeps it. A new id (`{ kind: 'new' }`) has no listing to read.
-`dispose()` stops every upload of the session.
 
 **The draft gate.** An upload waits for its draft at a `DraftGate`.
 [`draft-gate.ts`](../../apps/www/src/lib/uploads/draft-gate.ts) builds one over #71's draft session
@@ -358,6 +359,62 @@ and the stop reason (`STOP_BY_REASON`), and `ensureStored` from the session's, w
 phase and reason, the server's draft reasons included, so a new one fails the type check. #71's
 types are copied there from its branch until it lands; then they become imports.
 `storedDraftGate(id)` is the gate for a draft the server already holds.
+
+Until #71 lands, the editor's sessions use `sessionDraftGate`
+([`session-images.ts`](../../apps/www/src/compositions/editor/session-images.ts)): a draft the
+server holds (revision 1 or more) has its id; a new draft waits as `not-saved`, "Save the draft,
+then retry to upload this image.", with Retry, and nothing is sent. With #71 it becomes
+`draftGateOf`.
+
+**Sessions and the layout.** Each `DraftSession` owns its images (`session.images`), built the first
+time a scope of the draft renders, by the factory the `TextEditorProvider` gives its `DraftStore`
+(`sessionImagesFactory`, from the upload client, the browser's online flag, and the tab's queue; a
+test passes `uploads`). The scope provides them to its subtree as the `ImageSessionContext`
+([`image-session.ts`](../../apps/www/src/components/images/image-session.ts)), with `canAdd`, false
+while the draft's body could not be opened: then no control adds an image. A ready upload bumps the
+session's `readyImages`, which #71's save will take as a change of the body. When the create layout
+unmounts, `DraftStore.dispose()` ends every session's uploads; `session.disposeImages()` ends one,
+for the drafts list (#74) when a draft is deleted. An image moves between drafts never: an upload
+belongs to the session it was added in, and lands there even while another draft is on screen.
+
+**What an image shows.** `useImageViews(refs)` resolves references and re-renders on `version()`.
+`srcOf(view)` is the only address an image is drawn from: the stored image, the ready upload's, or
+the preview made in this tab while it uploads; a node's or a pasted fragment's own `url` never is.
+[`ImageStatus`](../../apps/www/src/components/images/ImageStatus.tsx) draws the rest over the frame:
+
+| State                     | Shows                                                               |
+| ------------------------- | ------------------------------------------------------------------- |
+| queued                    | "Waiting to upload…"                                                |
+| uploading                 | a `progressbar` named "Uploading <name>", with its value            |
+| processing                | a `progressbar` named "Processing <name>", no value, "Processing…"  |
+| waiting for the draft     | the wait's line in a polite `status`, Retry when the wait offers it |
+| failed                    | the failure's line in a polite `status`, Retry when it is retryable |
+| canceled                  | "Upload canceled.", Retry                                           |
+| missing, unknown, foreign | their line; Remove is offered for all but `unknown`                 |
+
+`<name>` is "cover" or "image N", so every bar and button says which image. The bar while processing
+pulses only when the reader allows motion (`motion-safe`). A failure's line appears once, when the
+upload fails, so a screen reader hears it once. Once a ready image has drawn (`load`), its preview
+is released.
+
+**The cover and the gallery.** `Draft.cover` is `{ assetId }`, `{ uploadId, replaces }` or null, and
+`Draft.media` a list of `ImageRef`; a loaded draft's stored ids arrive as `{ assetId }`. The rules,
+in [`cover.ts`](../../apps/www/src/compositions/editor/cover.ts):
+
+- Choosing a file uploads it; the new cover replaces the one that stands: a stored cover, a ready
+  upload's asset, or what an unfinished upload replaced (that upload is canceled).
+- A save writes the standing cover until the replacement is ready (`savedCoverId`), so a failed
+  replacement never loses the stored one.
+- Remove on an unfinished replacement (uploading, failed, canceled) cancels it and shows the earlier
+  cover again. Remove on a cover with no upload in flight clears it.
+
+The chip and the publish field both read it through `useCover`. The gallery
+([`gallery.ts`](../../apps/www/src/app/create/post-composer/gallery.ts)) appends one upload per
+picked file up to `MEDIA_LIMIT`; an image still uploading, or failed and not removed, holds its
+place, and the files past the limit are not uploaded ("A post holds up to 10 images. N weren't
+added."). Remove takes the reference out, cancels its upload when no other tile shows it, and moves
+focus to the next tile's Remove. Every picker's `accept` is `IMAGE_ACCEPT`, built from
+`IMAGE_TYPES`.
 
 **The transport.** [`transport.ts`](../../apps/www/src/lib/uploads/transport.ts) makes the three
 calls. `createUpload` and `confirm` go through `createUploadClient()` from `@hux/trpc/react`

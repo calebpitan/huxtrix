@@ -465,9 +465,10 @@ returned into a session copy (`copyFromLoaded`):
   elements or leaves (objects with a string `text`), at most `DRAFT_BODY_MAX_DEPTH` deep from
   `@hux/content`, counted as the save counts it. It walks with a stack, so a body of any depth
   cannot overflow the call stack.
-- `coverAssetId` and `media` (asset ids) go to the session's `stored`; the editor's `coverUrl` is
-  `null` and `media` is `[]`, since those hold browser URLs. Showing a stored cover or gallery comes
-  with the upload tickets.
+- `coverAssetId` and `media` (asset ids) go to the session's `stored`, and to the editor's `cover`
+  and `media` as references (`{ assetId }`). The loaded `images` (from `asset.listForDraft`) go to
+  the copy's `images`, the listing the session's images resolve those ids against. See
+  [Image uploads](uploads.md#the-editors-uploads).
 
 When the body is unreadable, the session's `bodyIssue` is `unreadable`, `useTextEditor()` returns
 it, and [`creator.tsx`](../../apps/www/src/app/create/creator.tsx) shows

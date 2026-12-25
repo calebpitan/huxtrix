@@ -53,9 +53,14 @@ The form, top to bottom:
   with a check. The others are `variant="outline"`. Arrow keys move the selection. The pills are
   names only. The heading is `text-base`. The helper says the article appears in this space’s feed.
 - [`cover-field.tsx`](../../apps/www/src/app/create/publish/cover-field.tsx) is a drop zone and a
-  browse button. A chosen image is a session `blob:` URL on `coverUrl`, shown with `img`. Replace
-  and remove call [`revokeBlob`](../../apps/www/src/app/create/post-composer/blob.ts). Nothing is
-  uploaded.
+  browse button over [`useCover`](../../apps/www/src/compositions/editor/use-cover.ts), the same
+  cover as the editor's chip. A chosen or dropped image uploads (see
+  [Image uploads](uploads.md#the-editors-uploads)); the box shows its preview with
+  [`ImageStatus`](../../apps/www/src/components/images/ImageStatus.tsx) over it: the progress bar,
+  "Processing…", or why it failed with Retry. Replace keeps the cover a save writes until the new
+  one is ready, and Remove on a replacement that never finished brings the earlier cover back.
+  Remove moves focus to Browse files. A draft whose body could not be opened shows no Browse files
+  and ignores a drop.
 - [`tags-field.tsx`](../../apps/www/src/app/create/publish/tags-field.tsx) is a combobox. Chips sit
   in the field, and each has a remove button. Every tag goes through `normalizeTag` from
   `@hux/content`, so a chip holds the normalized value. Typing asks `tag.suggest` through
@@ -93,15 +98,15 @@ the feed” and
 [`PublishPreviewButton`](../../apps/www/src/app/create/publish/PublishPreviewButton.tsx), an outline
 pill. Preview turns the draft to preview mode if it is not already, then routes to `/create`, so the
 article column is the read-only view. The card uses the signed-in author, `draftExcerpt`,
-`previewSpaceLabel`, and `coverUrl`.
+`previewSpaceLabel`, and the cover's address while it can be drawn (`useDrawableSrcs`).
 [`PublishFeedNote`](../../apps/www/src/app/create/publish/feed-note.tsx) sits under the card when
-the subtitle is empty or `coverUrl` is null, and hides when both are set. The same checklist renders
+the subtitle is empty or `cover` is null, and hides when both are set. The same checklist renders
 under the form with `xl:hidden`. The card and the note stay in the aside.
 
 The checklist is a status list. A done row is a filled green disc with a check. An open row is a
 dashed circle. A row is done only when its value is present. Title and subtitle are both non-empty.
 Space names the chosen space (`useChosenSpace()`). Tags show the count once there is at least one.
-Cover is done only when `coverUrl` is set, and an empty cover is not an error.
+Cover is done only when `cover` is set, uploading or not, and an empty cover is not an error.
 
 ## Decisions
 

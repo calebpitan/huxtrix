@@ -63,8 +63,10 @@ page added under `create/` with a title does the same. See [Error pages](error-p
 
 `draft.body` is the serialized Plate value. An editor with no text and no image node stores `''`.
 Title and subtitle are `draft.title` and `draft.subtitle`. `spaceId` is the id (a ULID) of a row
-from `space.list`, or null. See [Spaces and tags](spaces-and-tags.md). `coverUrl` is a session
-object URL, or null. `media` is the short-post gallery, documented in [Short post](short-post.md).
+from `space.list`, or null. See [Spaces and tags](spaces-and-tags.md). `cover` is a reference:
+`{ assetId }` for a stored cover, `{ uploadId, replaces }` for one uploading in this session, or
+null. `media` is the short-post gallery of references, documented in [Short post](short-post.md).
+Neither holds an address; see [Image uploads](uploads.md#the-editors-uploads).
 
 [`creator.tsx`](../../apps/www/src/app/create/creator.tsx) puts the header and the article editor in
 one `max-w-4xl` column. When `draft.type` is `post`, that column is the short post composer instead.
@@ -224,10 +226,12 @@ non-empty. Routes under `/create` stay inside the draft, so `/create/publish` do
   `rounded-full`. Their fill is transparent, so the page color shows through the border. The outline
   variant’s dark fill is a tint, and the article screen does not use it. The empty cover chip stays
   dashed. The remove control stays a ghost icon button.
-- **The cover is a session object URL.** Choosing a file stores `URL.createObjectURL` on `coverUrl`.
-  Nothing is uploaded. Replace and clear revoke the previous `blob:` URL. Unmount does not: preview
-  remounts the editor while the draft still holds the URL. A refresh drops it with the rest of the
-  draft.
+- **The cover uploads.** Choosing a file starts an upload and stores `{ uploadId, replaces }` on
+  `cover`. The chip shows the preview, then a line that is the progress bar ("Uploading cover"),
+  "Processing…", or the failure in a polite status with Retry when it can help. Remove moves focus
+  to the chip. The rules for replacing and removing are in
+  [Image uploads](uploads.md#the-editors-uploads). A draft whose body could not be opened shows no
+  Add cover.
 - **An image node keeps the body.** `serializePlateBody` stores `''` only when the plain text is
   empty and the value has no `img` node. A short post that is only pictures would otherwise be wiped
   on the next edit. Turning a post into an article writes those pictures as `img` nodes after the
@@ -324,16 +328,16 @@ non-empty. Routes under `/create` stay inside the draft, so `/create/publish` do
 
 ## Limits
 
-There is no autosave, `localStorage`, or network save. The cover is not uploaded. Images in the body
-are session blob URLs, not uploads. A single picture does not open the viewer. The grip on a group
-moves only the first picture. Cell drag reorders within the group. The short-post gallery is
-unchanged. The slash menu still has no Image entry. Post does not show the format pill. The
-short-post composer is documented in [Short post](short-post.md). The publish step is documented in
-[Publish](publish.md). Drafts are not queried or listed. Space guidelines and Joined are not
-membership records. The panel is hidden below `xl`, and there is no bottom sheet. On `/create` the
-phone bar has Cancel and Next, or Cancel and Post, and leaves out the mode choice, the word count,
-Preview, and Save draft. On `/create/publish` it is Back and Publish. The format pill does not dock
-above the keyboard.
+There is no autosave, `localStorage`, or network save. The cover uploads, but a new draft's cover
+waits for a save that does not exist yet. Images in the body are session blob URLs, not uploads. A
+single picture does not open the viewer. The grip on a group moves only the first picture. Cell drag
+reorders within the group. The short-post gallery is unchanged. The slash menu still has no Image
+entry. Post does not show the format pill. The short-post composer is documented in
+[Short post](short-post.md). The publish step is documented in [Publish](publish.md). Drafts are not
+queried or listed. Space guidelines and Joined are not membership records. The panel is hidden below
+`xl`, and there is no bottom sheet. On `/create` the phone bar has Cancel and Next, or Cancel and
+Post, and leaves out the mode choice, the word count, Preview, and Save draft. On `/create/publish`
+it is Back and Publish. The format pill does not dock above the keyboard.
 
 The sign-in check runs when a request loads the page or a navigation enters `/create` from outside
 it. Next does not render a layout again when the visitor moves between the routes under it, so a

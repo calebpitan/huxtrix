@@ -11,6 +11,8 @@ import {
   type DraftCopy,
   initialDraft,
 } from '@/compositions/editor/draft-store'
+import type { ImageUploadDeps } from '@/compositions/editor/session-images'
+import type { ImageListing } from '@/lib/uploads/images'
 
 /** Shows the draft as JSON in `data-testid="draft"`, for assertions on what a control wrote. */
 export function DraftProbe() {
@@ -46,6 +48,12 @@ interface EditorTestProviderProps {
   draftId?: string | null
   /** Set to load the draft as one whose stored body could not be opened. */
   bodyIssue?: DraftBodyIssue
+  /** What image uploads are sent with: see `test/uploads.ts` */
+  uploads?: () => ImageUploadDeps
+  /** The draft's images as the server listed them; complete and empty when left out */
+  images?: ImageListing | null
+  /** The stored row's revision; 0 is a draft the server does not hold */
+  revision?: number
   children: ReactNode
 }
 
@@ -57,11 +65,17 @@ export function EditorTestProvider({
   draft,
   draftId = null,
   bodyIssue,
+  uploads,
+  images = { images: [], complete: true },
+  revision = 1,
   children,
 }: EditorTestProviderProps) {
-  const initial = draft || bodyIssue ? draftCopy(draft ?? {}, 1, bodyIssue ?? null) : undefined
+  const initial =
+    draft || bodyIssue || uploads
+      ? { ...draftCopy(draft ?? {}, revision, bodyIssue ?? null), images }
+      : undefined
   return (
-    <TextEditorProvider>
+    <TextEditorProvider uploads={uploads}>
       <DraftScope draftId={draftId} initial={initial} page>
         {children}
         <DraftProbe />

@@ -107,8 +107,8 @@ export function readLoadedBody(body: unknown, bodyFormat: number): LoadedBody {
 }
 
 /**
- * The session copy of a loaded draft. The cover and the gallery start empty: the editor's
- * `coverUrl` and `media` hold browser URLs, and the stored asset ids are kept apart in `stored`.
+ * The session copy of a loaded draft. The cover and the gallery are the stored asset ids, as
+ * references the session's images resolve against the listing that came with the draft.
  */
 export function copyFromLoaded(loaded: LoadedDraft): DraftCopy {
   const { body, issue } = readLoadedBody(loaded.body, loaded.bodyFormat)
@@ -123,9 +123,12 @@ export function copyFromLoaded(loaded: LoadedDraft): DraftCopy {
       tags: [...loaded.tags],
       visibility: loaded.visibility,
       rewardsEnabled: loaded.rewardsEnabled,
+      cover: loaded.coverAssetId === null ? null : { assetId: loaded.coverAssetId },
+      media: loaded.media.map((assetId) => ({ assetId })),
     },
     revision: loaded.revision,
     stored: { coverAssetId: loaded.coverAssetId, media: [...loaded.media] },
     bodyIssue: issue,
+    images: loaded.images,
   }
 }

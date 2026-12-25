@@ -1,3 +1,5 @@
+import type { ImageListing, ImageRef, SessionImages } from '@/lib/uploads/images'
+
 /**
  * The drafts the create routes hold in memory, one session per draft. No React here: the provider
  * owns one store for as long as the create layout stays mounted, and each route's `DraftScope`
@@ -16,17 +18,34 @@ export interface Draft {
   body: string
   spaceId: string | null
   tags: string[]
-  media: string[]
-  coverUrl: string | null
+  /** The gallery of a post, in order: references, never addresses */
+  media: ImageRef[]
+  cover: DraftCover | null
   visibility: DraftVisibility
   rewardsEnabled: boolean
   scheduledAt: string | null
 }
 
+/**
+ * The cover: a stored asset, or an upload of this session. An upload that replaces a stored cover
+ * keeps that cover's id in `replaces`: saves keep it until the upload is ready, and removing an
+ * upload that never finished brings it back.
+ */
+export type DraftCover =
+  | { readonly assetId: string }
+  | { readonly uploadId: string; readonly replaces: string | null }
+
+/** Whether two references name the same image */
+export function sameRef(a: ImageRef | null, b: ImageRef | null): boolean {
+  if (a === null || b === null) return a === b
+  if ('assetId' in a) return 'assetId' in b && a.assetId === b.assetId
+  return 'uploadId' in b && a.uploadId === b.uploadId
+}
+
 /** The draft's key in the store: its id, or `null` for the new draft of `/create`, never saved. */
 export type DraftKey = string | null
 
-/** The asset ids the stored draft holds. The editor's `coverUrl` and `media` are browser URLs. */
+/** The asset ids the stored draft holds, as the server last answered them */
 export interface StoredAssets {
   coverAssetId: string | null
   media: string[]
@@ -42,6 +61,11 @@ export interface DraftCopy {
   revision: number
   stored: StoredAssets
   bodyIssue: DraftBodyIssue | null
+  /**
+   * The draft's ready images as the server listed them, for the session's images to resolve stored
+   * ids against. `null` when they could not be read; left out, the draft's images are unknown.
+   */
+  images?: ImageListing | null
 }
 
 /**
@@ -68,7 +92,22 @@ export interface DraftSessionSnapshot {
   readonly mode: EditorMode
   readonly stored: StoredAssets
   readonly bodyIssue: DraftBodyIssue | null
+  /**
+   * How many uploads of this session have become ready. A ready upload changes what a save writes
+   * for a node that did not change, so the save (#71) treats a new count as a change of the body.
+   */
+  readonly readyImages: number
 }
+
+/**
+ * Builds a session's images: the resolver and its uploads. The store's owner passes one, since it
+ * holds the transport; without one a session has no images, and nothing offers an upload.
+ */
+export type SessionImagesFactory = (options: {
+  session: DraftSession
+  listing: ImageListing | null
+  onBodyChanged: () => void
+}) => SessionImages
 
 export const initialDraft: Draft = {
   type: 'article',
@@ -78,7 +117,7 @@ export const initialDraft: Draft = {
   spaceId: null,
   tags: [],
   media: [],
-  coverUrl: null,
+  cover: null,
   visibility: 'everyone',
   rewardsEnabled: true,
   scheduledAt: null,
@@ -108,14 +147,14 @@ export function draftsEqual(a: Draft, b: Draft) {
     a.subtitle === b.subtitle &&
     a.body === b.body &&
     a.spaceId === b.spaceId &&
-    a.coverUrl === b.coverUrl &&
+    sameRef(a.cover, b.cover) &&
     a.visibility === b.visibility &&
     a.rewardsEnabled === b.rewardsEnabled &&
     a.scheduledAt === b.scheduledAt &&
     a.tags.length === b.tags.length &&
     a.tags.every((tag, index) => tag === b.tags[index]) &&
     a.media.length === b.media.length &&
-    a.media.every((url, index) => url === b.media[index])
+    a.media.every((ref, index) => sameRef(ref, b.media[index] ?? null))
   )
 }
 
@@ -129,6 +168,7 @@ function snapshotFrom(draftId: string | null, copy: DraftCopy | undefined): Draf
       mode: 'edit',
       stored: NO_STORED_ASSETS,
       bodyIssue: null,
+      readyImages: 0,
     }
   }
   return {
@@ -140,7 +180,14 @@ function snapshotFrom(draftId: string | null, copy: DraftCopy | undefined): Draf
     mode: 'edit',
     stored: copy.stored,
     bodyIssue: copy.bodyIssue,
+    readyImages: 0,
   }
+}
+
+/** A new draft holds no stored image; a copy says what the server listed, or nothing is known. */
+function listingOf(copy: DraftCopy | undefined): ImageListing | null {
+  if (!copy) return { images: [], complete: true }
+  return copy.images ?? null
 }
 
 /**
@@ -152,6 +199,9 @@ export class DraftSession {
   private readonly listeners = new Set<() => void>()
   private mounted = 0
   private everCommitted = false
+  private listing: ImageListing | null
+  private sessionImages: SessionImages | null = null
+  private readonly imagesFactory: SessionImagesFactory | undefined
 
   /**
    * The latest draft, written as soon as it changes, before any render. For handlers that run
@@ -162,10 +212,36 @@ export class DraftSession {
   /** The key the store holds the session under. */
   readonly key: DraftKey
 
-  constructor(key: DraftKey, copy: DraftCopy | undefined) {
+  constructor(key: DraftKey, copy: DraftCopy | undefined, imagesFactory?: SessionImagesFactory) {
     this.key = key
     this.snapshot = snapshotFrom(key, copy)
     this.draftRef = { current: this.snapshot.draft }
+    this.listing = listingOf(copy)
+    this.imagesFactory = imagesFactory
+  }
+
+  /**
+   * The draft's images: every image this session draws or uploads resolves here. Built on first
+   * use, and again after {@link disposeImages}. `null` when the store was given no factory.
+   */
+  get images(): SessionImages | null {
+    if (!this.sessionImages && this.imagesFactory) {
+      this.sessionImages = this.imagesFactory({
+        session: this,
+        listing: this.listing,
+        onBodyChanged: () => this.set({ readyImages: this.snapshot.readyImages + 1 }),
+      })
+    }
+    return this.sessionImages
+  }
+
+  /**
+   * Stops every upload of the session and releases its previews. Another module may call it: the
+   * create layout when it unmounts, the drafts list when a draft is deleted.
+   */
+  readonly disposeImages = () => {
+    this.sessionImages?.dispose()
+    this.sessionImages = null
   }
 
   readonly subscribe = (listener: () => void) => {
@@ -227,6 +303,8 @@ export class DraftSession {
   loadSilently(copy: DraftCopy) {
     this.snapshot = snapshotFrom(this.snapshot.draftId, copy)
     this.draftRef.current = this.snapshot.draft
+    this.listing = listingOf(copy)
+    this.sessionImages?.setListing(this.listing)
   }
 
   private set(partial: Partial<DraftSessionSnapshot>) {
@@ -242,6 +320,8 @@ export class DraftSession {
 export class DraftStore {
   private readonly sessions = new Map<DraftKey, DraftSession>()
 
+  constructor(private readonly imagesFactory?: SessionImagesFactory) {}
+
   /**
    * The session of `key`, created from `source` when there is none. A held session loads `source`
    * only when nothing can be lost: no scope is mounted, it has no unsaved change, and the copy's
@@ -256,7 +336,7 @@ export class DraftStore {
   open(key: DraftKey, source?: DraftCopySource): DraftSession {
     const held = this.sessions.get(key)
     if (!held) {
-      const session = new DraftSession(key, source && readSource(source))
+      const session = new DraftSession(key, source && readSource(source), this.imagesFactory)
       this.sessions.set(key, session)
       return session
     }
@@ -271,5 +351,10 @@ export class DraftStore {
 
   get(key: DraftKey): DraftSession | undefined {
     return this.sessions.get(key)
+  }
+
+  /** Ends every session's uploads: the create layout unmounts. The drafts stay readable. */
+  dispose() {
+    for (const session of this.sessions.values()) session.disposeImages()
   }
 }
