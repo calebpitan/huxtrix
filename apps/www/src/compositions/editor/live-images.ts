@@ -1,9 +1,38 @@
-import type { ImageListing, SessionImages } from '@/lib/uploads/images'
+import type { ImageListing, ImageView, SessionImages } from '@/lib/uploads/images'
 
 /** A draft's images that never go stale: `end` disposes the current ones, and the next use builds new */
 export interface LiveImages extends SessionImages {
   /** Stops every upload and releases every preview of the current images, and tells listeners */
   end(): void
+  /**
+   * Resolves once none of the uploads `shown()` names is in flight (checking, waiting for the
+   * draft, queued, uploading, processing), with how many of them cannot be saved: failed,
+   * canceled, or unknown to this page. `shown` is read again on every change, so an image removed
+   * meanwhile no longer counts. Rejects with an `AbortError` when `signal` aborts.
+   */
+  settle(
+    shown: () => readonly string[],
+    options?: { signal?: AbortSignal },
+  ): Promise<{ failed: number }>
+}
+
+/** Whether an upload is on its way to ready or failed by itself */
+function inFlight(view: ImageView): boolean {
+  if (view.phase !== 'upload') return false
+  const phase = view.upload.phase
+  return phase !== 'ready' && phase !== 'failed' && phase !== 'canceled'
+}
+
+/** Whether an upload the draft shows will never be saved */
+function unsaveable(view: ImageView): boolean {
+  if (view.phase === 'foreign') return true
+  return (
+    view.phase === 'upload' && (view.upload.phase === 'failed' || view.upload.phase === 'canceled')
+  )
+}
+
+function abortError(): DOMException {
+  return new DOMException('The wait for the uploads was aborted', 'AbortError')
 }
 
 /**
@@ -43,7 +72,42 @@ export function liveImages(build: () => SessionImages): LiveImages {
     notify()
   }
 
+  const subscribeLive = (listener: () => void) => {
+    listeners.add(listener)
+    return () => {
+      listeners.delete(listener)
+    }
+  }
+
+  const settle: LiveImages['settle'] = (shown, options = {}) => {
+    const { signal } = options
+    if (signal?.aborted) return Promise.reject(abortError())
+    return new Promise((resolve, reject) => {
+      let unsubscribe: () => void = () => undefined
+      const finish = (outcome: { failed: number } | DOMException) => {
+        unsubscribe()
+        signal?.removeEventListener('abort', handleAbort)
+        if (outcome instanceof DOMException) reject(outcome)
+        else resolve(outcome)
+      }
+      const handleAbort = () => finish(abortError())
+      const check = () => {
+        const views = shown().map((uploadId) => live().resolve({ uploadId }))
+        if (views.some(inFlight)) return false
+        finish({ failed: views.filter(unsaveable).length })
+        return true
+      }
+      if (check()) return
+      signal?.addEventListener('abort', handleAbort, { once: true })
+      // Every change of an upload notifies here, and so does `end` (a draft dropped meanwhile).
+      unsubscribe = subscribeLive(() => {
+        check()
+      })
+    })
+  }
+
   return {
+    settle,
     add: (file) => live().add(file),
     resolve: (ref) => live().resolve(ref),
     savedRef: (ref) => live().savedRef(ref),
@@ -53,12 +117,7 @@ export function liveImages(build: () => SessionImages): LiveImages {
     imageLoaded: (uploadId) => current?.imageLoaded(uploadId),
     // New images read the session's listing when they are built.
     setListing: (listing: ImageListing | null) => current?.setListing(listing),
-    subscribe: (listener) => {
-      listeners.add(listener)
-      return () => {
-        listeners.delete(listener)
-      }
-    },
+    subscribe: subscribeLive,
     version: () => version,
     dispose: end,
     end,

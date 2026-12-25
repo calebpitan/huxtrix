@@ -3,9 +3,10 @@ import type { ErrorReason } from '@hux/trpc'
 import type { DraftStopReason, DraftWait } from './outcomes'
 import type { DraftGate } from './session'
 
-// The draft session of #71, as far as uploads read it. Written here from #71's branch as handed in
-// (`DraftSession` in compositions/editor/draft-store.ts, `DraftSaveStatus` in draft-save-queue.ts);
-// when #71 lands, these become imports and a new phase or reason there stops this file compiling.
+// The draft session, as far as uploads read it (`DraftSession` in compositions/editor/draft-store.ts,
+// `DraftSaveStatus` in draft-save-queue.ts). Written out here so this module does not reach up into
+// the editor; `session-images.ts` passes a `DraftSession` where a `DraftSessionLike` is asked, so a
+// new phase or reason there stops that file compiling, and `STOP_BY_REASON` must name it.
 
 /** A save refusal: the server's draft reasons, and the two the request guards answer */
 type DraftSaveRefusal = Extract<
@@ -29,6 +30,8 @@ export type DraftSessionSavePhase =
 export interface DraftSessionLike {
   getSnapshot(): {
     readonly draftId: string | null
+    /** `0` until the server holds the draft */
+    readonly revision: number
     readonly save: {
       readonly phase: DraftSessionSavePhase
       readonly reason?: DraftSessionStopReason
@@ -82,8 +85,10 @@ export function draftGateOf(session: DraftSessionLike): DraftGate {
   let stopSession: (() => void) | null = null
 
   return {
+    // Stored only once the server answered a save: an id with no revision is not a draft yet.
     get draftId() {
-      return session.getSnapshot().draftId
+      const { draftId, revision } = session.getSnapshot()
+      return revision >= 1 ? draftId : null
     },
     get wait(): DraftWait {
       const save = session.getSnapshot().save

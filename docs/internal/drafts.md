@@ -737,10 +737,15 @@ in flight, the batch link caps a batch at `TRPC_MAX_BATCH_SIZE`, and every reque
 `keepalive` shares one 64 KiB budget per page.
 
 **What a save carries.** The type, the title, the subtitle, the body, the space, the tags, the
-visibility, and the rewards option (`SAVED_FIELDS`). Never `coverAssetId` or `media`: until the
-upload ticket (#76) they stay as the server holds them, and a save does not clear them. The schedule
-is never sent. A change to the cover, the gallery or the mode makes no queue and is not an unsaved
-change.
+visibility, the rewards option, the cover (`coverAssetId`) and the gallery (`media`)
+(`SAVED_FIELDS`). Each save reads the draft through the images' projection
+([`saved-images.ts`](../../apps/www/src/compositions/editor/saved-images.ts)): an upload is written
+as its asset once ready and never before, so no save names an `uploadId` or a pending or failed
+asset. Until a new cover has finished uploading, the saved cover is the one it replaces (or none). A
+first save always carries `coverAssetId: null` and `media: []`: the server refuses a first save that
+names an image. An upload that becomes ready marks only the field that shows it. The schedule is
+never sent. A change of the mode makes no queue and is not an unsaved change. A save refused with
+`draft-image-not-usable` stops the queue until the cover or the gallery changes.
 
 **The body is never serialised per keystroke**
 ([`draft-body.ts`](../../apps/www/src/compositions/editor/draft-body.ts)). `Draft.body` is a
@@ -950,7 +955,7 @@ the primary button, Preview and Back to editing link to `useDraftPaths()`.
 **Storing a draft before an upload (#76).** `session.ensureStored({ signal })` resolves with
 `{ id, revision }` at once for a draft the server holds. Otherwise it asks the queue for a first
 save now (`requestStored`), without the delay and even with nothing in the draft, carrying what a
-first save carries (never `coverAssetId` or `media`). It waits through retries and offline. It
+first save carries (`coverAssetId: null`, `media: []`). It waits through retries and offline. It
 rejects with a `DraftNotStoredError` whose `reason` is the stop reason when the queue stops, or
 `not-openable` / `saving-off`; with an `AbortError` when `signal` aborts or the queue is dropped
 (`disposeQueue`). Calls while one waits share it; a call after a rejection asks again (a stop that
@@ -975,10 +980,10 @@ conflict stays editable.
   new draft's first save, and a handed-over one. It resolves once none has a request in flight,
   bounded by `REQUEST_TIMEOUT_MS`, at once when nothing is held, and never rejects. Edits while
   paused still mark the draft unsaved. It answers `{ resume(), drop(), hasUnsavedChanges() }`:
-  `resume` goes on as if nothing happened; `drop` disposes the queues, removes the sessions from the
-  store and the handover, rejects a waiting `ensureStored` with an `AbortError`, keeps the revision
-  record, and calls the `store.onDrop(listener)` hooks with the id. A dropped draft no longer counts
-  in `hasUnsavedWork` or the leave prompt.
+  `resume` goes on as if nothing happened; `drop` disposes the queues, ends the sessions' uploads,
+  removes the sessions from the store and the handover, rejects a waiting `ensureStored` with an
+  `AbortError`, keeps the revision record, and calls the `store.onDrop(listener)` hooks with the id.
+  A dropped draft no longer counts in `hasUnsavedWork` or the leave prompt.
 - `session.flush()` answers `{ ok: true, id, revision }` (`SessionFlushResult`) when everything is
   saved: the confirmed id and revision, `id` `null` for a new draft with nothing to save. Otherwise
   `{ ok: false, reason }`, with `stop` when the reason is `stopped`, and `paused` or `disposed` when

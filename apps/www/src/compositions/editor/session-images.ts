@@ -1,9 +1,9 @@
 import { createUploadClient } from '@hux/trpc/react'
 
+import { draftGateOf } from '@/lib/uploads/draft-gate'
 import { createSessionImages } from '@/lib/uploads/images'
 import type { UploadQueue } from '@/lib/uploads/queue'
 import {
-  type DraftGate,
   type Network,
   type UploadTransport,
   browserNetwork,
@@ -11,7 +11,7 @@ import {
 } from '@/lib/uploads/session'
 import { createUploadTransport } from '@/lib/uploads/transport'
 
-import type { DraftSession, SessionImagesFactory } from './draft-store'
+import type { SessionImagesFactory } from './draft-store'
 
 /** What a session's uploads are sent with. Tests pass their own. */
 export interface ImageUploadDeps {
@@ -26,41 +26,26 @@ export function browserUploadDeps(): ImageUploadDeps {
 }
 
 /**
- * The draft an upload of `session` waits for. A draft the server holds (revision 1 or more) has
- * its id at once. A new draft waits as `not-saved`: until #71's save lands nothing stores it from
- * here, and with it this becomes `draftGateOf` over the save session.
- */
-export function sessionDraftGate(session: DraftSession): DraftGate {
-  return {
-    get draftId() {
-      const snapshot = session.getSnapshot()
-      return snapshot.revision > 0 ? snapshot.draftId : null
-    },
-    wait: { kind: 'stopped', reason: 'not-saved' },
-    ensureStored: () => undefined,
-    subscribe: (listener) => session.subscribe(listener),
-  }
-}
-
-/**
  * Builds each session's images from `deps`, read once, on the first session that needs them, so
- * no client is made for a page that never shows an image.
+ * no client is made for a page that never shows an image. An upload of a draft the server does not
+ * hold yet waits at the session's gate (`draftGateOf`): it asks for the first save, and starts by
+ * itself once the draft has its id.
  */
 export function sessionImagesFactory(deps: () => ImageUploadDeps): SessionImagesFactory {
   let held: ImageUploadDeps | null = null
-  return ({ session, listing, onBodyChanged }) => {
+  return ({ session, listing, onReady }) => {
     held ??= deps()
     const { transport, network, queue } = held
     return createSessionImages({
       listing,
-      onBodyChanged,
-      createUploads: (onReady) =>
+      onReady,
+      createUploads: (onUploadReady) =>
         createUploadSession({
           transport,
           network,
           queue,
-          draft: sessionDraftGate(session),
-          onReady,
+          draft: draftGateOf(session),
+          onReady: onUploadReady,
         }),
     })
   }

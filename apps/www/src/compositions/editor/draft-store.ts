@@ -30,6 +30,7 @@ import {
   type SavedFieldName,
   type SavedFields,
 } from './saved-fields'
+import { bodyUploadIds, savedBodyNodes, savedCoverOf, savedMediaOf } from './saved-images'
 import type { SavedRevisions } from './saved-revisions'
 
 export type DraftType = 'post' | 'article'
@@ -118,11 +119,6 @@ export interface DraftSessionSnapshot {
   readonly mode: EditorMode
   readonly stored: StoredAssets
   readonly bodyIssue: DraftBodyIssue | null
-  /**
-   * How many uploads of this session have become ready. A ready upload changes what a save writes
-   * for a node that did not change, so the save treats a new count as a change of the body.
-   */
-  readonly readyImages: number
   /** The save queue's status, or `null` while the session has no queue (nothing changed yet). */
   readonly save: DraftSaveStatus | null
 }
@@ -134,7 +130,8 @@ export interface DraftSessionSnapshot {
 export type SessionImagesFactory = (options: {
   session: DraftSession
   listing: ImageListing | null
-  onBodyChanged: () => void
+  /** An upload became ready: what a save writes for the field that shows it changed */
+  onReady: (uploadId: string) => void
 }) => SessionImages
 
 export const initialDraft: Draft = {
@@ -196,7 +193,6 @@ function snapshotFrom(draftId: string | null, copy: DraftCopy | undefined): Draf
       mode: 'edit',
       stored: NO_STORED_ASSETS,
       bodyIssue: null,
-      readyImages: 0,
       save: null,
     }
   }
@@ -209,7 +205,6 @@ function snapshotFrom(draftId: string | null, copy: DraftCopy | undefined): Draf
     mode: 'edit',
     stored: copy.stored,
     bodyIssue: copy.bodyIssue,
-    readyImages: 0,
     save: null,
   }
 }
@@ -220,10 +215,38 @@ function listingOf(copy: DraftCopy | undefined): ImageListing | null {
   return copy.images ?? null
 }
 
-/** Whether a write changed a saved field. The body by reference: the editor writes a new value. */
+/** Every upload the draft shows: the cover's, the gallery's, and the body's, once each */
+function shownUploadIds(draft: Draft): string[] {
+  const ids = bodyUploadIds(draftBodyNodes(draft.body))
+  if (draft.cover && 'uploadId' in draft.cover) ids.add(draft.cover.uploadId)
+  for (const ref of draft.media) if ('uploadId' in ref) ids.add(ref.uploadId)
+  return [...ids]
+}
+
+/** The draft's field a saved field is read from: the same name, but `cover` for the cover. */
+function draftFieldOf(name: SavedFieldName): keyof Draft {
+  return name === 'coverAssetId' ? 'cover' : name
+}
+
+/**
+ * Whether a write changed what a saved field is read from. The body by reference: the editor
+ * writes a new value. The cover and the gallery by reference: an upload that becomes ready is
+ * marked on its own (see `DraftSession.handleImageReady`).
+ */
 function savedFieldEqual(name: SavedFieldName, a: Draft, b: Draft) {
-  if (name !== 'tags') return a[name] === b[name]
-  return a.tags.length === b.tags.length && a.tags.every((tag, index) => tag === b.tags[index])
+  switch (name) {
+    case 'tags':
+      return a.tags.length === b.tags.length && a.tags.every((tag, index) => tag === b.tags[index])
+    case 'coverAssetId':
+      return sameRef(a.cover, b.cover)
+    case 'media':
+      return (
+        a.media.length === b.media.length &&
+        a.media.every((ref, index) => sameRef(ref, b.media[index] ?? null))
+      )
+    default:
+      return a[name] === b[name]
+  }
 }
 
 function savedFieldsDiffer(a: Draft, b: Draft) {
@@ -234,14 +257,15 @@ function savedFieldsDiffer(a: Draft, b: Draft) {
 
 /**
  * The body as the save reads it: the editor's nodes as they are, a string parsed back to nodes,
- * `[]` for the empty string. `undefined` for a string that is not JSON, which no editor writes:
- * the body is then left as the server holds it.
+ * `[]` for the empty string, with its images as a save writes them (`saved-images.ts`).
+ * `undefined` for a string that is not JSON, which no editor writes: the body is then left as the
+ * server holds it.
  */
-function bodyNodes(body: DraftBody): unknown {
-  return draftBodyNodes(body)
+function bodyNodes(body: DraftBody, images: SessionImages | null): unknown {
+  return savedBodyNodes(draftBodyNodes(body), images)
 }
 
-function savedFieldsOf(draft: Draft): Omit<SavedFields, 'body'> {
+function savedFieldsOf(draft: Draft, images: SessionImages | null): Omit<SavedFields, 'body'> {
   return {
     type: draft.type,
     title: draft.title,
@@ -250,6 +274,8 @@ function savedFieldsOf(draft: Draft): Omit<SavedFields, 'body'> {
     tags: [...draft.tags],
     visibility: draft.visibility,
     rewardsEnabled: draft.rewardsEnabled,
+    coverAssetId: savedCoverOf(draft.cover, images),
+    media: savedMediaOf(draft.media, images),
   }
 }
 
@@ -347,9 +373,10 @@ export interface PausedDraft {
   /** Goes on saving as if nothing happened: what was changed meanwhile is saved as usual. */
   resume(): void
   /**
-   * The draft is gone (deleted, or published): its queues are dropped, its sessions leave the store
-   * and the handover, waiting `ensureStored` calls reject with an `AbortError`, and every
-   * `onDrop` listener is called with the id. The tab's revision record keeps the id.
+   * The draft is gone (deleted, or published): its queues are dropped, its sessions' uploads are
+   * canceled and their previews released, its sessions leave the store and the handover, waiting
+   * `ensureStored` calls reject with an `AbortError`, and every `onDrop` listener is called with
+   * the id. The tab's revision record keeps the id.
    */
   drop(): void
   /** Whether a saved field was changed since the last confirmed save (the pause keeps it). */
@@ -393,6 +420,8 @@ export class DraftSession {
 
   private host: SessionHost
   private queue: DraftSaveQueue | null = null
+  /** `drop` was called: the draft is gone, and no queue is made again */
+  private dropped = false
   /** `pauseQueue` was called: a queue made meanwhile starts paused */
   private paused = false
   private unsubscribeQueue: (() => void) | undefined
@@ -421,22 +450,59 @@ export class DraftSession {
    * the session's life, whose images are built on first use and again after {@link disposeImages},
    * so a surface that kept it never holds disposed ones. `null` when the store was given no factory.
    */
-  get images(): SessionImages | null {
+  get images(): LiveImages | null {
     const factory = this.imagesFactory
     if (!factory) return null
     this.liveImages ??= liveImages(() =>
-      factory({
-        session: this,
-        listing: this.listing,
-        onBodyChanged: () => this.set({ readyImages: this.snapshot.readyImages + 1 }),
-      }),
+      factory({ session: this, listing: this.listing, onReady: this.handleImageReady }),
     )
     return this.liveImages
   }
 
   /**
-   * Stops every upload of the session and releases its previews. Another module may call it: the
-   * create layout when it unmounts, the drafts list when a draft is deleted.
+   * An upload became ready: what a save writes for the field that shows it changed, though the
+   * draft did not. Only that field is marked: the cover, the gallery, the body, or several when it
+   * shows in several. An upload nothing shows any more marks nothing.
+   */
+  private readonly handleImageReady = (uploadId: string) => {
+    const { cover, media, body } = this.draftRef.current
+    const fields: SavedFieldName[] = []
+    if (cover && 'uploadId' in cover && cover.uploadId === uploadId) fields.push('coverAssetId')
+    if (media.some((ref) => 'uploadId' in ref && ref.uploadId === uploadId)) fields.push('media')
+    if (bodyUploadIds(draftBodyNodes(body)).has(uploadId)) fields.push('body')
+    if (fields.length === 0) return
+    const queue = this.ensureQueue()
+    if (!queue) return
+    for (const field of fields) queue.markChanged(field)
+  }
+
+  /**
+   * Waits until no upload the draft shows (the cover, the gallery, the body) is in flight, and
+   * answers how many of those it shows cannot be saved: failed, canceled, or from another page.
+   * Rejects with an `AbortError` when `signal` aborts: an upload that waits on the network or on a
+   * stopped draft does not end by itself. At once with none failed when the session has no images.
+   */
+  settleImages(options: { signal?: AbortSignal } = {}): Promise<{ failed: number }> {
+    const images = this.liveImages
+    if (!images) {
+      return options.signal?.aborted ? Promise.reject(abortError()) : Promise.resolve({ failed: 0 })
+    }
+    return images.settle(() => shownUploadIds(this.draftRef.current), options)
+  }
+
+  /**
+   * Hands a newer listing of the draft's images to the session: what `resolve` answers for a
+   * stored id follows it at once, and images built later start from it. Safe at any time; the
+   * store calls it when it loads a newer copy in place (`loadSilently`).
+   */
+  setImageListing(listing: ImageListing | null) {
+    this.listing = listing
+    this.liveImages?.setListing(listing)
+  }
+
+  /**
+   * Stops every upload of the session and releases its previews: the create layout when it
+   * unmounts, and the store when the draft is dropped (deleted or published).
    */
   readonly disposeImages = () => {
     this.liveImages?.end()
@@ -597,6 +663,16 @@ export class DraftSession {
     return this.queue?.whenIdle() ?? Promise.resolve()
   }
 
+  /**
+   * The draft is gone (deleted or published): its queue is dropped, its uploads end, and nothing
+   * of it saves again, not even an upload that was answered meanwhile.
+   */
+  drop() {
+    this.dropped = true
+    this.disposeQueue()
+    this.disposeImages()
+  }
+
   /** Drops the queue for good: see `DraftSaveQueue.dispose`. The next change makes a new one. */
   disposeQueue() {
     this.storing?.abort()
@@ -607,23 +683,24 @@ export class DraftSession {
   }
 
   private ensureQueue(): DraftSaveQueue | null {
-    if (!isDraftOpenable(this.snapshot)) return null
+    if (this.dropped || !isDraftOpenable(this.snapshot)) return null
     if (this.queue) return this.queue
     const saving = this.host.saving()
     if (!saving) return null
 
     const { draftId, revision, savedDraft } = this.snapshot
     const confirmedFrom = revision > 0 && savedDraft ? savedDraft : null
-    // The loaded copy's body, in the form a save compares: what the server sent, read back.
+    // The loaded copy, in the form a save compares: what the server sent, read back through the
+    // same projection as every save.
     const confirmedBody = confirmedFrom
-      ? toSavedBody(bodyNodes(confirmedFrom.body), saving.limits.bodyLimits)
+      ? toSavedBody(bodyNodes(confirmedFrom.body, this.liveImages), saving.limits.bodyLimits)
       : null
     const confirmed: SavedFields = confirmedFrom
       ? {
-          ...savedFieldsOf(confirmedFrom),
+          ...savedFieldsOf(confirmedFrom, this.liveImages),
           body: confirmedBody?.kind === 'body' ? confirmedBody.value : [],
         }
-      : { ...NEW_DRAFT_FIELDS, tags: [] }
+      : { ...NEW_DRAFT_FIELDS, tags: [], media: [] }
 
     // A new draft's id is minted here, once; the session takes it when the server confirms it.
     const id = draftId ?? saving.newDraftId()
@@ -631,9 +708,14 @@ export class DraftSession {
       draftId: id,
       revision,
       confirmed,
+      // Every save reads the draft through the images' projection (`saved-images.ts`): an upload
+      // is written once ready, as its asset, and never before.
       read: () => {
         const draft = this.draftRef.current
-        return { fields: savedFieldsOf(draft), body: bodyNodes(draft.body) }
+        return {
+          fields: savedFieldsOf(draft, this.liveImages),
+          body: bodyNodes(draft.body, this.liveImages),
+        }
       },
       transport: saving.transport,
       env: saving.env,
@@ -684,7 +766,7 @@ export class DraftSession {
 
   /**
    * Whether a saved field differs from what the server holds (or from empty, before any save). The
-   * queue answers while it exists; the cover and the gallery are not saved fields until #76.
+   * queue answers while it exists, from what a save would write.
    */
   get hasUnsavedChanges() {
     if (!isDraftOpenable(this.snapshot)) return false
@@ -710,7 +792,7 @@ export class DraftSession {
     this.set({ draft: next })
 
     const changed = SAVED_FIELDS.filter(
-      (name) => name in partial && !savedFieldEqual(name, previous, next),
+      (name) => draftFieldOf(name) in partial && !savedFieldEqual(name, previous, next),
     )
     if (changed.length === 0) return
     const queue = this.ensureQueue()
@@ -741,8 +823,7 @@ export class DraftSession {
     this.queue = null
     this.snapshot = snapshotFrom(this.snapshot.draftId, copy)
     this.draftRef.current = this.snapshot.draft
-    this.listing = listingOf(copy)
-    this.liveImages?.setListing(this.listing)
+    this.setImageListing(listingOf(copy))
   }
 
   private set(partial: Partial<DraftSessionSnapshot>) {
@@ -910,8 +991,28 @@ export class DraftStore {
     }
   }
 
+  /**
+   * Waits until no upload the draft `draftId` shows is in flight, in every session held for it
+   * (`null`: the new draft of `/create`), and answers how many of those it shows cannot be saved
+   * (see {@link DraftSession.settleImages}). Publish (#78) calls it before its last save. At once
+   * with none failed when nothing is held. Rejects with an `AbortError` when `signal` aborts.
+   */
+  async settleImages(
+    draftId: string | null,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<{ failed: number }> {
+    if (options.signal?.aborted) throw abortError()
+    const sessions =
+      draftId === null
+        ? [this.sessions.get(null)].filter((session) => session !== undefined)
+        : this.sessionsOf(draftId)
+    const settled = await Promise.all(sessions.map((session) => session.settleImages(options)))
+    return { failed: settled.reduce((sum, { failed }) => sum + failed, 0) }
+  }
+
   private dropSession(session: DraftSession) {
-    session.disposeQueue()
+    // Delete and publish both end here: the draft's uploads end with it, and nothing of it saves.
+    session.drop()
     for (const [key, held] of [...this.sessions]) {
       if (held === session) this.sessions.delete(key)
     }

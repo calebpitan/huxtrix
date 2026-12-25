@@ -1,4 +1,4 @@
-import { NodeApi, type Path, type TElement, type TNode } from 'platejs'
+import { NodeApi, type Path, PathApi, type TElement, type TNode } from 'platejs'
 import type { PlateEditor } from 'platejs/react'
 
 import { isImageNode } from './image-ref'
@@ -9,12 +9,32 @@ export interface ImageRun {
   paths: Path[]
   /** Where the node asked about sits in the run; only the first draws the frame */
   index: number
+  /**
+   * The run's first image's place among all the body's image nodes, in document order, counted
+   * from 1: the name a person reads it by, "Image 2", as the announcer says it.
+   */
+  place: number
+}
+
+/** How many image nodes come before `path` in document order, at any depth */
+function imagesBefore(editor: PlateEditor, path: Path): number {
+  let count = 0
+  for (const [, at] of editor.api.nodes({ at: [], match: (node) => isImageNode(node) })) {
+    if (PathApi.equals(at, path)) return count
+    count += 1
+  }
+  return count
 }
 
 export function imageRunAt(editor: PlateEditor, element: TElement): ImageRun {
   const path = editor.api.findPath(element)
-  if (!path) return { nodes: [element], paths: [], index: 0 }
+  if (!path) return { nodes: [element], paths: [], index: 0, place: 1 }
+  const run = runAround(editor, element, path)
+  const first = run.paths[0]
+  return { ...run, place: first ? imagesBefore(editor, first) + 1 : 1 }
+}
 
+function runAround(editor: PlateEditor, element: TElement, path: Path): Omit<ImageRun, 'place'> {
   const parent = NodeApi.parent(editor, path)
   if (!parent) return { nodes: [element], paths: [path], index: 0 }
 

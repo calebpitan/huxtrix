@@ -488,7 +488,6 @@ describe('waiting for the draft', () => {
         'draft-too-large',
         'draft-body-invalid',
         'failed',
-        'not-saved',
       ] as DraftStopReason[]
     ).map((reason): [DraftWait, keyof typeof WAIT_OUTCOMES] => [
       { kind: 'stopped', reason },

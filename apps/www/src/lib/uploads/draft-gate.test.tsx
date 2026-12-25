@@ -15,7 +15,11 @@ import { WAIT_OUTCOMES } from './outcomes'
 
 function fakeSession() {
   const listeners = new Set<() => void>()
-  let snapshot: ReturnType<DraftSessionLike['getSnapshot']> = { draftId: null, save: null }
+  let snapshot: ReturnType<DraftSessionLike['getSnapshot']> = {
+    draftId: null,
+    revision: 0,
+    save: null,
+  }
   const ensureStored = vi.fn<DraftSessionLike['ensureStored']>(() => new Promise(() => undefined))
   const session: DraftSessionLike = {
     getSnapshot: () => snapshot,
@@ -110,7 +114,7 @@ const REFUSAL_FOR_NOT_STORED = [
 describe('each line, through the gate', () => {
   test.for(WAIT_FOR_PHASE)('the phase %s shows %o', ([phase, wait]) => {
     const fake = fakeSession()
-    fake.set({ draftId: null, save: { phase } })
+    fake.set({ draftId: null, revision: 0, save: { phase } })
     expect(draftGateOf(fake.session).wait).toEqual(wait)
   })
 
@@ -120,7 +124,7 @@ describe('each line, through the gate', () => {
 
   test.for(REFUSAL_FOR_STOP)('a save stopped for %s shows %s', ([reason, refusal]) => {
     const fake = fakeSession()
-    fake.set({ draftId: null, save: { phase: 'stopped', reason } })
+    fake.set({ draftId: null, revision: 0, save: { phase: 'stopped', reason } })
     expect(draftGateOf(fake.session).wait).toEqual({ kind: 'stopped', reason: refusal })
   })
 
@@ -168,18 +172,29 @@ describe('draftGateOf', () => {
     expect(gate.draftId).toBeNull()
     expect(gate.wait).toEqual({ kind: 'saving' })
 
-    fake.set({ draftId: null, save: { phase: 'failed' } })
+    fake.set({ draftId: null, revision: 0, save: { phase: 'failed' } })
     expect(gate.wait).toEqual({ kind: 'retrying' })
-    fake.set({ draftId: null, save: { phase: 'offline' } })
+    fake.set({ draftId: null, revision: 0, save: { phase: 'offline' } })
     expect(gate.wait).toEqual({ kind: 'offline' })
-    fake.set({ draftId: null, save: { phase: 'stopped', reason: 'draft-limit-reached' } })
+    fake.set({
+      draftId: null,
+      revision: 0,
+      save: { phase: 'stopped', reason: 'draft-limit-reached' },
+    })
     expect(gate.wait).toEqual({ kind: 'stopped', reason: 'draft-limit-reached' })
-    fake.set({ draftId: null, save: { phase: 'stopped', reason: 'request-too-large' } })
+    fake.set({
+      draftId: null,
+      revision: 0,
+      save: { phase: 'stopped', reason: 'request-too-large' },
+    })
     expect(gate.wait).toEqual({ kind: 'stopped', reason: 'draft-too-large' })
 
-    fake.set({ draftId: 'DRAFT1', save: { phase: 'saved' } })
+    // An id the server has not answered for yet is no stored draft.
+    fake.set({ draftId: 'DRAFT1', revision: 0, save: { phase: 'saving' } })
+    expect(gate.draftId).toBeNull()
+    fake.set({ draftId: 'DRAFT1', revision: 1, save: { phase: 'saved' } })
     expect(gate.draftId).toBe('DRAFT1')
-    expect(heard).toHaveBeenCalledTimes(5)
+    expect(heard).toHaveBeenCalledTimes(6)
   })
 
   test('a refusal of ensureStored shows as its stop, until Retry asks again', async () => {
@@ -222,13 +237,17 @@ describe('draftGateOf', () => {
     fake.ensureStored.mockImplementationOnce(() =>
       Promise.reject(new DraftNotStoredError('not-openable')),
     )
-    fake.set({ draftId: null, save: { phase: 'offline' } })
+    fake.set({ draftId: null, revision: 0, save: { phase: 'offline' } })
     const gate = draftGateOf(fake.session)
     gate.ensureStored()
     await Promise.resolve()
     await Promise.resolve()
     expect(gate.wait).toEqual({ kind: 'stopped', reason: 'draft-body-invalid' })
-    fake.set({ draftId: null, save: { phase: 'stopped', reason: 'draft-limit-reached' } })
+    fake.set({
+      draftId: null,
+      revision: 0,
+      save: { phase: 'stopped', reason: 'draft-limit-reached' },
+    })
     expect(gate.wait).toEqual({ kind: 'stopped', reason: 'draft-limit-reached' })
   })
 

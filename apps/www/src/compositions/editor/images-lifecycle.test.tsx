@@ -124,7 +124,7 @@ test.for([
     } as unknown as DataTransfer)
   })
   await waitFor(() => expect(uploads.calls.createUpload).toHaveBeenCalledTimes(3))
-  expect(await screen.findByRole('progressbar', { name: 'Uploading image' })).toBeTruthy()
+  expect(await screen.findByRole('progressbar', { name: 'Uploading image 1' })).toBeTruthy()
 })
 
 test("the layout's unmount stops every upload and releases every preview", async () => {

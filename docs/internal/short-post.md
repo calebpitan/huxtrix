@@ -138,10 +138,10 @@ to `/create/publish`. Below `lg`, the top bar is still Cancel and Post.
 ## Limits
 
 The post saves itself as an article does (see [Drafts](drafts.md), "Autosave"); its header shows a
-status only when its save failed, is offline or stopped. There is no alt text. The gallery is not a
-saved field yet, and a new draft's images wait for the "Save the draft" retry (part B of #76 ends
-that wait and saves the gallery). A post holds at most 10 images. URLs are not shortened. The
-composer has no headings, lists, or code blocks, and it does not mount the article toolbar.
-Confirming Post logs through `controller.post()` and stays on `/create`. The aside, including
-Preview, is hidden below `xl`. The phone bar is Cancel and Post. An article's images do not move
-into a post's gallery; editing the paragraph keeps every other node of the body.
+status only when its save failed, is offline or stopped. There is no alt text. The gallery is saved
+as the asset ids of its stored images and ready uploads (see [Drafts](drafts.md), "What a save
+carries"); a new draft's images wait for its first save, which they ask for. A post holds at most 10
+images. URLs are not shortened. The composer has no headings, lists, or code blocks, and it does not
+mount the article toolbar. Confirming Post logs through `controller.post()` and stays on `/create`.
+The aside, including Preview, is hidden below `xl`. The phone bar is Cancel and Post. An article's
+images do not move into a post's gallery; editing the paragraph keeps every other node of the body.

@@ -147,18 +147,21 @@ describe('DraftSession', () => {
     expect(session.getSnapshot().mode).toBe('preview')
   })
 
-  test('unsaved changes are the saved fields only: the cover and the gallery wait for #76', () => {
+  test('unsaved changes are the saved fields, the cover and the gallery among them', () => {
     const session = new DraftStore().open(ID, copy({ tags: ['a'] }, 2))
-
-    session.updateDraft({
-      cover: { uploadId: 'up-cover', replaces: null },
-      media: [{ uploadId: 'up-one' }],
-    })
+    session.toggleMode()
     expect(session.hasUnsavedChanges).toBe(false)
 
     session.updateDraft({ tags: ['a', 'b'] })
     expect(session.getSnapshot().savedDraft?.tags).toEqual(['a'])
     expect(session.hasUnsavedChanges).toBe(true)
+
+    const other = new DraftStore().open(ID, copy({}, 2))
+    other.updateDraft({ cover: { uploadId: 'up-cover', replaces: null } })
+    expect(other.hasUnsavedChanges).toBe(true)
+    const gallery = new DraftStore().open(ID, copy({}, 2))
+    gallery.updateDraft({ media: [{ uploadId: 'up-one' }] })
+    expect(gallery.hasUnsavedChanges).toBe(true)
   })
 
   test('counts mounted scopes, and is committed once any has mounted', () => {
@@ -244,23 +247,6 @@ describe("a session's images", () => {
     expect(listings).toEqual([{ images: [], complete: true }, null])
   })
 
-  test('an upload that becomes ready counts as a change of the body', () => {
-    let ready: () => void = () => undefined
-    const store = storeWithImages(({ onBodyChanged }) => {
-      ready = onBodyChanged
-      return fakeImages()
-    })
-    const session = store.open(ID, copy({}, 1))
-    session.images?.resolve(REF)
-    const listener = vi.fn()
-    session.subscribe(listener)
-
-    ready()
-
-    expect(session.getSnapshot().readyImages).toBe(1)
-    expect(listener).toHaveBeenCalledTimes(1)
-  })
-
   test("the store ends every session's uploads, and a later use builds new ones", () => {
     const made: ReturnType<typeof fakeImages>[] = []
     const store = storeWithImages(() => {
@@ -305,18 +291,13 @@ describe('the cover and the gallery compare by reference', () => {
   test('the same ids are equal; an asset and an upload never are', () => {
     const store = new DraftStore()
     const session = store.open(ID, copy({ cover: { assetId: 'A' }, media: [{ assetId: 'M' }] }, 1))
-    // The cover and the gallery are not saved fields until part B of #76: compared as drafts here.
-    const unchanged = () => {
-      const { draft, savedDraft } = session.getSnapshot()
-      return savedDraft !== null && draftsEqual(draft, savedDraft)
-    }
-    expect(unchanged()).toBe(true)
+    expect(session.hasUnsavedChanges).toBe(false)
 
     session.updateDraft({ cover: { assetId: 'A' }, media: [{ assetId: 'M' }] })
-    expect(unchanged()).toBe(true)
+    expect(session.hasUnsavedChanges).toBe(false)
 
     session.updateDraft({ cover: { uploadId: 'A', replaces: null } })
-    expect(unchanged()).toBe(false)
+    expect(session.hasUnsavedChanges).toBe(true)
   })
 })
 

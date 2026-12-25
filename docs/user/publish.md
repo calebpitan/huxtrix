@@ -61,6 +61,7 @@ There is no control for sharing the article as a highlight.
 ## Limits
 
 Changes on this page save themselves, as in the editor. Publish does not store the article yet. A
-cover uploads, but it is not saved with the draft yet, and a draft that was never saved waits: its
-cover says "Save the draft, then retry to upload this image." The chosen time is not saved or sent
-to a scheduler. On a narrow window there is no feed card, and Save draft stays on the wide header.
+cover is saved with the draft once it has finished uploading: until a new cover has finished
+uploading, the saved draft keeps the old one, and if the upload fails the old one stays. A draft
+that was never saved is saved first, then its cover uploads. The chosen time is not saved or sent to
+a scheduler. On a narrow window there is no feed card, and Save draft stays on the wide header.

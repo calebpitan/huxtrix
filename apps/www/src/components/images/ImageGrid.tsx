@@ -17,6 +17,11 @@ interface ImageGridProps {
   /** Keys that follow each image when the grid is reordered; built from the addresses if left out */
   keys?: string[]
   alt: string
+  /**
+   * The number the first cell goes by, "Image 3": a run of images inside a longer document counts
+   * from its place there. 1 when left out.
+   */
+  firstPlace?: number
   /** Drawn over a cell: its image's upload state */
   overlay?: (index: number) => ReactNode
   /** An image has drawn, or failed to: a preview it replaced can go */
@@ -46,6 +51,7 @@ export function ImageGrid({
   urls,
   keys: givenKeys,
   alt,
+  firstPlace = 1,
   overlay,
   onImageSettled,
   removable,
@@ -153,7 +159,7 @@ export function ImageGrid({
                 key={keys[cell]}
                 index={cell}
                 url={url}
-                label={alt ? `${alt} ${cell + 1}` : `Image ${cell + 1}`}
+                label={alt ? `${alt} ${cell + firstPlace}` : `Image ${cell + firstPlace}`}
                 overlay={overlay?.(cell)}
                 onSettled={onImageSettled}
                 size={layout.cell}

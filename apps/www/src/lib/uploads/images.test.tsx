@@ -39,7 +39,7 @@ const stored = (id: string) => ({
 })
 
 function setup(listing: ImageListing | null, confirm?: UploadTransport['confirm']) {
-  const onBodyChanged = vi.fn()
+  const onReady = vi.fn()
   const transport: UploadTransport = {
     createUpload: () =>
       Promise.resolve({
@@ -54,7 +54,7 @@ function setup(listing: ImageListing | null, confirm?: UploadTransport['confirm'
   const network = { online: () => true, subscribe: () => () => undefined }
   const images = createSessionImages({
     listing,
-    onBodyChanged,
+    onReady,
     createUploads: (onReady) =>
       createUploadSession({
         transport,
@@ -69,7 +69,7 @@ function setup(listing: ImageListing | null, confirm?: UploadTransport['confirm'
         onReady,
       }),
   })
-  return { images, onBodyChanged }
+  return { images, onReady }
 }
 
 const tick = () => vi.advanceTimersByTimeAsync(0)
@@ -99,7 +99,7 @@ describe('resolve', () => {
   })
 
   test('an upload of this session resolves to its state, and to the asset once ready', async () => {
-    const { images, onBodyChanged } = setup({ images: [], complete: true })
+    const { images, onReady } = setup({ images: [], complete: true })
     const uploadId = images.add(imageFile())
     expect(images.resolve({ uploadId })).toMatchObject({ phase: 'upload', uploadId })
     await tick()
@@ -107,7 +107,7 @@ describe('resolve', () => {
       phase: 'upload',
       upload: { phase: 'ready', assetId: 'new-asset' },
     })
-    expect(onBodyChanged).toHaveBeenCalledTimes(1)
+    expect(onReady).toHaveBeenCalledTimes(1)
     // The same asset named by id draws too, though the page's listing never had it
     expect(images.resolve({ assetId: 'new-asset' })).toMatchObject({ phase: 'stored' })
   })

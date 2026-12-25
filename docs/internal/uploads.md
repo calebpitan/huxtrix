@@ -345,8 +345,9 @@ nothing is ever written into a document when an upload finishes.
 
 `savedRef(ref)` is what a save writes: `{ assetId }` for a stored or unknown image and for an upload
 once it is ready, nothing for the rest. `dropsOnPaste(ref)` is true for a foreign upload and a
-missing image. When an upload becomes ready, `onBodyChanged` is called: the body's saved form
-changed though no node did. The page's listing can be replaced with `setListing`. `version()`
+missing image. When an upload becomes ready, `onReady(uploadId)` is called: what a save writes
+changed though no reference did, and the session marks the field that shows the upload (the cover,
+the gallery, the body) changed. The page's listing can be replaced with `setListing`. `version()`
 changes whenever anything `resolve` answers may have, so React reads it with `useSyncExternalStore`.
 `dispose()` stops every upload of the session.
 
@@ -364,24 +365,46 @@ and the stop reason (`STOP_BY_REASON`), and `ensureStored` from the session's, w
 `DraftNotStoredError` shows as its stop until the author retries. Both tables are typed over every
 phase and reason, the server's draft reasons included, so a new one fails the type check. #71's
 types are copied there from its branch until it lands; then they become imports.
-`storedDraftGate(id)` is the gate for a draft the server already holds.
-
-Until #71 lands, the editor's sessions use `sessionDraftGate`
-([`session-images.ts`](../../apps/www/src/compositions/editor/session-images.ts)): a draft the
-server holds (revision 1 or more) has its id; a new draft waits as `not-saved`, "Save the draft,
-then retry to upload this image.", with Retry, and nothing is sent. With #71 it becomes
-`draftGateOf`.
+`storedDraftGate(id)` is the gate for a draft the server already holds. The editor's sessions use
+`draftGateOf(session)`
+([`session-images.ts`](../../apps/www/src/compositions/editor/session-images.ts)): the gate has an
+id only once the server answered a save (revision 1 or more). An image added to a new draft asks for
+the first save (`ensureStored`), shows "Saving the draft first…" (or the retry, offline or stop
+line) and starts by itself once the draft has its id, with no Retry. Retry is offered only on a
+stop, and asks for the save again.
 
 **Sessions and the layout.** Each `DraftSession` owns its images (`session.images`), built the first
 time a scope of the draft renders, by the factory the `TextEditorProvider` gives its `DraftStore`
 (`sessionImagesFactory`, from the upload client, the browser's online flag, and the tab's queue; a
 test passes `uploads`). The scope provides them to its subtree as the `ImageSessionContext`
 ([`image-session.ts`](../../apps/www/src/components/images/image-session.ts)), with `canAdd`, false
-while the draft's body could not be opened: then no control adds an image. A ready upload bumps the
-session's `readyImages`, which #71's save will take as a change of the body. When the create layout
-unmounts, `DraftStore.dispose()` ends every session's uploads; `session.disposeImages()` ends one,
-for the drafts list (#74) when a draft is deleted. An image moves between drafts never: an upload
-belongs to the session it was added in, and lands there even while another draft is on screen.
+while the draft's body could not be opened: then no control adds an image. A ready upload marks the
+field that shows it changed, so the next save writes its asset. When the create layout unmounts,
+`DraftStore.dispose()` ends every session's uploads. When a draft is dropped (`PausedDraft.drop()`,
+for delete and publish alike) the store ends its sessions' uploads itself: each in-flight request is
+aborted, previews are released, and nothing of the draft saves again.
+
+**Waiting for the uploads (#78).** `DraftStore.settleImages(draftId, { signal })` waits until no
+upload the draft shows (its cover, gallery, or body) is in flight, then answers `{ failed }`: how
+many of those it shows will never be saved. An image removed while it waits stops counting. It
+rejects with an `AbortError` when `signal` aborts.
+
+| What the draft shows                                                       | `settleImages`               |
+| -------------------------------------------------------------------------- | ---------------------------- |
+| no upload (stored images only, or none)                                    | at once, `{ failed: 0 }`     |
+| an upload checking, waiting for the draft, queued, uploading or processing | waits                        |
+| ready uploads only                                                         | `{ failed: 0 }`              |
+| a failed upload                                                            | counts 1                     |
+| a canceled upload (undo brought its node back)                             | counts 1                     |
+| an upload of another page (`foreign`)                                      | counts 1                     |
+| a failed upload nothing shows any more                                     | not counted                  |
+| `signal` aborted, before or during the wait                                | rejects with an `AbortError` |
+
+**A newer listing.** `session.setImageListing(listing)` hands a newer `asset.listForDraft` answer to
+the session at any time: what `resolve` answers follows it at once, and images built later start
+from it. `loadSilently` calls it; #72's reload after a conflict can call it the same way. An image
+moves between drafts never: an upload belongs to the session it was added in, and lands there even
+while another draft is on screen.
 
 **What an image shows.** `useImageViews(refs)` resolves references and re-renders on `version()`.
 `srcOf(view)` is the only address an image is drawn from: the stored image, the ready upload's, or
@@ -443,11 +466,15 @@ focus to the next tile's Remove. Every picker's `accept` is `IMAGE_ACCEPT`, buil
 `IMAGE_TYPES`.
 
 **The body's images.** An article's image node holds `{ assetId }` or `{ uploadId }` and nothing
-else. Nothing on this branch saves the body yet: part B projects it for `draft.save`, keeping a
-ready upload as its asset and leaving out an `uploadId` that is not ready and a node with only a
-`url`. Every way in (the pickers, a drop, a paste of files) calls `insertImageUploads`, which starts
-one upload per file; a pasted fragment keeps a reference only when `dropsOnPaste` lets it, and never
-its `url`. The article editor cancels an upload once no node shows it, on any edit. See
+else. Every save projects the body for `draft.save`
+([`saved-images.ts`](../../apps/www/src/compositions/editor/saved-images.ts)): a saved image node
+holds exactly `type`, `id`, `assetId` and `children`; a ready upload is written as its asset; an
+`uploadId` not ready (or failed, canceled, foreign) and a node with only a `url` are left out, and a
+parent left empty goes with them. The cover is written as its asset id once ready, else the cover it
+replaces (or none); the gallery as its stored images and ready uploads, in order. Every way in (the
+pickers, a drop, a paste of files) calls `insertImageUploads`, which starts one upload per file; a
+pasted fragment keeps a reference only when `dropsOnPaste` lets it, and never its `url`. The article
+editor cancels an upload once no node shows it, on any edit. See
 [Article editor](article-editor.md).
 
 **The transport.** [`transport.ts`](../../apps/www/src/lib/uploads/transport.ts) makes the three

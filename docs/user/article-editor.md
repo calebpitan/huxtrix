@@ -130,9 +130,10 @@ no save status and leaving it never asks, since nothing there is saved.
 
 ## Limits
 
-Post does not store the post yet. The cover and the pictures upload, but they are not saved with the
-draft yet. A draft that was never saved cannot upload its cover or pictures yet: each one says "Save
-the draft, then retry to upload this image." Pictures have no alt text or caption. If a draft's
-writing cannot be opened, nothing you change in that draft is saved. Choosing Post opens the short
-post composer. This side panel is replaced by the short post panel on a wide window. The publish
-page is described in [Publish](publish.md). On a narrow window the panel is hidden.
+Post does not store the post yet. The cover and the pictures are saved with the draft once they have
+finished uploading. Until a new cover has finished uploading, the saved draft keeps the old one. A
+picture still uploading, or one that failed, is not saved. A draft that was never saved is saved
+first, then its images upload. Pictures have no alt text or caption. If a draft's writing cannot be
+opened, nothing you change in that draft is saved. Choosing Post opens the short post composer. This
+side panel is replaced by the short post panel on a wide window. The publish page is described in
+[Publish](publish.md). On a narrow window the panel is hidden.

@@ -185,10 +185,10 @@ describe('when the chip offers nothing', () => {
   })
 })
 
-test('a draft the server does not hold yet waits to be saved, and sends nothing', async () => {
+test('a draft the server does not hold yet, where nothing can save it, says so and sends nothing', async () => {
   const uploads = renderChip({ revision: 0 })
   choose()
-  await screen.findByText('Save the draft, then retry to upload this image.')
+  await screen.findByText("The draft couldn't be saved. Retry to upload this image.")
   expect(uploads.calls.createUpload).not.toHaveBeenCalled()
 })
 

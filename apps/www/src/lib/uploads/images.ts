@@ -65,8 +65,8 @@ export interface SessionImagesOptions {
   /** Built with `onReady` set to the `onReady` this module passes in */
   createUploads: (onReady: (uploadId: string, image: ConfirmedImage) => void) => UploadSession
   listing: ImageListing | null
-  /** An upload became ready: the body's saved form changed, though no node did */
-  onBodyChanged: () => void
+  /** An upload became ready: what a save writes for it changed, though no reference did */
+  onReady: (uploadId: string) => void
 }
 
 /**
@@ -86,9 +86,9 @@ export function createSessionImages(options: SessionImagesOptions): SessionImage
     for (const listener of [...listeners]) listener()
   }
 
-  const uploads = options.createUploads((_uploadId, image) => {
+  const uploads = options.createUploads((uploadId, image) => {
     confirmed.set(image.id, image)
-    options.onBodyChanged()
+    options.onReady(uploadId)
   })
   const stopUploads = uploads.subscribe(notify)
 

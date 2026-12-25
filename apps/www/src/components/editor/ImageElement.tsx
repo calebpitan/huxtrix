@@ -25,7 +25,8 @@ import { pickImageFiles } from './insert-image'
 
 /**
  * What a node that holds no reference shows (a stored node from before uploads, with only a
- * `url`): never drawn from that `url`, and offered for Remove. Part B leaves it out of the save.
+ * `url`): never drawn from that `url`, and offered for Remove. A save leaves it out
+ * (`saved-images.ts`).
  */
 const NOT_UPLOADED: ImageView = { phase: 'foreign', uploadId: '' }
 
@@ -57,7 +58,8 @@ export function ImageElement(props: PlateElementProps<TElement>) {
 
   const editing = !readOnly && run.paths.length > 0
   const single = views.length === 1
-  const nameOf = (index: number) => (single ? 'image' : `image ${index + 1}`)
+  // By the image's place among the body's images, as the announcer says it: "Retry image 2".
+  const nameOf = (index: number) => `image ${run.place + index}`
 
   const handleAdd = () => {
     const after = run.paths[run.paths.length - 1]
@@ -122,7 +124,7 @@ export function ImageElement(props: PlateElementProps<TElement>) {
           <LandscapeImage
             src={views[0] ? srcOf(views[0]) : null}
             alt=""
-            name="image"
+            name={nameOf(0)}
             overlay={statusOf(0)}
             onSettled={handleReleaseSinglePreview}
             onRemove={removeOf(0) ? handleRemoveSingle : undefined}
@@ -133,6 +135,7 @@ export function ImageElement(props: PlateElementProps<TElement>) {
             urls={views.map(srcOf)}
             keys={keysOf(refs)}
             alt=""
+            firstPlace={run.place}
             overlay={statusOf}
             onImageSettled={handleReleasePreview}
             onRemove={editing ? handleRemove : undefined}

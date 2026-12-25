@@ -113,11 +113,6 @@ export type DraftStopReason =
   | 'draft-too-large'
   | 'draft-body-invalid'
   | 'failed'
-  /**
-   * No save can store this draft yet: a new draft before #71's save lands. Retry looks again once
-   * the draft has been saved.
-   */
-  | 'not-saved'
 
 export interface WaitOutcome {
   readonly message: string
@@ -146,7 +141,6 @@ export const WAIT_OUTCOMES: Readonly<Record<WaitKey, WaitOutcome>> = {
     retry: false,
   },
   failed: { message: "The draft couldn't be saved. Retry to upload this image.", retry: true },
-  'not-saved': { message: 'Save the draft, then retry to upload this image.', retry: true },
 }
 
 export function waitOutcome(wait: DraftWait): WaitOutcome {

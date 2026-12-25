@@ -49,10 +49,10 @@ On a narrow window the right side is hidden. The card stays. The top bar is Canc
 ## Limits
 
 The post's text saves itself as you write, like an article (see
-[Article editor](article-editor.md)). Post does not store the post yet. The pictures upload, but
-they are not saved with the draft yet, and a draft that was never saved cannot upload them: each one
-says "Save the draft, then retry to upload this image." A post holds at most 10. The post cannot
-hold a heading or a code block until you turn it into an article. Switching an article back to Post
-shows its first paragraph; changing it keeps the rest of the article, pictures included, but they
-stay in the article rather than moving into the gallery. On a narrow window there is no feed preview
-and no Preview button.
+[Article editor](article-editor.md)). Post does not store the post yet. Each picture is saved with
+the draft once it has finished uploading; one that is still uploading, or failed, is not. A draft
+that was never saved is saved first, then its pictures upload. A post holds at most 10. The post
+cannot hold a heading or a code block until you turn it into an article. Switching an article back
+to Post shows its first paragraph; changing it keeps the rest of the article, pictures included, but
+they stay in the article rather than moving into the gallery. On a narrow window there is no feed
+preview and no Preview button.

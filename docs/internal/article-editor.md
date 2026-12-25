@@ -85,13 +85,15 @@ and then its stored image, an empty frame for a missing, unknown, or canceled on
 [`ImageStatus`](../../apps/www/src/components/images/ImageStatus.tsx) over it (the states are in
 [Image uploads](uploads.md#the-editors-uploads)). A node with no reference, a stored node from
 before uploads with only a `url`, is never drawn from that `url`: it shows "This image isn't
-uploaded and won't be kept." with Remove; part B leaves it out of the save.
-[`image-run.ts`](../../apps/www/src/components/editor/image-run.ts) walks immediate sibling `img`
-nodes. The first node in a run draws the frame. Each later node draws an empty `PlateElement` with
-no height, so the run is one frame and the nodes stay in the document. One picture uses
-[`LandscapeImage`](../../apps/www/src/components/images/LandscapeImage.tsx): a full-width 4:3
-[`ImageFrame`](../../apps/www/src/components/images/ImageFrame.tsx) (`rounded-lg`, `bg-muted/40`)
-and `object-contain`. Two or more use
+uploaded and won't be kept." with Remove; a save leaves it out
+([`saved-images.ts`](../../apps/www/src/compositions/editor/saved-images.ts)). Retry and Remove are
+named by the image's place among the body's images, as the announcer says it: "Retry image 2",
+"Remove image 2". [`image-run.ts`](../../apps/www/src/components/editor/image-run.ts) walks
+immediate sibling `img` nodes. The first node in a run draws the frame. Each later node draws an
+empty `PlateElement` with no height, so the run is one frame and the nodes stay in the document. One
+picture uses [`LandscapeImage`](../../apps/www/src/components/images/LandscapeImage.tsx): a
+full-width 4:3 [`ImageFrame`](../../apps/www/src/components/images/ImageFrame.tsx) (`rounded-lg`,
+`bg-muted/40`) and `object-contain`. Two or more use
 [`ImageGrid`](../../apps/www/src/components/images/ImageGrid.tsx) in that same frame.
 [`image-grid-layout.ts`](../../apps/www/src/components/images/image-grid-layout.ts) picks the
 largest square that fits, with a 4px gap, and prefers fewer empty cells when two layouts share that
@@ -360,7 +362,7 @@ inside the draft, so `/create/publish` does not ask.
 - **No image comes from an address.** An image by address alone could point anywhere, change, or
   vanish, and the stored post would load it for every reader. So a pasted `<img>` keeps only its
   text, a pasted image node keeps only its reference, and a stored node with only a `url` is shown
-  as not uploaded; part B leaves it out of the save.
+  as not uploaded; a save leaves it out.
 - **Removing the last node of an upload cancels it.** The body is the only record that an upload is
   wanted. Undo is still undo: the node returns, and its canceled upload offers Retry rather than
   starting again on its own. A file the server refused for good is never asked again: it returns
@@ -454,10 +456,10 @@ inside the draft, so `/create/publish` does not ask.
 
 ## Limits
 
-There is no `localStorage` save; saving is described in [Drafts](drafts.md). The cover uploads, but
-the cover is not a saved field yet, and a new draft's cover waits for the "Save the draft" retry, as
-do the body's images (part B of #76 ends that wait and projects the body for a save). There is no
-alt text and no caption. Image in the menus does nothing in a draft that cannot take images. A
+There is no `localStorage` save; saving is described in [Drafts](drafts.md). The cover and the
+body's images are saved once their uploads are ready; until a new cover has finished uploading, the
+saved draft keeps the old one. A new draft's images ask for its first save and wait for it. There is
+no alt text and no caption. Image in the menus does nothing in a draft that cannot take images. A
 single picture does not open the viewer. The grip on a group moves only the first picture. Cell drag
 reorders within the group. Tables, toggles, callouts, columns, a table of contents, embeds, dates,
 and AI are not offered. Post does not show the format pill. The short-post composer is documented in
