@@ -74,11 +74,12 @@ test('never lists the open draft: the next three instead', () => {
   expect(rowTitles()).toEqual(['Draft 1', 'Draft 3', 'Draft 4'])
 })
 
-test('with no drafts at all: "No drafts yet"', () => {
+test('with no drafts at all: "No drafts yet", and no "View all" to an empty page', () => {
   renderPanel()
 
   expect(screen.getByText('No drafts yet')).toBeTruthy()
   expect(screen.queryByRole('list')).toBeNull()
+  expect(screen.queryByRole('link', { name: 'View all' })).toBeNull()
 })
 
 test('when the only draft is the open one: "No other drafts", not "No drafts yet"', () => {
@@ -87,6 +88,8 @@ test('when the only draft is the open one: "No other drafts", not "No drafts yet
 
   expect(screen.getByText('No other drafts')).toBeTruthy()
   expect(screen.queryByText('No drafts yet')).toBeNull()
+  // The page lists the open draft, and can delete it.
+  expect(screen.getByRole('link', { name: 'View all' })).toBeTruthy()
 })
 
 test('while the list loads: a busy placeholder, and no "No drafts yet"', () => {

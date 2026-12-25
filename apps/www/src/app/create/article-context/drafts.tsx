@@ -17,7 +17,9 @@ export const PANEL_DRAFTS = 3
 
 /**
  * The side panel's Drafts: the three most recently edited drafts other than the open one, and
- * "View all" for the rest at `/create/drafts`.
+ * "View all" for the rest at `/create/drafts`. "View all" is left out once the list is known to be
+ * empty: the page would only say "No drafts yet" again. It stays while the list loads or failed,
+ * and when the open draft is the only one, which the page lists and can delete.
  */
 export function ArticleDrafts() {
   const pathname = usePathname()
@@ -25,6 +27,7 @@ export function ArticleDrafts() {
   const joins = useDraftListJoins()
   const { state, drafts, retry } = useDraftList()
   const others = drafts.filter((draft) => draft.id !== scopeKey)
+  const none = state === 'ready' && drafts.length === 0
 
   const handleViewAll = () => rememberDraftsReturn(pathname)
   // Switching drafts loses nothing (the layout keeps every session), and starts the open one's save.
@@ -36,13 +39,15 @@ export function ArticleDrafts() {
         <h2 id="article-drafts-heading" className="text-sm font-semibold">
           Drafts
         </h2>
-        <Link
-          href="/create/drafts"
-          onClick={handleViewAll}
-          className="text-muted-foreground hover:text-foreground text-sm"
-        >
-          View all
-        </Link>
+        {none ? null : (
+          <Link
+            href="/create/drafts"
+            onClick={handleViewAll}
+            className="text-muted-foreground hover:text-foreground text-sm"
+          >
+            View all
+          </Link>
+        )}
       </div>
 
       {state === 'loading' ? (

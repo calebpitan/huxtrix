@@ -79,7 +79,8 @@ export function DraftRow({
             type="button"
             variant="ghost"
             size="icon"
-            className="shrink-0"
+            // 44 px to touch below lg, the icon size from lg.
+            className="size-11 shrink-0 lg:size-9"
             disabled={deleting}
             aria-label={`Delete ${draftName(draft)}`}
             onClick={handleDelete}

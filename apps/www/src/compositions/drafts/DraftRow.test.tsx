@@ -49,6 +49,13 @@ test('the delete button names the draft it deletes, and the panel has none', () 
   expect(onDelete).toHaveBeenCalledExactlyOnceWith(draft)
 })
 
+test('the delete button is a 44 px target below lg, and the 36 px icon button from lg', () => {
+  renderRow({ onDelete: vi.fn() })
+
+  const classes = screen.getByRole('button', { name: 'Delete “On engines”' }).className.split(' ')
+  expect(classes).toEqual(expect.arrayContaining(['size-11', 'lg:size-9']))
+})
+
 test('without onDelete there is no delete button', () => {
   renderRow()
 
