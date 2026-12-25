@@ -1,7 +1,8 @@
-import { useEffect } from 'react'
+import { type ReactNode, useEffect } from 'react'
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
+import { type PlateEditor, useEditorRef } from 'platejs/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import { forgetPublishedDrafts, markDraftPublished } from '@/compositions/drafts/published-drafts'
@@ -15,6 +16,7 @@ import {
 } from '@/compositions/editor/TextEditorProvider'
 import type { DraftSession, DraftStore } from '@/compositions/editor/draft-store'
 import type { PublishLocks } from '@/compositions/editor/publish-lock'
+import { type PublishUploads, PublishUploadsContext } from '@/compositions/editor/publish-uploads'
 
 import { createFakeSaving } from '../../../../test/draft-saving'
 import { DRAFT_LIST_KEY } from '../../../../test/drafts-key'
@@ -27,7 +29,7 @@ import { CreatorMain } from '../main'
 import { PostComposerField } from '../post-composer/field'
 import { PostComposerPlate } from '../post-composer/plate'
 import { PublishProblemSummary } from './PublishProblemSummary'
-import { PublishRequestProvider } from './request'
+import { CONFIRM_SCHEDULED_TEXT, CONFIRM_TEXT, PublishRequestProvider } from './request'
 import { PublishStep } from './step'
 
 vi.mock('next/navigation', () => mockNextNavigation())
@@ -36,16 +38,21 @@ vi.mock('../confirm-post-dialog', () => ({
   ConfirmPostDialog: ({
     open,
     onConfirm,
+    description,
     confirmLabel,
   }: {
     open: boolean
     onConfirm: () => void
+    description: string
     confirmLabel: string
   }) =>
     open ? (
-      <button type="button" onClick={onConfirm}>
-        Confirm {confirmLabel}
-      </button>
+      <div>
+        <p data-testid="confirm-description">{description}</p>
+        <button type="button" onClick={onConfirm}>
+          Confirm {confirmLabel}
+        </button>
+      </div>
     ) : null,
 }))
 
@@ -89,44 +96,78 @@ function EditProbe() {
   )
 }
 
+/** Holds the composer's Plate editor, to type into it as the author does. */
+const composer: { editor: PlateEditor | null } = { editor: null }
+function ComposerProbe() {
+  const editor = useEditorRef()
+  useEffect(() => {
+    composer.editor = editor
+  }, [editor])
+  return null
+}
+
 interface PageOptions {
   /** Whether the page's surfaces are there; `false` is a page that has gone */
   page?: boolean
   composer?: boolean
 }
 
-function renderPublish(draft: Partial<Draft>, options: PageOptions = {}) {
+interface SetupOptions extends PageOptions {
+  uploads?: PublishUploads
+  /** Whether the browser is online when the page renders */
+  online?: boolean
+}
+
+function UploadsFor({ uploads, children }: { uploads?: PublishUploads; children: ReactNode }) {
+  return uploads ? (
+    <PublishUploadsContext value={uploads}>{children}</PublishUploadsContext>
+  ) : (
+    children
+  )
+}
+
+/** A short post with a change typed while the browser is offline. */
+function renderPublishOffline() {
+  const setup = renderPublish({ body: words('Hello') }, { online: false })
+  fireEvent.click(screen.getByRole('button', { name: 'Type' }))
+  return setup
+}
+
+function renderPublish(draft: Partial<Draft>, options: SetupOptions = {}) {
   const trpc = createTestTRPC()
-  const fake = createFakeSaving()
+  const fake = createFakeSaving({ online: options.online })
   const { StoreProbe, heldStore } = createStoreProbe()
   const initial = draftCopy({ type: 'post', ...draft })
 
   const tree = ({ page = true, composer = false }: PageOptions) => (
     <TextEditorProvider>
       <StoreProbe />
-      <PublishRequestProvider>
-        <DraftScope draftId={ID} initial={initial} page>
-          {page ? (
-            <>
-              <CreatorAppBar />
-              <CreatePrimaryButton />
-              {/* As on the page: with the composer there, the body's problems show under it. */}
-              <PublishProblemSummary
-                fields={
-                  composer ? ['author', 'space', 'media'] : ['author', 'space', 'media', 'body']
-                }
-              />
-              <EditProbe />
-              {composer ? (
-                <PostComposerPlate>
-                  <PostComposerField />
-                </PostComposerPlate>
-              ) : null}
-            </>
-          ) : null}
-          <DraftProbe />
-        </DraftScope>
-      </PublishRequestProvider>
+      <UploadsFor uploads={options.uploads}>
+        <PublishRequestProvider>
+          <DraftScope draftId={ID} initial={initial} page>
+            {page ? (
+              <>
+                <CreatorAppBar />
+                <CreatePrimaryButton />
+                {/* As on the page: with the composer there, the body's problems show under it. */}
+                <PublishProblemSummary
+                  fields={
+                    composer ? ['author', 'space', 'media'] : ['author', 'space', 'media', 'body']
+                  }
+                />
+                <EditProbe />
+                {composer ? (
+                  <PostComposerPlate>
+                    <PostComposerField />
+                    <ComposerProbe />
+                  </PostComposerPlate>
+                ) : null}
+              </>
+            ) : null}
+            <DraftProbe />
+          </DraftScope>
+        </PublishRequestProvider>
+      </UploadsFor>
     </TextEditorProvider>
   )
 
@@ -141,6 +182,7 @@ function renderPublish(draft: Partial<Draft>, options: PageOptions = {}) {
     fake,
     store,
     dropped,
+    goOnline: fake.goOnline,
     rerender: (next: PageOptions) => view.rerender(tree(next)),
     unmount: view.unmount,
   }
@@ -157,6 +199,7 @@ const announcer = () =>
   document.querySelector('[data-component="publish-announcer"]')?.textContent ?? ''
 const draftShown = () => readDraft(screen.getByTestId('draft'))
 const publishCalls = (trpc: TestTRPC) => trpc.callsTo('post.publish')
+const summary = () => screen.queryByRole('region', { name: 'Why this wasn’t published' })
 
 async function confirmFrom(button: HTMLElement) {
   fireEvent.click(button)
@@ -256,25 +299,6 @@ test('a refusal of the body shows under the composer, tied to it, and focus goes
   // The publish let go: the post can be fixed and published again.
   expect(pageButton().textContent).toBe('Post')
   expect(screen.getByTestId('edit').getAttribute('data-read-only')).toBe('false')
-})
-
-test('an article switched to Post publishes what the composer shows', async () => {
-  const article = [
-    { type: 'h1', children: [{ text: 'The article it was' }] },
-    { type: 'p', children: [{ text: 'Its first words' }] },
-  ]
-  const { trpc, fake } = renderPublish({ body: article }, { composer: true })
-
-  await confirmFrom(pageButton())
-
-  await waitFor(() => expect(fake.calls).toHaveLength(1))
-  const sent = JSON.stringify(fake.calls[0]?.request.changes)
-  expect(sent).toContain('Its first words')
-  expect(sent).not.toContain('The article it was')
-  const save = fake.calls[0]
-  if (!save) throw new Error('No save')
-  await act(() => save.answer(fake.applied(save.request)))
-  await waitFor(() => expect(publishCalls(trpc)).toHaveLength(1))
 })
 
 test('a success drops the draft, removes its row, and goes to the post; read-only until then', async () => {
@@ -438,4 +462,195 @@ test('on the publish step, every field is disabled while the draft is being publ
 
   expect(fieldset?.disabled).toBe(true)
   expect(screen.getByLabelText('Add a tag').matches(':disabled')).toBe(true)
+})
+
+test('an article switched to Post and not typed in is refused beside the composer: no save, no request, its body unchanged', async () => {
+  const article = [
+    { type: 'h1', children: [{ text: 'The article it was' }] },
+    { type: 'p', children: [{ text: 'Its first words' }] },
+  ]
+  const { trpc, fake } = renderPublish({ body: article }, { composer: true })
+
+  fireEvent.click(pageButton())
+
+  const text = await screen.findByText(/This draft holds more than a post can show/)
+  const editable = document.querySelector('[contenteditable="true"]')
+  expect(editable?.getAttribute('aria-describedby')).toBe(text.parentElement?.id)
+  expect(screen.queryByRole('button', { name: 'Confirm Post' })).toBeNull()
+  await act(() => Promise.resolve())
+  expect(fake.calls).toHaveLength(0)
+  expect(publishCalls(trpc)).toHaveLength(0)
+  expect(draftShown().body).toEqual(article)
+})
+
+test('a short post typed in the composer, inside the autosave delay, publishes that text', async () => {
+  const { trpc, fake } = renderPublish({ body: words('Hello') }, { composer: true })
+  const editor = composer.editor
+  if (!editor) throw new Error('No composer')
+
+  act(() => {
+    editor.tf.select(editor.api.end([]))
+    editor.tf.insertText(' and more')
+  })
+  // The session holds the text when the press comes: no save is due yet.
+  expect(fake.calls).toHaveLength(0)
+  await confirmFrom(pageButton())
+
+  await waitFor(() => expect(fake.calls).toHaveLength(1))
+  expect(JSON.stringify(fake.calls[0]?.request.changes)).toContain('Hello and more')
+  const save = fake.calls[0]
+  if (!save) throw new Error('No save')
+  await act(() => save.answer(fake.applied(save.request)))
+  await waitFor(() => expect(publishCalls(trpc)).toHaveLength(1))
+  expect(publishCalls(trpc)[0]?.input).toEqual({ draftId: ID, revision: 2 })
+})
+
+test('the confirmation says what Cancel does, and, with a time set in Schedule, that this publishes now', async () => {
+  renderPublish({ body: words('Hello') })
+  fireEvent.click(pageButton())
+  expect((await screen.findByTestId('confirm-description')).textContent).toBe(CONFIRM_TEXT)
+})
+
+test('with a time set in Schedule, the confirmation says scheduling is not available and this publishes now', async () => {
+  renderPublish({ body: words('Hello'), scheduledAt: '2027-01-04T09:00' })
+  fireEvent.click(pageButton())
+  const description = (await screen.findByTestId('confirm-description')).textContent
+  expect(description).toBe(CONFIRM_SCHEDULED_TEXT)
+  expect(description).toMatch(/publishes now, not at the time you set/)
+})
+
+test('a publish conflict says nothing was published and to reload, and focus goes to it', async () => {
+  const { trpc } = renderPublish({ body: words('Hello') })
+  await confirmFrom(pageButton())
+  await waitFor(() => expect(publishCalls(trpc)).toHaveLength(1))
+
+  act(() => publishCalls(trpc)[0]?.reject('conflict', { reason: 'publish-conflict' }))
+
+  await waitFor(() => expect(summary()?.textContent).toMatch(/Nothing was published/))
+  expect(summary()?.textContent).toMatch(/Reload the page to see the latest version, then publish/)
+  expect(summary()?.textContent).not.toMatch(/Review it/)
+  expect(document.activeElement).toBe(summary())
+})
+
+test('no answer: focus goes to the summary, which is a named region', async () => {
+  const { trpc } = renderPublish({ body: words('Hello') })
+  await confirmFrom(pageButton())
+  await waitFor(() => expect(publishCalls(trpc)).toHaveLength(1))
+
+  act(() => publishCalls(trpc)[0]?.reject('Failed to fetch'))
+
+  await waitFor(() => expect(summary()).not.toBeNull())
+  expect(document.activeElement).toBe(summary())
+})
+
+test.for([
+  ['the body', ['body'], true, false],
+  ['the gallery', ['media'], false, true],
+  ['both the body and the gallery', ['body', 'media'], true, true],
+  // No field named: a short post's images are in its gallery.
+  ['no field named', [], false, true],
+] as const)(
+  'a failed upload in %s is marked there, and only there',
+  async ([, fields, composerMarked, summaryMarked]) => {
+    const uploads: PublishUploads = {
+      settle: () => Promise.resolve({ failed: 2, fields: [...fields] }),
+    }
+    const { trpc, fake } = renderPublish({ body: words('Hello') }, { composer: true, uploads })
+
+    await confirmFrom(pageButton())
+
+    // Shown on the page once per place (the announcer says it too, for a screen reader).
+    const shown = () =>
+      screen
+        .queryAllByText('An image didn’t upload. Remove it or try again.')
+        .filter((element) => !element.closest('[data-component="publish-announcer"]'))
+    const places = Number(composerMarked) + Number(summaryMarked)
+    await waitFor(() => expect(shown()).toHaveLength(places))
+    const editable = document.querySelector('[contenteditable="true"]')
+    expect(editable?.getAttribute('aria-invalid') === 'true').toBe(composerMarked)
+    expect(
+      summary()?.textContent?.includes('An image didn’t upload. Remove it or try again.') ?? false,
+    ).toBe(summaryMarked)
+    expect(fake.calls).toHaveLength(0)
+    expect(publishCalls(trpc)).toHaveLength(0)
+  },
+)
+
+test('an unexpected throw is reported, and the publish lets go', async () => {
+  const reported = vi.spyOn(window, 'reportError').mockImplementation(() => undefined)
+  const defect = new Error('A defect')
+  const uploads: PublishUploads = { settle: () => Promise.reject(defect) }
+  renderPublish({ body: words('Hello') }, { uploads })
+
+  await confirmFrom(pageButton())
+
+  await waitFor(() => expect(reported).toHaveBeenCalledWith(defect))
+  expect(pageButton().textContent).toBe('Post')
+  reported.mockRestore()
+})
+
+test('a notice that the changes could not be saved goes once the draft is saved again', async () => {
+  const { trpc, fake, goOnline } = renderPublishOffline()
+  await confirmFrom(pageButton())
+  await waitFor(() => expect(summary()?.textContent).toMatch(/offline/))
+  expect(publishCalls(trpc)).toHaveLength(0)
+
+  await act(() => goOnline())
+  await waitFor(() => expect(fake.calls).toHaveLength(1))
+  const save = fake.calls[0]
+  if (!save) throw new Error('No save')
+  await act(() => save.answer(fake.applied(save.request)))
+
+  await waitFor(() => expect(summary()).toBeNull())
+})
+
+test('a dropped draft leaves no publish view behind', async () => {
+  const { trpc, store } = renderPublish({ body: words('Hello') })
+  await confirmFrom(pageButton())
+  await waitFor(() => expect(publishCalls(trpc)).toHaveLength(1))
+  act(() => publishCalls(trpc)[0]?.reject('Failed to fetch'))
+  await waitFor(() => expect(summary()).not.toBeNull())
+
+  await act(async () => (await store.pauseSaving(ID)).drop())
+
+  expect(summary()).toBeNull()
+})
+
+test('a draft made on this page (its scope key is not its id) leaves for the post once published', async () => {
+  const fake = createFakeSaving()
+  const { StoreProbe, heldStore } = createStoreProbe()
+  setNavigation({ pathname: '/create' })
+  render(
+    <TextEditorProvider>
+      <StoreProbe />
+      <PublishRequestProvider>
+        <DraftScope draftId={null} page>
+          <div data-testid="pages">
+            <CreatorMain />
+          </div>
+          <EditProbe />
+        </DraftScope>
+      </PublishRequestProvider>
+    </TextEditorProvider>,
+    { wrapper: createTestTRPC().wrapper },
+  )
+  const store = heldStore()
+  store.enableSaving(fake.saving)
+  const session = store.get(null)
+  if (!session) throw new Error('No new draft')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Type' }))
+  void session.flush()
+  await waitFor(() => expect(fake.calls).toHaveLength(1))
+  const save = fake.calls[0]
+  if (!save) throw new Error('No save')
+  await act(() => save.answer(fake.applied(save.request)))
+  const id = session.getSnapshot().draftId
+  expect(id).toBe(save.request.id)
+  expect(session.key).not.toBe(id)
+
+  act(() => markDraftPublished(save.request.id, POST_HREF))
+
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith(POST_HREF))
+  expect(screen.getByTestId('pages').innerHTML).toBe('')
 })
