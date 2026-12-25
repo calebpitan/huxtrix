@@ -133,3 +133,58 @@ describe('draft.save racing', { timeout: RACE_TIMEOUT }, () => {
     expect((await new DraftRepository(db).findOwned(draft.id, user.id))?.revision).toBe(2)
   })
 })
+
+/**
+ * #74's delete from the drafts list, against a save of the same draft already on the wire. The
+ * test's transaction deletes the draft and holds the lock until the save is waiting on it.
+ */
+describe('draft.delete racing a save', { timeout: RACE_TIMEOUT }, () => {
+  test('a later save in flight when its draft is deleted waits, answers draft-not-found, and the draft stays gone', async ({
+    db,
+  }) => {
+    const user = await insertUser(db)
+    const draft = await insertDraft(db, user.id)
+    const caller = await callerOf(db, user)
+    let saving: Promise<unknown> | undefined
+
+    await db.transaction(async (deleting) => {
+      expect(await new DraftRepository(deleting).deleteOwned(draft.id, user.id)).toBe(true)
+      saving = caller.draft
+        .save(draftSave(draft.id, { baseRevision: 1, changes: { title: 'Typed meanwhile' } }))
+        .then(
+          (value) => ({ value }),
+          (error: unknown) => ({ error }),
+        )
+      await untilBlockedBy(db, deleting)
+    })
+
+    expect(await saving).toMatchObject({
+      error: { code: 'NOT_FOUND', cause: { reason: 'draft-not-found' } },
+    })
+    expect(await new DraftRepository(db).findOwned(draft.id, user.id)).toBeUndefined()
+    expect(await caller.draft.list()).toEqual([])
+  })
+
+  // Why the list pauses this tab's saves of a draft before it deletes it, and the limit that is
+  // left: a first save (base 0) is an insert, and a deleted draft's id is free again. A tab whose
+  // first save of the id is still unanswered when another tab deletes the draft brings it back.
+  test('limit: a first save of the id still in flight when the draft is deleted creates it again', async ({
+    db,
+  }) => {
+    const user = await insertUser(db)
+    const draft = await insertDraft(db, user.id)
+    const caller = await callerOf(db, user)
+    let saving: Promise<unknown> | undefined
+
+    await db.transaction(async (deleting) => {
+      expect(await new DraftRepository(deleting).deleteOwned(draft.id, user.id)).toBe(true)
+      saving = caller.draft.save(
+        draftSave(draft.id, { baseRevision: 0, changes: { title: 'A first save, retried' } }),
+      )
+      await untilBlockedBy(db, deleting)
+    })
+
+    expect(await saving).toMatchObject({ status: 'saved', revision: 1 })
+    expect((await caller.draft.list()).map((row) => row.id)).toEqual([draft.id])
+  })
+})

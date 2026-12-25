@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 import { useNavigationGuard } from 'next-navigation-guard'
 
@@ -36,11 +36,19 @@ function staysInCreate(to: string) {
  */
 export function CreateNavigationGuard() {
   const store = useDraftStore()
+  // What had focus when the author tried to leave (the link they followed): the prompt has no
+  // trigger of its own, so focus goes back there when it closes and the author stays.
+  const openerRef = useRef<HTMLElement | null>(null)
   const guard = useNavigationGuard({
-    enabled: ({ to, type }) =>
-      type === 'beforeunload'
-        ? store.leaveRisk('close')
-        : !staysInCreate(to) && store.leaveRisk('navigate'),
+    enabled: ({ to, type }) => {
+      if (type === 'beforeunload') return store.leaveRisk('close')
+      const asks = !staysInCreate(to) && store.leaveRisk('navigate')
+      if (asks) {
+        openerRef.current =
+          document.activeElement instanceof HTMLElement ? document.activeElement : null
+      }
+      return asks
+    },
   })
 
   const [isPresented, setIsPresented] = useState(() => guard.active)
@@ -73,6 +81,14 @@ export function CreateNavigationGuard() {
     guard.accept()
   }
 
+  const handleCloseAutoFocus = (event: Event) => {
+    const opener = openerRef.current
+    openerRef.current = null
+    if (!opener?.isConnected) return
+    event.preventDefault()
+    opener.focus()
+  }
+
   const handleLeave = () => {
     setIsPresented(false)
     guard.accept()
@@ -85,6 +101,7 @@ export function CreateNavigationGuard() {
       title={LEAVE_DIALOG_COPY.title}
       description={LEAVE_DIALOG_COPY.description}
       onOpenChange={handleOpenChange}
+      onCloseAutoFocus={handleCloseAutoFocus}
       SwipeContentProps={{ className: 'rounded-t-4xl' }}
       activeDetent={0.5}
     >

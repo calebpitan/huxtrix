@@ -1,7 +1,12 @@
 'use client'
 
+import Link from 'next/link'
+import { usePathname } from 'next/navigation'
+
 import { useTextEditor } from '@/compositions/editor/TextEditorProvider'
 import { isDraftOpenable } from '@/compositions/editor/draft-store'
+
+import { rememberDraftsReturn } from './drafts-return'
 
 /**
  * Whether the scope's draft can be worked on here. A draft whose stored body could not be opened
@@ -27,7 +32,12 @@ export interface DraftBodyUnreadableProps {
  * run and no space (a pasted address, one long word) never makes the page wider than the window.
  */
 export function DraftBodyUnreadable({ title }: DraftBodyUnreadableProps) {
+  const pathname = usePathname()
   const name = title.trim() ? `“${title.trim()}”` : 'This draft'
+
+  // The way out: the drafts page, where this draft can be deleted like any other. Its Back returns
+  // here, to this draft's address.
+  const handleSeeDrafts = () => rememberDraftsReturn(pathname)
 
   return (
     <section
@@ -43,6 +53,15 @@ export function DraftBodyUnreadable({ title }: DraftBodyUnreadableProps) {
       </h2>
       <p className="text-muted-foreground text-base leading-[1.6]">
         Its text was saved in a form this page can’t read. Nothing has been changed.
+      </p>
+      <p className="mt-2 text-base">
+        <Link
+          href="/create/drafts"
+          onClick={handleSeeDrafts}
+          className="text-foreground underline underline-offset-4"
+        >
+          See your drafts
+        </Link>
       </p>
     </section>
   )

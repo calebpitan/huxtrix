@@ -31,6 +31,12 @@ interface AppDialogBaseProps {
   description?: ReactElement<ComponentProps<typeof AppDialogDescription>> | string
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  /**
+   * Called once the dialog has closed, as focus is about to go back to the control that was
+   * focused when it opened. Prevent the event's default to move focus somewhere else yourself:
+   * the control may be gone. The same for both forms.
+   */
+  onCloseAutoFocus?: (event: Event) => void
 }
 
 interface AppSwipeDialogProps
@@ -104,9 +110,9 @@ export function AppDialogTitle({ children, className, type, ...rest }: AppDialog
   }
 
   return (
-    <h2 className={cn('text-lg font-bold', className)} {...rest}>
+    <Sheet.Title className={cn('text-lg font-bold', className)} {...rest}>
       {children}
-    </h2>
+    </Sheet.Title>
   )
 }
 
@@ -125,9 +131,9 @@ export function AppDialogDescription({
   }
 
   return (
-    <p className={cn('text-muted-foreground text-sm', className)} {...rest}>
+    <Sheet.Description className={cn('text-muted-foreground text-sm', className)} {...rest}>
       {children}
-    </p>
+    </Sheet.Description>
   )
 }
 
@@ -139,6 +145,7 @@ function AppSwipeDialog({
   onOpenChange,
   Trigger: trigger,
   SwipeContentProps: { className: contentClassName, ...contentProps } = {},
+  onCloseAutoFocus,
   ...rest
 }: AppSwipeDialogProps) {
   const titleElement =
@@ -150,17 +157,32 @@ function AppSwipeDialog({
       description
     )
 
+  // Silk gives focus back, at the end of the closing travel, to what was focused before the sheet
+  // opened. This lets the caller take over, as Radix's `onCloseAutoFocus` does for the float form.
+  const handleDismissAutoFocus = (custom: { changeDefault: (o: { focus: boolean }) => void }) => {
+    if (!onCloseAutoFocus) return
+    const event = new Event('closeautofocus', { cancelable: true })
+    onCloseAutoFocus(event)
+    if (event.defaultPrevented) custom.changeDefault({ focus: false })
+  }
+
   return (
     <Sheet.Root
       className="Sheet-root"
       license="commercial"
+      sheetRole="dialog"
       presented={open}
       onPresentedChange={onOpenChange}
       {...rest}
     >
       {trigger}
       <Sheet.Portal>
-        <Sheet.View className="Sheet-view z-50" nativeFocusScrollPrevention={false}>
+        <Sheet.View
+          className="Sheet-view z-50"
+          nativeFocusScrollPrevention={false}
+          aria-modal="true"
+          onDismissAutoFocus={handleDismissAutoFocus}
+        >
           <Sheet.Backdrop className="Sheet-backdrop dark:bg-muted" />
           <Sheet.Content
             className={cn(
@@ -197,6 +219,7 @@ function AppFloatDialog({
   Footer: footer,
   Trigger: trigger,
   FloatContentProps: { className: contentClassName, ...contentProps } = {},
+  onCloseAutoFocus,
   ...rest
 }: AppFloatDialogProps) {
   const titleElement = typeof title === 'string' ? <DialogTitle>{title}</DialogTitle> : title
@@ -210,7 +233,11 @@ function AppFloatDialog({
   return (
     <Dialog {...rest}>
       {trigger}
-      <DialogContent className={cn('rounded-4xl gap-6', contentClassName)} {...contentProps}>
+      <DialogContent
+        className={cn('rounded-4xl gap-6', contentClassName)}
+        onCloseAutoFocus={onCloseAutoFocus}
+        {...contentProps}
+      >
         {(titleElement !== undefined || descriptionElement !== undefined) && (
           <DialogHeader>
             {titleElement}

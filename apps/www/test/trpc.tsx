@@ -13,8 +13,11 @@ export interface PendingTRPCCall {
   input: unknown
   /** Answers the call with `data`, as the server would after decoding */
   resolve: (data: unknown) => void
-  /** Fails the call, as a network or server error would */
-  reject: (message?: string) => void
+  /**
+   * Fails the call, as a network or server error would. With `data`, as the server's error
+   * formatter answers a refusal (`{ code, httpStatus, reason }`); without, as a network failure.
+   */
+  reject: (message?: string, data?: Record<string, unknown>) => void
 }
 
 export interface TestTRPC {
@@ -57,10 +60,14 @@ export function createTestTRPC({ queryClient: given }: TestTRPCOptions = {}): Te
             observer.next({ result: { type: 'data', data } })
             observer.complete()
           },
-          reject(message = 'The test failed this call') {
+          reject(message = 'The test failed this call', data) {
             if (settled) return
             settled = true
-            observer.error(TRPCClientError.from(new Error(message)))
+            observer.error(
+              data
+                ? TRPCClientError.from({ error: { message, code: -32600, data } })
+                : TRPCClientError.from(new Error(message)),
+            )
           },
         })
         return () => {
