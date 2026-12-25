@@ -145,7 +145,11 @@ with one empty item. Turn into from a code line first turns the code block into 
 line, with `unwrapCodeBlock`, and then applies to the line the cursor is in; Turn into Code toggles
 the block back as before. Link and Inline Equation do nothing in a code line, which holds plain
 text. A quote is left as it is: a block inserted in a quoted paragraph goes after it, inside the
-quote. Each choice is one undo step.
+quote. Each choice is one undo step. Both toolbar menus focus the editor in the content's
+`onCloseAutoFocus`, once the menu has gone: focusing it in `onSelect` lost focus when the closing
+menu shrank from under the pointer, because Radix then focused the menu content just before it
+unmounted. The insert menu skips that for an entry with `focusEditor: false` (Equation and Inline
+Equation), whose own input keeps focus.
 [`editor-menus.test.tsx`](../../apps/www/src/compositions/editor/editor-menus.test.tsx) runs every
 entry of the three exported lists in an editor built from `ArticleEditorKit`: none may throw, open
 `prompt`, `alert` or `confirm`, or leave an element type the editor has no plugin for. It reads the
