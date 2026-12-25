@@ -339,7 +339,7 @@ describe('a pending Keep both copy is sent only by a press (#72 B2)', () => {
   }
   /** Far past every delay and backoff of the ordinary queue */
   const longAfter = () => vi.advanceTimersByTimeAsync(SAVE_MAX_WAIT_MS + RETRY_MAX_MS * 4)
-  const copySaves = (calls: { request: { baseRevision: number } }[]) =>
+  const copySaves = <T extends { request: { baseRevision: number } }>(calls: T[]) =>
     calls.filter((call) => call.request.baseRevision === 0)
 
   // The copies whose queue was disposed: the Keep both copies, by their minted ids. The spy calls
@@ -466,6 +466,78 @@ describe('a pending Keep both copy is sent only by a press (#72 B2)', () => {
     await vi.advanceTimersByTimeAsync(60_000)
     expect(copySaves(calls)).toHaveLength(1)
     expect(store.holds(copyId)).toBe(false)
+  })
+
+  /** How many times the copy `id`'s queue was disposed */
+  const disposalsOf = (id: string) =>
+    disposals.mock.contexts.filter(
+      (session) => session instanceof DraftSession && session.key === id,
+    ).length
+
+  test('s7: a copy abandoned as its step 1 is answered stops there: disposed, and no step 2', async () => {
+    const saved = withText()
+    const { store, session, calls, applied } = await conflicted(saved)
+    const result = store.keepBoth(session, saved, offerOf(saved))
+    await vi.advanceTimersByTimeAsync(0)
+    const stepOne = calls[1]
+    if (!stepOne) throw new Error('No step 1')
+
+    // Abandoned in the moment between step 1's answer and Keep both going on: as the copy's save
+    // is taken in (a listener runs then, synchronously), and before the request's abort can help.
+    store.subscribeSaved((event) => {
+      if (event.created) store.abandonKeptCopy(session)
+    })
+    await stepOne.answer(applied(stepOne.request))
+
+    await expect(result).resolves.toEqual({ ok: false, reason: 'disposed' })
+    await longAfter()
+    // Nothing of this version was saved on the copy's revision: no step 2.
+    expect(calls.filter((call) => call.request.id === ID)).toHaveLength(1)
+    expect(calls).toHaveLength(2)
+  })
+
+  test('s9, s10: a finished Keep both leaves nothing pending: its copy’s queue is disposed once, and the next conflict’s copy is a new one', async () => {
+    const saved = withText()
+    const { store, session, calls, applied } = await conflicted(saved)
+    const result = store.keepBoth(session, saved, offerOf(saved))
+    await vi.advanceTimersByTimeAsync(0)
+    const stepOne = calls[1]
+    if (!stepOne) throw new Error('No step 1')
+    const copyId = stepOne.request.id
+    await stepOne.answer(applied(stepOne.request))
+    await expect(result).resolves.toEqual({ ok: true, copyId })
+    // No live queue is left on the finished copy (s10), and nothing later abandons it again (s9).
+    expect(disposalsOf(copyId)).toBe(1)
+    const stepTwo = calls[2]
+    expect(stepTwo?.request).toMatchObject({ id: ID, baseRevision: 5 })
+    await stepTwo?.answer(conflictWith(savedCopy(ID, { revision: 7, title: 'Later' })))
+
+    // A second conflict on the same session: a new copy, and the finished one is left alone.
+    const later = savedCopy(ID, { revision: 7, title: 'Later', body: storedBody('Later') })
+    void store.keepBoth(session, later, offerOf(later))
+    await vi.advanceTimersByTimeAsync(0)
+    const next = calls.at(-1)
+    expect(next?.request).toMatchObject({ baseRevision: 0 })
+    expect(next?.request.id).not.toBe(copyId)
+    await longAfter()
+    expect(disposalsOf(copyId)).toBe(1)
+    expect(copySaves(calls).filter((call) => call.request.id === copyId)).toHaveLength(1)
+  })
+
+  test('s13: dropping a session abandons its pending copy: its queue is disposed, and nothing of it is sent', async () => {
+    const { store, calls, goOnline } = await failedStepOne()
+    const copyId = calls[1]?.request.id ?? ''
+
+    const paused = await store.pauseSaving(ID)
+    paused.drop()
+
+    expect(disposedCopies()).toEqual([copyId])
+    await goOnline()
+    await longAfter()
+    expect(copySaves(calls)).toHaveLength(1)
+    // Abandoned, so the store does not abandon it again when saving stops.
+    store.disableSaving(60_000)
+    expect(disposalsOf(copyId)).toBe(1)
   })
 
   test('a newer copy abandons the pending one: the next press is a new draft, and the old is never sent', async () => {
