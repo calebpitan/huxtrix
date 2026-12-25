@@ -13,19 +13,6 @@ import { slashMenuGroups } from '@/components/ui/slash-node'
 import { turnIntoMenuItems } from '@/components/ui/turn-into-toolbar-classic-button'
 import { ArticleEditorKit } from '@/compositions/editor/ArticleEditor'
 
-// @platejs/math imports KaTeX's stylesheet, which Node cannot load. Until the dom project
-// transforms that package, the two equation entries are run for a throw or a dialog only.
-vi.mock('@/components/editor/plugins/math-kit', () => ({ MathKit: [] }))
-vi.mock('@platejs/math', () => ({
-  insertEquation: vi.fn(),
-  insertInlineEquation: vi.fn(),
-  getEquationHtml: vi.fn(() => ''),
-}))
-vi.mock('@platejs/math/react', () => ({
-  useEquationElement: vi.fn(),
-  useEquationInput: vi.fn(() => ({ props: {} })),
-}))
-
 const text = (value = '') => [{ text: value }]
 const paragraph = (value = '') => ({ type: 'p', children: text(value) })
 

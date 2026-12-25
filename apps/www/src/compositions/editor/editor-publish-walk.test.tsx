@@ -3,16 +3,17 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { BODY_MARKS, type PublishKind, checkPublishableBody, isBodyNodeType } from '@hux/content'
-import { AIChatPlugin } from '@platejs/ai/react'
 import { indentListItems, toggleList, unindentListItems } from '@platejs/list-classic'
 
 import { KEYS, type Value } from 'platejs'
 import { type PlateEditor, createPlateEditor } from 'platejs/react'
 import { describe, expect, test } from 'vitest'
 
-import * as slash from '@/components/editor/transforms'
-import * as classic from '@/components/editor/transforms-classic'
 import { PostComposerKit } from '@/app/create/post-composer/plate'
+import { setBlockType } from '@/components/editor/transforms-classic'
+import { insertMenuGroups } from '@/components/ui/insert-toolbar-classic-button'
+import { slashMenuGroups } from '@/components/ui/slash-node'
+import { turnIntoMenuItems } from '@/components/ui/turn-into-toolbar-classic-button'
 import { ArticleEditorKit } from '@/compositions/editor/ArticleEditor'
 
 // What an author can make in the editors, walked against what publish accepts (`@hux/content`'s
@@ -51,15 +52,6 @@ function outcome(editor: PlateEditor, action: (editor: PlateEditor) => void): st
   return problemsOf(editor.children)
 }
 
-/** The `value:` of every item in a menu's source, with `KEYS.x` resolved. */
-function menuValues(file: string): string[] {
-  const source = readFileSync(root(file), 'utf8')
-  const values = [...source.matchAll(/value:\s*(?:KEYS\.(\w+)|'([^']+)')/g)].map(
-    ([, key, literal]) => (key ? String((KEYS as Record<string, unknown>)[key]) : (literal ?? '')),
-  )
-  return [...new Set(values)]
-}
-
 const accepted: string[] = []
 
 /**
@@ -67,31 +59,7 @@ const accepted: string[] = []
  * checked to be still reachable: when an editor change makes one publishable, its test fails until
  * the entry is removed.
  */
-const REFUSED: Record<string, string[] | 'throws'> = {
-  // The slash menu inserts indent-style lists, which this editor draws as plain paragraphs. Their
-  // own ticket moves the menu to the classic lists.
-  'slash:disc': ['body-unsupported-block:list'],
-  'slash:decimal': ['body-unsupported-block:list'],
-  'slash:todo': ['body-unsupported-block:list'],
-  'slash:toggle': ['body-unsupported-block:toggle'],
-  'slash:callout': ['body-unsupported-block:callout'],
-  'slash:toc': ['body-unsupported-block:toc'],
-  'slash:action_three_columns': ['body-unsupported-block:columns'],
-  'slash:date': ['body-unsupported-block:date'],
-  // Table and AI call plugins the editor does not register; the item throws and nothing changes.
-  'slash:table': 'throws',
-  'slash:AI': 'throws',
-  'insert:toggle': ['body-unsupported-block:toggle'],
-  'insert:toc': ['body-unsupported-block:toc'],
-  'insert:action_three_columns': ['body-unsupported-block:columns'],
-  'insert:date': ['body-unsupported-block:date'],
-  'insert:table': 'throws',
-  'turn-into:toggle': ['body-unsupported-block:toggle'],
-  'turn-into:action_three_columns': ['body-unsupported-block:columns'],
-  // The `-` rule turns the line into a rule and leaves the typed `--` as the rule's text, which
-  // the editor does not show. The `_` rule leaves none.
-  'typing:---': ['body-unsupported-block:other'],
-}
+const REFUSED: Record<string, string[] | 'throws'> = {}
 
 const reached = new Set<string>()
 
@@ -134,40 +102,35 @@ describe('the article editor, walked against the body table', () => {
     ).toEqual([])
   })
 
-  const slashItems = menuValues('src/components/ui/slash-node.tsx')
-  test.each(slashItems)('the / menu: %s', (value) => {
-    // As each item's onSelect in slash-node.tsx does.
-    const inline = ['date', 'inline_equation'].includes(value)
-    const result = outcome(articleEditor(), (editor) => {
-      if (value === 'AI') editor.getApi(AIChatPlugin).aiChat.show()
-      else if (inline) slash.insertInlineElement(editor, value)
-      else slash.insertBlock(editor, value)
-    })
-    expect(result).toEqual(expected(`slash:${value}`))
-  })
-
-  const insertItems = menuValues('src/components/ui/insert-toolbar-classic-button.tsx')
-  test.each(insertItems)('the toolbar’s insert menu: %s', (value) => {
-    const inline = ['date', 'inline_equation', 'a'].includes(value)
-    const result = outcome(articleEditor(), (editor) =>
-      inline ? classic.insertInlineElement(editor, value) : classic.insertBlock(editor, value),
-    )
-    expect(result).toEqual(expected(`insert:${value}`))
-  })
-
-  const turnIntoItems = menuValues('src/components/ui/turn-into-toolbar-button.tsx').map(
-    (value) =>
-      ({ [KEYS.listTodo]: KEYS.taskList, [KEYS.ol]: KEYS.olClassic, [KEYS.ul]: KEYS.ulClassic })[
-        value
-      ] ?? value,
+  // Each menu's own entries, run as the menu runs them (see `editor-menus.test.tsx`).
+  const slashItems = slashMenuGroups.flatMap(({ items }) => items)
+  test.each(slashItems.map((item) => [item.value, item] as const))(
+    'the / menu: %s',
+    (value, item) => {
+      const result = outcome(articleEditor(), (editor) => item.onSelect(editor, item.value))
+      expect(result).toEqual(expected(`slash:${value}`))
+    },
   )
-  test.each(turnIntoItems)('turn into: %s', (value) => {
-    const result = outcome(articleEditor(), (editor) => {
-      editor.tf.select([0])
-      classic.setBlockType(editor, value)
-    })
-    expect(result).toEqual(expected(`turn-into:${value}`))
-  })
+
+  const insertItems = insertMenuGroups.flatMap(({ items }) => items)
+  test.each(insertItems.map((item) => [item.value, item] as const))(
+    'the toolbar’s insert menu: %s',
+    (value, item) => {
+      const result = outcome(articleEditor(), (editor) => item.onSelect(editor, item.value))
+      expect(result).toEqual(expected(`insert:${value}`))
+    },
+  )
+
+  test.each(turnIntoMenuItems.map((item) => [item.value, item] as const))(
+    'turn into: %s',
+    (value, item) => {
+      const result = outcome(articleEditor(), (editor) => {
+        editor.tf.select([0])
+        setBlockType(editor, item.value)
+      })
+      expect(result).toEqual(expected(`turn-into:${value}`))
+    },
+  )
 
   test.each([...BODY_MARKS])('the %s mark on selected text', (mark) => {
     const result = outcome(articleEditor(), (editor) => {
@@ -203,6 +166,7 @@ describe('the article editor, walked against the body table', () => {
     '### heading',
     '> quoted',
     '---',
+    '—-',
     '___',
     '- item',
     '* item',
