@@ -33,13 +33,14 @@ import { PostComposerField } from '../post-composer/field'
 import { PostComposerPlate } from '../post-composer/plate'
 import { PublishProblemSummary } from './PublishProblemSummary'
 import { PublishSpaceField } from './PublishSpaceField'
-import { UPLOAD_FAILED_TEXT } from './problem-copy'
+import { IMAGE_UPLOADING_TEXT, UPLOAD_FAILED_TEXT, uploadFailedText } from './problem-copy'
 import {
   CONFIRM_SCHEDULED_TEXT,
   CONFIRM_TEXT,
   PublishRequestProvider,
   usePublishRequest,
 } from './request'
+import { PUBLISH_UPLOADS_TIMEOUT_MS } from './run-publish'
 import { PublishStep } from './step'
 
 vi.mock('next/navigation', () => mockNextNavigation())
@@ -424,6 +425,120 @@ describe('publish waits for the uploads, through the real provider', () => {
     expect(screen.queryByRole('button', { name: 'Confirm Post' })).toBeNull()
     expect(fake.calls.filter((call) => call.request.changes.media !== undefined)).toHaveLength(0)
     expect(publishCalls(trpc)).toHaveLength(0)
+  })
+
+  // The texts about images say what the uploads are doing: they follow the uploads, not the values.
+  const pageText = (text: string) =>
+    screen
+      .queryAllByText(text)
+      .filter((element) => !element.closest('[data-component="publish-announcer"]'))
+  const refusedFile = () =>
+    new UploadCallError({ kind: 'refused', reason: 'asset-too-many-pixels', status: 422 })
+
+  /** Publish pressed with the gallery's upload refused, for good or so that Retry can help */
+  async function publishWithFailed(failure: 'refused' | 'retryable') {
+    const context = await withUpload()
+    if (failure === 'refused') {
+      act(() => context.uploads.finishPut(1))
+      act(() => context.uploads.refuse(1, refusedFile()))
+    } else {
+      act(() => context.uploads.finishPut(1))
+      act(() =>
+        context.uploads.refuse(
+          1,
+          new UploadCallError({ kind: 'refused', reason: 'asset-processing-timeout', status: 422 }),
+        ),
+      )
+    }
+    await act(() => Promise.resolve())
+    await confirmFrom(pageButton())
+    await waitFor(() => expect(pageText(UPLOAD_FAILED_TEXT)).toHaveLength(1))
+    const session = context.store.get(ID)
+    if (!session) throw new Error('expected the session')
+    return { ...context, session }
+  }
+
+  test('the uploading notice goes once the upload is ready, with nothing said', async () => {
+    const { trpc, uploads } = await withUpload()
+    await confirmFrom(pageButton())
+    await act(() => vi.advanceTimersByTimeAsync(PUBLISH_UPLOADS_TIMEOUT_MS))
+    await waitFor(() => expect(pageText(IMAGE_UPLOADING_TEXT)).toHaveLength(1))
+    const said = announcer()
+
+    act(() => uploads.finishPut(1))
+    act(() => uploads.confirm(1))
+    await waitFor(() => expect(pageText(IMAGE_UPLOADING_TEXT)).toHaveLength(0))
+    expect(announcer()).toBe(said)
+    expect(publishCalls(trpc)).toHaveLength(0)
+  })
+
+  test('the failed text goes when the image is removed, and does not come back by itself', async () => {
+    const { session, uploadId } = await publishWithFailed('refused')
+
+    act(() => session.updateDraft({ media: [] }))
+    await waitFor(() => expect(pageText(UPLOAD_FAILED_TEXT)).toHaveLength(0))
+
+    // The same failed upload shown again: the next press checks it, not the page by itself.
+    act(() => session.updateDraft({ media: [{ uploadId }] }))
+    await act(() => vi.advanceTimersByTimeAsync(1_000))
+    expect(pageText(UPLOAD_FAILED_TEXT)).toHaveLength(0)
+  })
+
+  test('the failed text goes when a Retry succeeds', async () => {
+    const { session, uploads, uploadId } = await publishWithFailed('retryable')
+
+    act(() => session.images?.retry(uploadId))
+    await waitFor(() => expect(uploads.calls.put.mock.calls.length).toBeGreaterThan(1))
+    // Still on its way: still not in the draft.
+    expect(pageText(UPLOAD_FAILED_TEXT)).toHaveLength(1)
+    const n = uploads.calls.put.mock.calls.length
+    act(() => uploads.finishPut(n))
+    act(() => uploads.confirm(n))
+    await waitFor(() => expect(pageText(UPLOAD_FAILED_TEXT)).toHaveLength(0))
+  })
+
+  test('the failed text of another field stays when one field is fixed', async () => {
+    const uploads = controlledTransport()
+    const context = renderPublish(
+      {
+        type: 'article',
+        title: 'An article',
+        spaceId: '01JF0000000000000000SPACE1',
+        body: words('Hello'),
+      },
+      { imageUploads: uploads.deps },
+    )
+    const session = context.store.get(ID)
+    const images = session?.images
+    if (!session || !images) throw new Error('expected the session and its images')
+    const cover = images.add(imageFile())
+    const inBody = images.add(imageFile())
+    act(() => {
+      session.updateDraft({ cover: { uploadId: cover, replaces: null } })
+      session.setContent([
+        ...words('Hello'),
+        { type: 'img', id: 'n1', uploadId: inBody, children: [{ text: '' }] },
+      ])
+    })
+    await waitFor(() => expect(uploads.calls.put).toHaveBeenCalledTimes(2))
+    for (const n of [1, 2]) {
+      act(() => uploads.finishPut(n))
+      act(() => uploads.refuse(n, refusedFile()))
+    }
+    await act(() => Promise.resolve())
+    fireEvent.click(screen.getByRole('button', { name: 'Request publish' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Confirm/ }))
+    // The page shows no cover: the body's text is in the summary.
+    const bodyText = uploadFailedText('body', 'article')
+    await waitFor(() => expect(pageText(bodyText)).toHaveLength(1))
+
+    // The cover's failed picture removed: the body's text stays.
+    act(() => session.updateDraft({ cover: null }))
+    await act(() => vi.advanceTimersByTimeAsync(1_000))
+    expect(pageText(bodyText)).toHaveLength(1)
+
+    act(() => session.setContent(words('Hello')))
+    await waitFor(() => expect(pageText(bodyText)).toHaveLength(0))
   })
 
   test('with a failed upload, it says so and sends nothing', async () => {

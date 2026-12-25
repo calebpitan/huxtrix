@@ -373,14 +373,23 @@ message stays until the space changes or the next press. A change to any value a
 removes it (its text, `aria-invalid`, `aria-describedby`, and its line in the summary). The filter
 has no memory: a value changed back to the one refused brings its problems back, because they hold
 again (the title emptied again, or Article to Post and back). Values are compared by content, so a
-save that gives the draft back rebuilt changes nothing. The body is compared block by block, by
-reference first (the editor keeps the blocks it did not change), so only the blocks that differ are
-serialised. The answer is kept per basis for the last body compared, so every reader of the view
-filtering on a render compares the body once. Nothing is checked on the fly: a new problem appears
-only at the next press. The summary goes with its last problem, and nothing is announced again.
-Failed uploads and the notices keep their own rules (above). The provider's `role="status"` region
-says “Publishing…”, then the outcome; the field texts are not live regions, so a refusal is
-announced once.
+save that gives the draft back rebuilt changes nothing. The cover and each picture of the gallery
+are compared as image references (`sameRef`): the same upload or the same stored asset. The body is
+compared block by block, by reference first (the editor keeps the blocks it did not change), so only
+the blocks that differ are serialised. The answer is kept per basis for the last body compared, so
+every reader of the view filtering on a render compares the body once. Nothing is checked on the
+fly: a new problem appears only at the next press. The summary goes with its last problem, and
+nothing is announced again. The texts about images follow the uploads, not a basis: a Retry that
+succeeds changes no value. `followUploads` in
+[`request.tsx`](../../apps/www/src/app/create/publish/request.tsx) reads the session's
+`uploadState()` (what `leaveRisk` reads, without building images) on every change of the draft or of
+its images. A field's failed text stays only while that field shows an upload that is not ready (on
+its way, failed, canceled, unknown to this page); the uploading notice (`uploads-pending`) only
+while a shown upload is on its way. What ends goes from the view, with nothing said, and does not
+come back by itself: the next press checks again. A tree with no images (a fake `PublishUploads`)
+keeps the texts until the next press. The other notices keep their own rules (above). The provider's
+`role="status"` region says “Publishing…”, then the outcome; the field texts are not live regions,
+so a refusal is announced once.
 
 ## Decisions
 

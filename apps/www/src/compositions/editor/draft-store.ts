@@ -27,6 +27,7 @@ import {
   type LiveImages,
   type SettledImages,
   type ShownUpload,
+  type UploadState,
   liveImages,
 } from './live-images'
 import { toSavedBody } from './saved-body'
@@ -652,6 +653,11 @@ export class DraftSession {
    */
   imageLeaveRisk(): ImageLeaveRisk {
     return this.liveImages?.leaveRisk(shownUploads(this.draftRef.current)) ?? NO_IMAGE_RISK
+  }
+
+  /** What the draft's shown uploads are doing now (`LiveImages.uploadState`); `null` with no images */
+  uploadState(): UploadState | null {
+    return this.liveImages?.uploadState(shownUploads(this.draftRef.current)) ?? null
   }
 
   /** The bytes a leave would send for this session; 0 when nothing would be. */

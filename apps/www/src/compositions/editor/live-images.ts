@@ -19,6 +19,19 @@ export interface LiveImages extends SessionImages {
    * unknown to this page, and every upload while no images are built count for neither.
    */
   leaveRisk(shown: readonly ShownUpload[]): ImageLeaveRisk
+  /**
+   * What the uploads `shown` names are doing now, read without building images: whether one is on
+   * its way, and the fields that show one not ready (on its way, failed, canceled, unknown to this
+   * page). `null` while no images are built: nothing is known.
+   */
+  uploadState(shown: readonly ShownUpload[]): UploadState | null
+}
+
+/** What a draft's shown uploads are doing: what publish's texts about images follow */
+export interface UploadState {
+  onTheWay: boolean
+  /** Each once */
+  unready: ImageField[]
 }
 
 /** Uploads a leave would lose, counted once each */
@@ -172,9 +185,23 @@ export function liveImages(build: () => SessionImages): LiveImages {
     return risk
   }
 
+  const uploadState: LiveImages['uploadState'] = (shown) => {
+    const images = current
+    if (!images) return null
+    let onTheWay = false
+    const unready = new Set<ImageField>()
+    for (const { uploadId, field } of shown) {
+      const view = images.resolve({ uploadId })
+      if (view !== null && inFlight(view)) onTheWay = true
+      if (view === null || inFlight(view) || unsaveable(view)) unready.add(field)
+    }
+    return { onTheWay, unready: [...unready] }
+  }
+
   return {
     settle,
     leaveRisk,
+    uploadState,
     add: (file) => live().add(file),
     resolve: (ref) => live().resolve(ref),
     savedRef: (ref) => live().savedRef(ref),

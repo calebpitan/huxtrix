@@ -116,6 +116,18 @@ test('a changed gallery drops the gallery’s problems', () => {
   expect(liveProblems([gallery], problemBasis(post), { ...post, media: [] })).toEqual([])
 })
 
+test('the same pictures in new objects are no change; another order is one', () => {
+  const one = { assetId: 'asset-one' }
+  const two = { uploadId: 'up-two' }
+  const post: Draft = { ...draft, type: 'post', media: [one, two] }
+  const gallery: PublishProblem = { field: 'media', reason: 'image-not-usable' }
+  const basis = problemBasis(post)
+  expect(liveProblems([gallery], basis, { ...post, media: [{ ...one }, { ...two }] })).toEqual([
+    gallery,
+  ])
+  expect(liveProblems([gallery], basis, { ...post, media: [two, one] })).toEqual([])
+})
+
 test('a problem comes back when its field holds the refused value again', () => {
   const basis = problemBasis(draft)
   const title: PublishProblem = { field: 'title', reason: 'title-missing' }
