@@ -629,8 +629,16 @@ moves the address to `/create/<id>` (`readdress`) and that address's rules apply
 session, the handed-over one (a new draft left before its first answer is handed over under the
 minted id), or the server's (the stored draft; a free id opens an empty draft that saves at it; a
 deleted or published one as those already are). An entry that records nothing (the "+", a typed
-`/create`) opens an empty new draft. The alternative, Next waiting for `ensureStored()` before it
-pushes, was not taken: it covers Next only, not leaving for Home, Back, or the tab going.
+`/create`) opens an empty new draft. The mark is read through `useSyncExternalStore` with a server
+snapshot of `null`, so hydration renders what the server sent (the empty new draft) and the mark
+applies on the next render. How the address moves: when the store or the handover holds the draft
+(`store.holds(id)`, a Back inside the visit), silently with `addressCreatedDraft`, after the
+commit's effects so the router has patched `history` first; otherwise (a full load: a reload, a
+restored or duplicated tab, Back from another site) with `router.replace` to the draft's address,
+which moves the address through the router and asks the server in one step. A silent write on a full
+load would run before Next patches `history`: Next would never see the new address, and the page
+would stay blank. The alternative, Next waiting for `ensureStored()` before it pushes, was not
+taken: it covers Next only, not leaving for Home, Back, or the tab going.
 
 **Leaving.** [`navigation-guard.tsx`](../../apps/www/src/app/create/navigation-guard.tsx) asks only
 when work would be lost, in any of the layout's drafts:

@@ -64,7 +64,6 @@ starts a new, empty draft; a saved one stays at its own address.
   for up to a minute. If none of those tries gets through, the change is lost, and you are not asked
   first, because nothing had failed yet when you left. A new draft in that state was never stored,
   so it is in no list. A way to recover such changes is planned (#73).
-- In development builds the leave prompt does not open for link clicks (#53); production builds ask.
 - Back to a page whose draft this tab no longer knows (the tab was closed, or the draft was never
   saved and its minute ran out) shows what the server has at that address: an empty draft at that id
   if nothing was ever stored.

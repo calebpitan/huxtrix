@@ -1,5 +1,7 @@
 import { act, render, screen } from '@testing-library/react'
 
+import { type Root, hydrateRoot } from 'react-dom/client'
+import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import { TextEditorProvider, useTextEditor } from '@/compositions/editor/TextEditorProvider'
@@ -169,10 +171,13 @@ describe('Back or Forward to the /create entry a draft was written on', () => {
     if (!call) throw new Error('expected the first save')
     await act(() => call.answer(fake.applied(call.request)))
 
-    // Back: the entry still says /create.
+    // Back: the entry still says /create. The store holds the draft: moved silently, once this
+    // commit's effects (the router's among them) have run.
     window.history.replaceState(entry, '', '/create')
     setNavigation({ pathname: '/create' })
     view.rerenderWith({ draftId: null, page: true })
+    expect(window.location.pathname).toBe('/create')
+    await act(() => vi.advanceTimersByTimeAsync(0))
     expect(window.location.pathname).toBe(`/create/${SAVED}`)
     expect(router.replace).not.toHaveBeenCalled()
 
@@ -199,18 +204,66 @@ describe('Back or Forward to the /create entry a draft was written on', () => {
     expect(screen.getByTestId('draft').textContent).toBe('new:Not answered yet')
   })
 
-  test('a new layout (left for Home, then Back): the entry asks for the address of its draft', () => {
+  test('a new layout (left for Home, then Back): the page goes to its draft through the router', () => {
     // The entry records a draft this store does not hold: the store is new.
     window.history.replaceState({ [NEW_DRAFT_MARK_KEY]: SAVED }, '', '/create')
     setNavigation({ pathname: '/create' })
-    const view = renderScope({ draftId: null, page: true })
-    expect(window.location.pathname).toBe(`/create/${SAVED}`)
+    renderScope({ draftId: null, page: true })
     expect(screen.queryByTestId('draft')).toBeNull()
+    // A navigation: the router moves the address and the server answers for it. No silent write.
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith(`/create/${SAVED}`)
+    expect(window.location.pathname).toBe('/create')
+  })
 
-    // Then the server's rules for that address apply: here, the page asks the server.
-    setNavigation({ pathname: `/create/${SAVED}` })
-    view.rerenderWith({ draftId: null, page: true })
-    expect(router.replace).toHaveBeenCalledExactlyOnceWith(window.location.href)
+  test("the publish step of such an entry goes to the draft's publish step", () => {
+    window.history.replaceState({ [NEW_DRAFT_MARK_KEY]: SAVED }, '', '/create/publish')
+    setNavigation({ pathname: '/create/publish' })
+    renderScope({ draftId: null, page: true })
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith(`/create/${SAVED}/publish`)
+  })
+
+  test("a full load of a marked entry: the first client render is the server's, then the router moves it", async () => {
+    window.history.replaceState(null, '', '/create')
+    setNavigation({ pathname: '/create' })
+    // What the scope draws on the client, render by render.
+    const drawn: string[] = []
+    function DrawnProbe() {
+      const { draft, draftId } = useTextEditor()
+      if (typeof window !== 'undefined' && hydrating)
+        drawn.push(`${draftId ?? 'new'}:${draft.title}`)
+      return <DraftProbe />
+    }
+    let hydrating = false
+    const tree = (
+      <TextEditorProvider>
+        <DraftRouteScope draftId={null} page>
+          <DrawnProbe />
+        </DraftRouteScope>
+      </TextEditorProvider>
+    )
+    // The server renders the empty new draft: it has no history.
+    const html = renderToString(tree)
+    expect(html).toContain('new:')
+    // The browser's entry records the draft (the server never sees it).
+    window.history.replaceState({ [NEW_DRAFT_MARK_KEY]: SAVED }, '', '/create')
+    const container = document.createElement('div')
+    container.innerHTML = html
+    document.body.append(container)
+    const recoverable = vi.fn()
+    let root: Root | undefined
+    hydrating = true
+    await act(async () => {
+      root = hydrateRoot(container, tree, { onRecoverableError: recoverable })
+      await Promise.resolve()
+    })
+    // The first client render drew what the server sent (no #418), then the entry's mark moved it.
+    expect(drawn[0]).toBe('new:')
+    expect(recoverable).not.toHaveBeenCalled()
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith(`/create/${SAVED}`)
+    act(() => {
+      root?.unmount()
+    })
+    container.remove()
   })
 
   test('the "+" and a typed /create (an entry that records no draft): an empty new draft', async () => {

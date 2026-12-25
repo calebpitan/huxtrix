@@ -11,7 +11,7 @@ import type { LoadedDraft } from '@/compositions/editor/loaded-draft'
 import { decideCopy, getSavedRevisions } from '@/compositions/editor/saved-revisions'
 
 import { addressCreatedDraft, readNewDraftMark } from './draft-address'
-import { createRouteOf } from './paths'
+import { createPaths, createRouteOf } from './paths'
 
 export interface DraftRouteScopeProps {
   /** The route's draft id, as the route checked it; `null` on `/create` and `/create/publish`. */
@@ -61,15 +61,31 @@ interface NewDraftRouteScopeProps {
   children: ReactNode
 }
 
+function subscribeEntry(listener: () => void) {
+  window.addEventListener('popstate', listener)
+  return () => {
+    window.removeEventListener('popstate', listener)
+  }
+}
+
+const readEntryMark = () => readNewDraftMark(window)
+const noEntryMark = () => null
+
+/**
+ * The id the current history entry records (see `markNewDraftEntry`), through
+ * `useSyncExternalStore`: `null` on the server and while hydrating, so the first client render is
+ * the server's, then the entry's. A pop re-reads it; so does every render.
+ */
+function useEntryMark(): string | null {
+  return useSyncExternalStore(subscribeEntry, readEntryMark, noEntryMark)
+}
+
 /**
  * The draft this `/create` entry was written on, when it is not the new draft shown now unsaved:
- * the id the entry records (see `markNewDraftEntry`). `null` on the server, and for an entry that
- * records none (the "+", a typed `/create`). Read in render: while hydrating, the store is new and
- * holds no new draft, so the answer is the one the first client render needs anyway.
+ * `recorded`, the id the entry records. `null` for an entry that records none (the "+", a typed
+ * `/create`).
  */
-function draftOfEntry(store: DraftStore): string | null {
-  if (typeof window === 'undefined') return null
-  const recorded = readNewDraftMark(window)
+function draftOfEntry(store: DraftStore, recorded: string | null): string | null {
   if (recorded === null) return null
   const shown = store.get(null)
   const snapshot = shown?.getSnapshot()
@@ -90,11 +106,11 @@ function draftOfEntry(store: DraftStore): string | null {
  * - `start-over`: the author asked for a new draft (the "+") after the new one was saved.
  * - `ask-server`: a draft's address the new draft does not hold: the server checks the id.
  */
-function newDraftState(store: DraftStore, pathname: string) {
+function newDraftState(store: DraftStore, pathname: string, recorded: string | null) {
   const addressed = createRouteOf(pathname)?.draftId ?? null
   const heldId = store.get(null)?.getSnapshot().draftId ?? null
   if (addressed === null) {
-    if (draftOfEntry(store) !== null) return 'readdress'
+    if (draftOfEntry(store, recorded) !== null) return 'readdress'
     return heldId === null ? 'show' : 'start-over'
   }
   return heldId === addressed ? 'show' : 'ask-server'
@@ -108,24 +124,37 @@ function NewDraftRouteScope({ store, pathname, page, children }: NewDraftRouteSc
     store.getNewDraftGeneration,
     store.getNewDraftGeneration,
   )
-  const state = newDraftState(store, pathname)
+  const recorded = useEntryMark()
+  const state = newDraftState(store, pathname, recorded)
 
   useEffect(() => {
     // Every scope of the new draft sees these; the first one acts, the others then read the
     // address it left (the pathname they were given may be the old one).
+    const now = () => newDraftState(store, window.location.pathname, readEntryMark())
     if (state === 'readdress') {
-      const id = draftOfEntry(store)
-      if (id !== null && newDraftState(store, window.location.pathname) === 'readdress') {
-        addressCreatedDraft(id, window)
+      const id = draftOfEntry(store, recorded)
+      if (id === null || !page) return
+      if (!store.holds(id)) {
+        // The server's copy decides (the stored draft, a free id, a deleted or published one): a
+        // navigation, which moves the address through the router and asks the server at once. It
+        // needs nothing of Next's history patch, which a full load installs after this effect.
+        const step = createRouteOf(window.location.pathname)?.step ?? 'edit'
+        router.replace(`${createPaths(id)[step]}${window.location.search}${window.location.hash}`)
+        return
       }
-      return
+      // The store or the handover holds it: moved silently, as a first save moves it. After this
+      // commit's effects, so the router's own effect has patched `history` first.
+      const timer = setTimeout(() => {
+        if (now() === 'readdress') addressCreatedDraft(id, window)
+      }, 0)
+      return () => clearTimeout(timer)
     }
     if (state === 'start-over') {
-      if (newDraftState(store, window.location.pathname) === 'start-over') store.startNewDraft()
+      if (now() === 'start-over') store.startNewDraft()
       return
     }
     if (state === 'ask-server' && page) router.replace(window.location.href)
-  }, [page, pathname, router, state, store])
+  }, [page, pathname, recorded, router, state, store])
 
   if (state !== 'show') return null
   return (
