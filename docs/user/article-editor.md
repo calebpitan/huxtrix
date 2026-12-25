@@ -39,19 +39,20 @@ Pictures you attached on a short post show in the writing after you turn that po
 They sit after your writing, in one grid. Image in the insert menu or in the / menu picks pictures
 from your computer, and you can pick several at once. You can also drop picture files on the writing
 or paste them. Each one uploads, with its progress over it, and says why if it fails, with Retry
-when that can help. Pictures copied from a web page are not added: their text is, and a note says
-"Images from links can't be added. Upload the file instead." A picture from before uploads says
-"This image isn't uploaded and won't be kept." Remove it, and add the file again. One picture sits
-in a 4:3 frame with a light fill behind it, and the whole picture stays visible. Pictures that
-follow each other share that same frame as squares. The frame stays the same size as you add more,
-and the squares get smaller, down to a small limit. Past that, the frame scrolls. While you are
-writing, each picture has a remove button, and the frame has a button to add more from your
-computer. Those join the same group. In a grid, drag a square onto another to change their order.
-Click a square to open it. A drag does not open it. Swipe, the arrow keys, or the arrows on either
-side move through the pictures in that group. Escape, the dark area, or Close dismisses it. A
-paragraph between pictures shows each one in its own frame. Removing a picture that is still
-uploading stops its upload. Undo brings it back, stopped, with Retry. A picture that was refused,
-for example one too large, comes back with the same reason and no Retry: add another file instead.
+when that can help. Pictures copied from a web page are not added: their text is, and a note at the
+bottom of the window says "Images from links can't be added. Upload the file instead." A picture
+from before uploads says "This image isn't uploaded and won't be kept." Remove it, and add the file
+again. One picture sits in a 4:3 frame with a light fill behind it, and the whole picture stays
+visible. Pictures that follow each other share that same frame as squares. The frame stays the same
+size as you add more, and the squares get smaller, down to a small limit. Past that, the frame
+scrolls. While you are writing, each picture has a remove button, and the frame has a button to add
+more from your computer. Those join the same group. In a grid, drag a square onto another to change
+their order. Click a square to open it. A drag does not open it. Swipe, the arrow keys, or the
+arrows on either side move through the pictures in that group. Escape, the dark area, or Close
+dismisses it. A paragraph between pictures shows each one in its own frame. Removing a picture that
+is still uploading stops its upload. Undo brings it back, stopped, with Retry. A picture that was
+refused, for example one too large, comes back with the same reason and no Retry: add another file
+instead.
 
 An empty line reads “Type / to insert a heading, image, code block…”. Typing / opens the insert
 menu. It offers text, three sizes of heading, a bulleted, numbered or to-do list, a code block, a

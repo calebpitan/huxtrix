@@ -130,10 +130,12 @@ node. It does not ask for a URL. Every way in goes through the session:
 - **Pasted HTML** keeps its text and loses every image element: `htmlWithoutImages`
   ([`image-paste.ts`](../../apps/www/src/components/editor/image-paste.ts)) reads it with
   `DOMParser`, in a document that loads nothing, and removes `img` (the parser makes `<image>` one),
-  `picture`, `source`, SVG's `image`, and `input type="image"` before Plate reads it. A line under
-  the writing ([`ArticleImageNotes`](../../apps/www/src/components/editor/ArticleImageNotes.tsx), 8
-  s) reads "Images from links can't be added. Upload the file instead.", and the article's live
-  region says it once. A pasted address is a link, never an image (`disableEmbedInsert`).
+  `picture`, `source`, SVG's `image`, and `input type="image"` before Plate reads it. A line pinned
+  to the bottom of the window (`fixed`, so it is in sight wherever the caret is; under the writing a
+  long article kept it out of view;
+  [`ArticleImageNotes`](../../apps/www/src/components/editor/ArticleImageNotes.tsx), 8 s) reads
+  "Images from links can't be added. Upload the file instead.", and the article's live region says
+  it once. A pasted address is a link, never an image (`disableEmbedInsert`).
 - **A pasted fragment** (from this or another editor) keeps each image node as its reference only:
   its `url` is dropped, so the editor never loads an address a node carries. A node the session
   drops on paste (`dropsOnPaste`: an upload of another tab or page load, an image the complete

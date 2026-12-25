@@ -309,7 +309,12 @@ test("a paste's note is said, then clears after a few seconds", async () => {
       } as unknown as DataTransfer)
     })
     const note = "Images from links can't be added. Upload the file instead."
-    expect(screen.getByText(note, { selector: 'p:not([role])' })).toBeTruthy()
+    const line = screen.getByText(note, { selector: 'p:not([role])' })
+    // Pinned to the bottom of the window, wherever the caret is: not under the writing, where a
+    // long article keeps it out of sight. It is not a second live region.
+    expect(line.className.split(' ')).toEqual(expect.arrayContaining(['fixed', 'bottom-6']))
+    expect(line.closest('[data-slate-editor]')).toBeNull()
+    expect(line.closest('[aria-live]')).toBeNull()
     expect(announcements()).toContain(note)
 
     act(() => {
