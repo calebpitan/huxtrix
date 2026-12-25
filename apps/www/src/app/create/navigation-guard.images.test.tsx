@@ -238,7 +238,7 @@ test('the words for several images, and for each mix', () => {
   )
 })
 
-test('an image at risk while every text is copied on this device (#73): the image words, not "Saved on this device only"', async () => {
+test('an image at risk while every text is copied on this device (#73): the image words, naming only the picture', async () => {
   const context = renderGuard()
   const uploadId = context.images.add(imageFile())
   act(() => {
@@ -254,13 +254,37 @@ test('an image at risk while every text is copied on this device (#73): the imag
   expect(context.store.imageLeaveRisk().uploading).toBe(1)
   context.openDialog()
 
-  const words = leaveImagesCopy({ uploading: 1, failed: 0, saves: true })
+  // The text is kept on this device: leaving costs the picture only.
+  const words = leaveImagesCopy({ uploading: 1, failed: 0, saves: false })
+  expect(words.description).toBe("If you leave now, it won't be added to your draft.")
   expect(screen.getByText(words.title)).toBeTruthy()
   expect(screen.getByText(words.description)).toBeTruthy()
+  expect(
+    screen.queryByText(leaveImagesCopy({ uploading: 1, failed: 0, saves: true }).description),
+  ).toBeNull()
   expect(screen.queryByText(LEAVE_ON_DEVICE_DIALOG_COPY.title)).toBeNull()
   expect(screen.queryByText(LEAVE_ON_DEVICE_DIALOG_COPY.description)).toBeNull()
   expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
   expect(screen.getByRole('button', { name: LEAVE_IMAGES_DIALOG_COPY.keepEditing })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: LEAVE_IMAGES_DIALOG_COPY.leave }))
   expect(guardState.accept).toHaveBeenCalled()
+})
+
+test('an image at risk and unsaved text not copied: the description names both', async () => {
+  const context = renderGuard()
+  const uploadId = context.images.add(imageFile())
+  act(() => {
+    context.session.updateDraft({ title: 'Changed', cover: { uploadId, replaces: null } })
+  })
+  await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
+  await act(() => context.calls[0]?.answer({ kind: 'retry' }) ?? Promise.resolve())
+  expect(context.store.leaveRiskOnDevice()).toBe(false)
+  context.openDialog()
+
+  const words = leaveImagesCopy({ uploading: 1, failed: 0, saves: true })
+  expect(words.description).toBe("Your latest changes and an image upload aren't saved yet.")
+  expect(screen.getByText(words.title)).toBeTruthy()
+  expect(screen.getByText(words.description)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  expect(screen.getByRole('button', { name: LEAVE_IMAGES_DIALOG_COPY.leave })).toBeTruthy()
 })
