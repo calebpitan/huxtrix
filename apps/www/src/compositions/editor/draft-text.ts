@@ -1,3 +1,5 @@
+import { readingMinutes } from '@hux/content'
+
 import { KEYS } from 'platejs'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -65,10 +67,8 @@ export function draftStatusLabel(statusWord: string | null, words: number): stri
   if (statusWord) parts.push(statusWord)
   parts.push(words === 1 ? '1 word' : `${words} words`)
 
-  if (words > 0) {
-    const minutes = Math.max(1, Math.round(words / 200))
-    parts.push(`${minutes} min read`)
-  }
+  const minutes = readingMinutes(words)
+  if (minutes !== null) parts.push(`${minutes} min read`)
 
   return parts.join(' · ')
 }

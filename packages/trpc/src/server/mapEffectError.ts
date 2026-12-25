@@ -5,6 +5,7 @@ import { type Cause, isCause, isFailReason } from 'effect/Cause'
 
 import { mapAssetEffectError } from './errors/asset/mapError'
 import { mapDraftEffectError } from './errors/draft/mapError'
+import { mapPostEffectError } from './errors/post/mapError'
 import { mapUserEffectError } from './errors/user/mapError'
 
 /**
@@ -47,6 +48,7 @@ export function mapEffectError(cause: Cause<unknown>): TRPCError {
       mapUserEffectError(reason.error) ??
       mapDraftEffectError(reason.error) ??
       mapAssetEffectError(reason.error) ??
+      mapPostEffectError(reason.error) ??
       mapGenericError(reason.error)
     )
   }

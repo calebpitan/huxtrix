@@ -9,6 +9,8 @@ import 'next-auth/jwt'
 import Google, { GoogleProfile } from 'next-auth/providers/google'
 import Resend from 'next-auth/providers/resend'
 
+import { createAuthLogger } from './internal/logger'
+
 interface InitAuthEmailOptions {
   serverAddress: string
 }
@@ -81,6 +83,9 @@ export function initAuth(session: Database, options: InitAuthOptions): HxAuthRes
       Resend({ from: options.email.serverAddress }),
     ],
     debug: options.debug,
+    // Never Auth.js's own logger: it writes a failed query's statement and parameters, and with
+    // `debug` the data of every step. See `internal/logger.ts`.
+    logger: createAuthLogger({ debug: options.debug === true }),
     pages: options.pages,
     session: { strategy: options.sessionStrategy ?? 'jwt' },
     callbacks: {

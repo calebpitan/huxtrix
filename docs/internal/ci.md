@@ -34,10 +34,12 @@ The job has a 20 minute timeout. The workflow token is read-only (`permissions: 
    writes `next-env.d.ts` and `.next/types`. Without them a fresh clone fails on the `*.svg`
    imports.
 8. `yarn lint`: every workspace, through turbo.
-9. `yarn test`: every workspace's Vitest tests, through turbo. Backend tests start Postgres in a
-   container on the runner's Docker; see [Testing](testing.md). The step sets
-   `TESTCONTAINERS_RYUK_DISABLED`, because the runner is discarded after the job and needs no reaper
-   container.
+9. `yarn test`: every workspace's Vitest tests, through turbo: `@hux/testing`, `@hux/logger`,
+   `@hux/auth`, `@hux/datasource`, `@hux/trpc` and `@hux/www`. Backend tests start Postgres in a
+   container on the runner's Docker; see [Testing](testing.md). `@hux/logger`'s tests need no
+   database; `@hux/auth`'s start their own container, as each workspace with the database does. The
+   step sets `TESTCONTAINERS_RYUK_DISABLED`, because the runner is discarded after the job and needs
+   no reaper container.
 10. `yarn workspace @hux/www build`: the Next production build with Turbopack.
 11. Check the browser bundle: fails when `apps/www/.next/static` holds a marker of `sharp` or
     `aws4fetch`. See [The browser bundle](#the-browser-bundle).

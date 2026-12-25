@@ -8,6 +8,7 @@
     "./docker": "./src/docker.ts",
     "./fixtures": "./src/fixtures.ts",
     "./global-setup": "./src/global-setup.ts",
+    "./logs": "./src/logs.ts",
     "./s3": "./src/s3.ts",
     "./vitest": "./src/vitest.ts"
   },

@@ -197,6 +197,65 @@ describe('AssetRepository.attachToPost', () => {
   })
 })
 
+describe('AssetRepository.readyForPost', () => {
+  const ready = (key: string, extra = {}) => ({
+    status: 'ready' as const,
+    key,
+    width: 640,
+    height: 480,
+    ...extra,
+  })
+
+  test("gives the post's ready images of its author, oldest first, at most the limit", async ({
+    tx,
+  }) => {
+    const author = await insertUser(tx)
+    const other = await insertUser(tx)
+    const post = await insertPost(tx, author.id)
+    const otherPost = await insertPost(tx, other.id)
+    const t0 = new Date('2026-12-01T00:00:00.000Z')
+    const at = (minutes: number) => new Date(t0.getTime() + minutes * 60_000)
+
+    const first = await insertAsset(tx, author.id, {
+      postId: post.id,
+      createdAt: at(1),
+      ...ready('i/a.png'),
+    })
+    const second = await insertAsset(tx, author.id, {
+      postId: post.id,
+      createdAt: at(2),
+      ...ready('i/b.gif', { animated: true }),
+    })
+    await insertAsset(tx, author.id, { postId: post.id, createdAt: at(3), ...ready('i/c.png') })
+    // Not this post's, not ready, or someone else's on this post: never read. The pending and the
+    // refused asset hold a key and a size, so only the status keeps them out.
+    await insertAsset(tx, author.id, { postId: otherPost.id, ...ready('i/d.png') })
+    await insertAsset(tx, author.id, { postId: post.id })
+    await insertAsset(tx, author.id, {
+      postId: post.id,
+      ...ready('i/pending.png'),
+      status: 'pending',
+    })
+    await insertAsset(tx, author.id, {
+      postId: post.id,
+      ...ready('i/refused.png'),
+      status: 'refused',
+      refusalReason: 'asset-too-large',
+    })
+    await insertAsset(tx, other.id, { postId: post.id, ...ready('i/e.png') })
+
+    const repo = new AssetRepository(tx)
+    expect(await repo.readyForPost(post.id, author.id, 2)).toEqual([
+      { id: first.id, key: 'i/a.png', width: 640, height: 480, animated: false },
+      { id: second.id, key: 'i/b.gif', width: 640, height: 480, animated: true },
+    ])
+    expect(await repo.readyForPost(post.id, author.id, 10)).toHaveLength(3)
+    expect(await repo.readyForPost(post.id, other.id, 10)).toEqual([
+      expect.objectContaining({ key: 'i/e.png' }),
+    ])
+  })
+})
+
 describe('AssetRepository.lockUsableForDraft', () => {
   test('returns exactly the ids attachToPost would attach', async ({ tx }) => {
     const owner = await insertUser(tx)

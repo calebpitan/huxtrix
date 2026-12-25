@@ -20,6 +20,9 @@ export const ERROR_REASONS = [
   'draft-published',
   'draft-space-not-found',
   'draft-too-large',
+  // post
+  'post-members-only',
+  'post-not-found',
   // request
   'input-too-deep',
   'request-too-large',

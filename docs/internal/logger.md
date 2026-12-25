@@ -16,6 +16,7 @@ stack reports it. Server-side Effect logs enter the same pino logger.
 | [`packages/logger/src/node.ts`](../../packages/logger/src/node.ts)       | Node runtime: pino, `AsyncLocalStorage`, `util.getCallSites`, redaction, flush    |
 | [`packages/logger/src/browser.ts`](../../packages/logger/src/browser.ts) | Browser runtime: `console`, stack parse, module-level context                     |
 | [`packages/logger/src/effect.ts`](../../packages/logger/src/effect.ts)   | Effect `LoggerLayer` that forwards into the Node logger                           |
+| [`packages/logger/src/failure.ts`](../../packages/logger/src/failure.ts) | `describeChain`: a failure's chain by class and code, never by message            |
 | [`packages/logger/package.json`](../../packages/logger/package.json)     | Export conditions that pick the runtime                                           |
 | [`apps/www/next.config.ts`](../../apps/www/next.config.ts)               | Keeps the Node build external on the Next server                                  |
 
@@ -41,6 +42,7 @@ interface Logger {
 | `@hux/logger` with the `browser` export condition | Browser   | `getLogger`, `withLogContext`                                                                   |
 | `@hux/logger` otherwise                           | Node      | `getLogger`, `withLogContext`, plus `emitLog` and `captureEffectCallsite` for the Effect bridge |
 | `@hux/logger/effect`                              | Node only | `LoggerLayer`                                                                                   |
+| `@hux/logger/failure`                             | Both      | `describeChain`, and its types `FailureLink`, `ChainStep` and `DescribeChainOptions`            |
 
 `emitLog` and `captureEffectCallsite` are exported from the Node entry because
 [`effect.ts`](../../packages/logger/src/effect.ts) imports them. They are not part of `Logger`. The
@@ -283,6 +285,84 @@ of messages, so the messages stay. A raw email string at `email` or `user.email`
 secret nested deeper than one level (`profile.contact.email`) is not on the path list, so pino does
 not redact it.
 
+## Failure lines
+
+A failure line names what failed without what anyone typed. An error's message, a database error's
+`detail`, `where` and `hint`, and a failed query's statement and parameters can each quote a row or
+an input: an email, a name, a token, the text of a draft. So no failure line holds them, and the
+error object is never handed to the logger. The API's lines (see [API layer](api.md), Errors and
+logging), the sign-in lines below, and the email sign-in action's line are all built with
+`describeChain(error, { frames })` from `@hux/logger/failure`:
+
+- Each error down the chain is a link: its class, a `code` only when it matches `^[A-Z0-9_]{1,40}$`
+  (a SQLSTATE, a Node error code), a Postgres constraint, table, column and routine name when each
+  is an identifier, and, when `frames` is true, up to 8 stack frames of at most 200 characters,
+  taken after the exact message so a message over several lines leaves nothing behind.
+- The chain goes on with `cause`, and with what the caller's `expand` hook adds. `@hux/trpc` uses
+  the hook for the failures of an Effect cause.
+- A plain object down the chain gives only the keys named in `failure.ts`, today `provider`, each
+  through the identifier rule, and the chain goes on with its `err`. This is the cause Auth.js
+  stores, `{ err, ...err.cause, ...extra }`: it holds the spread of the database error, `detail`,
+  `where` and `hint` among them, and `query` and `parameters` when postgres.js runs with `debug`. It
+  is read by that list, never by the shape of its keys.
+- At most 6 links. A chain that leads back to an error already described, through `cause` or `err`,
+  stops.
+- A getter, a proxy trap or the `expand` hook that throws reads as absent; it never breaks the line.
+
+The rules are tested where they live, in
+[`failure.test.ts`](../../packages/logger/src/failure.test.ts).
+
+## Sign-in lines
+
+`initAuth` in `@hux/auth` always hands Auth.js the logger from
+[`packages/auth/src/internal/logger.ts`](../../packages/auth/src/internal/logger.ts), with all three
+of its levels. Auth.js's own logger is never used: it prints an error's message, the stack of its
+cause (which opens with `Failed query: <statement> params: <parameters>`), and the fields of the
+database error spread on that cause, and with `debug` it prints the data of every step.
+`InitAuthOptions` has no `logger`, so the app cannot replace it, and `internal/` keeps the module
+out of the package's barrel.
+
+What those parameters hold depends on the session strategy. Under JWT sessions, the app's, they are
+the email, the name, the provider's account id, the OAuth tokens that `linkAccount` stores, and the
+hash of a verification token. Under database sessions they are also the session token, which is a
+live credential.
+
+- **An error** is one line, `sign-in failed`, with `authError` and `failure`:
+  - `authError.type` is the Auth.js `type` (`AdapterError`, `AccessDenied`) or, for an error that is
+    not an `AuthError`, its class; `authError.kind` is the Auth.js `kind` (`signIn`, `error`). Both
+    must be a short token (`^[A-Za-z][A-Za-z0-9_]{0,63}$`), or they become `AuthError` and `error`:
+    a subclass can set them to anything.
+  - `failure` is `describeChain` of the error, through Auth.js's cause object to the
+    `DrizzleQueryError` and the `PostgresError` under it.
+  - The level follows the API's rule. It is `warn`, with no frames, only for an `AuthError` the
+    visitor caused (`AccessDenied`, `Verification`, `MissingCSRF`, `CredentialsSignin`, and the
+    other types in `CLIENT_ERROR_TYPES`) with nothing under it. Anything with an underlying error is
+    `error`, an `AccessDenied` around the `signIn` callback's failed query included.
+- **One failure can give two lines.** Auth.js logs a failed adapter call where it wraps it
+  (`AdapterError`), and the action that called the adapter can log it again, wrapped once more
+  (`SessionTokenError`), or rethrow it to the top, which logs it too. Both lines are left: neither
+  holds data, and dropping one would depend on how Auth.js wraps its errors inside.
+- **A warning** is `sign-in library warning` with `code`, one of the codes Auth.js warns with
+  (`debug-enabled`, `csrf-disabled`, and the rest of its `WarningCode`); anything else is `unknown`.
+- **A debug line** is `sign-in step` with `step`, the name Auth.js gives the step
+  (`adapter_getUserByEmail`, `request`, `authorization url is ready`) when it matches
+  `^[A-Za-z][A-Za-z0-9_ ]{0,63}$`, and `other` when it does not. The step's data is never read.
+  - Debug lines are written only when `InitAuthOptions.debug` is true, which `apps/www` sets in
+    development, and `LOG_LEVEL` allows debug. The flag is checked by our logger: once a
+    `logger.debug` is given, Auth.js calls it whatever `debug` says.
+  - What a developer loses: the arguments of each adapter call (email, user, account, token hash,
+    session token), the request (URL, body, cookies), the authorization URL, the PKCE, state and
+    nonce cookies, the callback's query and body, and an OAuth profile that failed to parse. What
+    stays is the order of the steps and the adapter method that ran last before an error.
+  - What to use instead: the provider's own requests and responses in the browser's network panel,
+    or a local patch that logs what is needed and is never committed. There is no switch that turns
+    the data back on: a development server can be pointed at a copy of real data.
+
+The email sign-in action,
+[`apps/www/src/lib/actions/auth.ts`](../../apps/www/src/lib/actions/auth.ts), follows the same rule:
+its line is `email sign in failed` with `failure` from `describeChain`, and it answers every failure
+with the fixed `Sign in failed`, never the error's message.
+
 ## Where the app wires it in
 
 These call sites are part of how the running app uses the package. They are not a second
@@ -295,6 +375,10 @@ configuration surface.
   failures and completions through `getLogger()`. Server failure codes and non-`TRPCError` failures
   use `error`. Other `TRPCError` codes use `warn`. Mutations that succeed log at `info`. Other
   successful procedures log at `debug`.
+- [`packages/auth/src/internal/logger.ts`](../../packages/auth/src/internal/logger.ts) is the logger
+  `initAuth` hands Auth.js. See [Sign-in lines](#sign-in-lines).
+- [`apps/www/src/lib/actions/auth.ts`](../../apps/www/src/lib/actions/auth.ts) logs a failed email
+  sign-in with `describeChain`.
 - [`apps/www/next.config.ts`](../../apps/www/next.config.ts) lists `pino`, `pino-pretty`, and
   `@hux/logger` in `serverExternalPackages`. Next's server compiler leaves the package on Node's
   resolver. The server keeps the Node entry, `util.getCallSites`, and pino's destination. Client
@@ -382,7 +466,7 @@ drop `util.getCallSites` and the destination behavior the flush path depends on.
 
 ## Limits
 
-- The package has no tests.
+- The package's tests cover `describeChain` only. The Node and browser runtimes have none.
 - Browser `withLogContext` does not follow `await`. Overlapping async calls on the module singleton
   see whichever logger was restored last. The logger object captured before the first `await` keeps
   the bindings it was created with.

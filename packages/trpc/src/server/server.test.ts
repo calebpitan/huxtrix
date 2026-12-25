@@ -1,5 +1,7 @@
 import { type DatabaseSession, ID, datasource, sql } from '@hux/datasource'
 import { insertUser } from '@hux/datasource/testing'
+import { getLogger } from '@hux/logger'
+import { captureLogs } from '@hux/testing/logs'
 import { createTRPCClient } from '@trpc/client'
 import { TRPCError } from '@trpc/server'
 import { createTRPCOptionsProxy } from '@trpc/tanstack-react-query'
@@ -9,7 +11,6 @@ import { describe, expect, onTestFinished, vi } from 'vitest'
 import z from 'zod'
 
 import { test } from '../../test/database'
-import { captureLogs } from '../../test/logs'
 import { makeQueryClient } from '../react/query-client'
 import { UserRepositoryDep } from '../services/injection'
 import { testSession } from '../testing'
@@ -200,7 +201,7 @@ describe('createServerTRPC', () => {
   }) => {
     const secret = 'cookie for ada@example.test could not be decoded'
     const request = serverFor(tx, () => Promise.reject(new Error(secret))).forRequest()
-    const logs = captureLogs()
+    const logs = captureLogs(getLogger())
 
     const errors = await Promise.all([
       request.caller.user.getByID({ id: '01JF0000000000000000000000' }).catch((e: unknown) => e),

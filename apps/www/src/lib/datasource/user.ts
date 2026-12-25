@@ -1,3 +1,4 @@
+import { isReservedPath, isValidUsername } from '@hux/content'
 import { TRPCError } from '@trpc/server'
 
 import { getSession } from '../auth/server'
@@ -36,6 +37,12 @@ export async function getSessionUser() {
  * queries it, so nothing is dehydrated, and a lookup that fails leaves no rejected query behind.
  */
 export async function getUserByUsername(username: string) {
+  // Not a username, or one of the app's own paths: nobody, with no procedure call. A value that is
+  // not a string goes on to the procedure, which refuses it.
+  if (typeof username === 'string' && (!isValidUsername(username) || isReservedPath(username))) {
+    return null
+  }
+
   const { caller } = getServerTRPC()
 
   try {
