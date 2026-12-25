@@ -2,21 +2,22 @@
  * What an image upload may be, and how many are processed at once. Measured on one CPU with 2 GB,
  * the size of a Vercel Hobby function; see docs/internal/uploads.md for the figures.
  */
+import { UPLOADS_PER_DAY } from '@hux/content'
 
-/** 10 MiB, the most an upload may declare and the most a confirm reads. */
-export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024
-
-/** Pixels in one frame. A still image is one frame. */
-export const MAX_FRAME_PIXELS = 50_000_000
-
-/** Pixels in all frames of an animation together. Also sharp's `limitInputPixels`, as a backstop. */
-export const MAX_TOTAL_PIXELS = 100_000_000
-
-/** Frames in an animation */
-export const MAX_FRAMES = 300
-
-/** The longest side, JPEG's own maximum. The pixel limits bound memory; this one stops an output the encoder would refuse. */
-export const MAX_SIDE = 65_500
+/**
+ * The limits an author can meet, defined once in `@hux/content` so the browser checks a file
+ * against the same values before it sends it. `MAX_TOTAL_PIXELS` is also sharp's
+ * `limitInputPixels`, as a backstop. `MAX_SIDE` stops an output the encoder would refuse; the pixel
+ * limits bound memory.
+ */
+export {
+  MAX_FRAMES,
+  MAX_FRAME_PIXELS,
+  MAX_SIDE,
+  MAX_TOTAL_PIXELS,
+  MAX_UPLOAD_BYTES,
+} from '@hux/content'
+export { UPLOADS_PER_DAY }
 
 /**
  * Re-encodes at once in one process. Two of the worst accepted images at once take about 1.1 GB
@@ -46,9 +47,6 @@ export const PNG_COMPRESSION_LEVEL = 6
  * libvips's last progress signal (docs/internal/uploads.md).
  */
 export const IMAGE_TIMEOUT_SECONDS = 30
-
-/** Uploads one author may create in `UPLOAD_COUNT_WINDOW_SECONDS`, refused ones included */
-export const UPLOADS_PER_DAY = 200
 
 /** The window `UPLOADS_PER_DAY` counts over: 24 hours */
 export const UPLOAD_COUNT_WINDOW_SECONDS = 24 * 60 * 60

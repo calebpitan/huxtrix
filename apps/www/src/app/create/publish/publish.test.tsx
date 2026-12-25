@@ -17,6 +17,8 @@ import {
 import type { DraftSession, DraftStore } from '@/compositions/editor/draft-store'
 import type { PublishLocks } from '@/compositions/editor/publish-lock'
 import { type PublishUploads, PublishUploadsContext } from '@/compositions/editor/publish-uploads'
+import type { ImageUploadDeps } from '@/compositions/editor/session-images'
+import { UploadCallError } from '@/lib/uploads/session'
 
 import { conflictWith, savedCopy } from '../../../../test/draft-conflict'
 import { createFakeSaving } from '../../../../test/draft-saving'
@@ -24,6 +26,7 @@ import { DRAFT_LIST_KEY } from '../../../../test/drafts-key'
 import { DraftProbe, createStoreProbe, draftCopy, readDraft } from '../../../../test/editor'
 import { mockNextNavigation, router, setNavigation } from '../../../../test/next-navigation'
 import { type TestTRPC, createTestTRPC } from '../../../../test/trpc'
+import { controlledTransport, imageFile, stubPreviews } from '../../../../test/uploads'
 import { CreatorAppBar } from '../CreatorAppBar'
 import { CreatePrimaryButton } from '../create-primary-button'
 import { CreatorMain } from '../main'
@@ -31,6 +34,7 @@ import { PostComposerField } from '../post-composer/field'
 import { PostComposerPlate } from '../post-composer/plate'
 import { PublishProblemSummary } from './PublishProblemSummary'
 import { PublishSpaceField } from './PublishSpaceField'
+import { IMAGE_UPLOADING_TEXT, UPLOAD_FAILED_TEXT, uploadFailedText } from './problem-copy'
 import { PUBLISH_CONFLICT_LOADED } from './publish-conflict'
 import { publishNotice } from './publish-notice'
 import {
@@ -39,6 +43,7 @@ import {
   PublishRequestProvider,
   usePublishRequest,
 } from './request'
+import { PUBLISH_UPLOADS_TIMEOUT_MS } from './run-publish'
 import { PublishStep } from './step'
 
 vi.mock('next/navigation', () => mockNextNavigation())
@@ -143,6 +148,8 @@ interface PageOptions {
 
 interface SetupOptions extends PageOptions {
   uploads?: PublishUploads
+  /** What image uploads are sent with, through the real provider: see `test/uploads.ts` */
+  imageUploads?: () => ImageUploadDeps
   /** A second draft (`OTHER`) in the same store */
   other?: boolean
   /** Whether the browser is online when the page renders */
@@ -171,7 +178,7 @@ function renderPublish(draft: Partial<Draft>, options: SetupOptions = {}) {
   const initial = draftCopy({ type: 'post', ...draft })
 
   const tree = ({ page = true, composer = false, space = options.space }: PageOptions) => (
-    <TextEditorProvider>
+    <TextEditorProvider uploads={options.imageUploads}>
       <StoreProbe />
       <UploadsFor uploads={options.uploads}>
         <PublishRequestProvider>
@@ -340,6 +347,222 @@ test('a refusal of the body shows under the composer, tied to it, and focus goes
   // The publish let go: the post can be fixed and published again.
   expect(pageButton().textContent).toBe('Post')
   expect(screen.getByTestId('edit').getAttribute('data-read-only')).toBe('false')
+})
+
+describe('publish waits for the uploads, through the real provider', () => {
+  let previews: ReturnType<typeof stubPreviews>
+  beforeEach(() => {
+    previews = stubPreviews()
+  })
+  afterEach(() => previews.restore())
+
+  /** A post with words and one picture uploading, through the provider's own upload wiring */
+  async function withUpload() {
+    const uploads = controlledTransport()
+    const context = renderPublish({ body: words('Hello') }, { imageUploads: uploads.deps })
+    const session = context.store.get(ID)
+    const images = session?.images
+    if (!session || !images) throw new Error('expected the session and its images')
+    const uploadId = images.add(imageFile())
+    act(() => session.updateDraft({ media: [{ uploadId }] }))
+    await waitFor(() => expect(uploads.calls.put).toHaveBeenCalledTimes(1))
+    return { ...context, uploads, uploadId }
+  }
+
+  test('with an upload in flight, nothing is published until it is stored', async () => {
+    const { trpc, fake, uploads } = await withUpload()
+
+    await confirmFrom(pageButton())
+    await act(() => Promise.resolve())
+    expect(publishCalls(trpc)).toHaveLength(0)
+
+    act(() => uploads.finishPut(1))
+    act(() => uploads.confirm(1))
+    // The last save carries the stored picture, then the request goes.
+    await waitFor(() => expect(fake.calls.length).toBeGreaterThan(0))
+    const save = fake.calls.at(-1)
+    if (!save) throw new Error('No save')
+    expect(save.request.changes.media).toEqual(['asset-1'])
+    await act(() => save.answer(fake.applied(save.request)))
+    await waitFor(() => expect(publishCalls(trpc)).toHaveLength(1))
+  })
+
+  test('a post of only a picture on its way is not refused as empty: it waits, then publishes', async () => {
+    const uploads = controlledTransport()
+    const { trpc, fake, store } = renderPublish({ body: [] }, { imageUploads: uploads.deps })
+    const session = store.get(ID)
+    const images = session?.images
+    if (!session || !images) throw new Error('expected the session and its images')
+    const uploadId = images.add(imageFile())
+    act(() => session.updateDraft({ media: [{ uploadId }] }))
+    await waitFor(() => expect(uploads.calls.put).toHaveBeenCalledTimes(1))
+
+    // The press counts the upload: the confirmation opens.
+    await confirmFrom(pageButton())
+    await act(() => Promise.resolve())
+    expect(publishCalls(trpc)).toHaveLength(0)
+
+    act(() => uploads.finishPut(1))
+    act(() => uploads.confirm(1))
+    await waitFor(() => expect(fake.calls.length).toBeGreaterThan(0))
+    const save = fake.calls.at(-1)
+    if (!save) throw new Error('No save')
+    await act(() => save.answer(fake.applied(save.request)))
+    // The run's own check counts it too, and sends the request.
+    await waitFor(() => expect(publishCalls(trpc)).toHaveLength(1))
+  })
+
+  test('a picture on its way counts toward the ten at the press', async () => {
+    const uploads = controlledTransport()
+    const stored = Array.from({ length: 10 }, (_, index) => ({
+      assetId: `01JFSTORED${String(index).padStart(16, '0')}`,
+    }))
+    const { trpc, fake, store } = renderPublish(
+      { body: words('Hello'), media: stored },
+      { imageUploads: uploads.deps },
+    )
+    const session = store.get(ID)
+    const images = session?.images
+    if (!session || !images) throw new Error('expected the session and its images')
+    const uploadId = images.add(imageFile())
+    act(() => session.updateDraft({ media: [...stored, { uploadId }] }))
+
+    fireEvent.click(pageButton())
+    await screen.findAllByText('A post can have up to 10 images.')
+    expect(screen.queryByRole('button', { name: 'Confirm Post' })).toBeNull()
+    expect(fake.calls.filter((call) => call.request.changes.media !== undefined)).toHaveLength(0)
+    expect(publishCalls(trpc)).toHaveLength(0)
+  })
+
+  // The texts about images say what the uploads are doing: they follow the uploads, not the values.
+  const pageText = (text: string) =>
+    screen
+      .queryAllByText(text)
+      .filter((element) => !element.closest('[data-component="publish-announcer"]'))
+  const refusedFile = () =>
+    new UploadCallError({ kind: 'refused', reason: 'asset-too-many-pixels', status: 422 })
+
+  /** Publish pressed with the gallery's upload refused, for good or so that Retry can help */
+  async function publishWithFailed(failure: 'refused' | 'retryable') {
+    const context = await withUpload()
+    if (failure === 'refused') {
+      act(() => context.uploads.finishPut(1))
+      act(() => context.uploads.refuse(1, refusedFile()))
+    } else {
+      act(() => context.uploads.finishPut(1))
+      act(() =>
+        context.uploads.refuse(
+          1,
+          new UploadCallError({ kind: 'refused', reason: 'asset-processing-timeout', status: 422 }),
+        ),
+      )
+    }
+    await act(() => Promise.resolve())
+    await confirmFrom(pageButton())
+    await waitFor(() => expect(pageText(UPLOAD_FAILED_TEXT)).toHaveLength(1))
+    const session = context.store.get(ID)
+    if (!session) throw new Error('expected the session')
+    return { ...context, session }
+  }
+
+  test('the uploading notice goes once the upload is ready, with nothing said', async () => {
+    const { trpc, uploads } = await withUpload()
+    await confirmFrom(pageButton())
+    await act(() => vi.advanceTimersByTimeAsync(PUBLISH_UPLOADS_TIMEOUT_MS))
+    await waitFor(() => expect(pageText(IMAGE_UPLOADING_TEXT)).toHaveLength(1))
+    const said = announcer()
+
+    act(() => uploads.finishPut(1))
+    act(() => uploads.confirm(1))
+    await waitFor(() => expect(pageText(IMAGE_UPLOADING_TEXT)).toHaveLength(0))
+    expect(announcer()).toBe(said)
+    expect(publishCalls(trpc)).toHaveLength(0)
+  })
+
+  test('the failed text goes when the image is removed, and does not come back by itself', async () => {
+    const { session, uploadId } = await publishWithFailed('refused')
+
+    act(() => session.updateDraft({ media: [] }))
+    await waitFor(() => expect(pageText(UPLOAD_FAILED_TEXT)).toHaveLength(0))
+
+    // The same failed upload shown again: the next press checks it, not the page by itself.
+    act(() => session.updateDraft({ media: [{ uploadId }] }))
+    await act(() => vi.advanceTimersByTimeAsync(1_000))
+    expect(pageText(UPLOAD_FAILED_TEXT)).toHaveLength(0)
+  })
+
+  test('the failed text goes when a Retry succeeds', async () => {
+    const { session, uploads, uploadId } = await publishWithFailed('retryable')
+
+    act(() => session.images?.retry(uploadId))
+    await waitFor(() => expect(uploads.calls.put.mock.calls.length).toBeGreaterThan(1))
+    // Still on its way: still not in the draft.
+    expect(pageText(UPLOAD_FAILED_TEXT)).toHaveLength(1)
+    const n = uploads.calls.put.mock.calls.length
+    act(() => uploads.finishPut(n))
+    act(() => uploads.confirm(n))
+    await waitFor(() => expect(pageText(UPLOAD_FAILED_TEXT)).toHaveLength(0))
+  })
+
+  test('the failed text of another field stays when one field is fixed', async () => {
+    const uploads = controlledTransport()
+    const context = renderPublish(
+      {
+        type: 'article',
+        title: 'An article',
+        spaceId: '01JF0000000000000000SPACE1',
+        body: words('Hello'),
+      },
+      { imageUploads: uploads.deps },
+    )
+    const session = context.store.get(ID)
+    const images = session?.images
+    if (!session || !images) throw new Error('expected the session and its images')
+    const cover = images.add(imageFile())
+    const inBody = images.add(imageFile())
+    act(() => {
+      session.updateDraft({ cover: { uploadId: cover, replaces: null } })
+      session.setContent([
+        ...words('Hello'),
+        { type: 'img', id: 'n1', uploadId: inBody, children: [{ text: '' }] },
+      ])
+    })
+    await waitFor(() => expect(uploads.calls.put).toHaveBeenCalledTimes(2))
+    for (const n of [1, 2]) {
+      act(() => uploads.finishPut(n))
+      act(() => uploads.refuse(n, refusedFile()))
+    }
+    await act(() => Promise.resolve())
+    fireEvent.click(screen.getByRole('button', { name: 'Request publish' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Confirm/ }))
+    // The page shows no cover: the body's text is in the summary.
+    const bodyText = uploadFailedText('body', 'article')
+    await waitFor(() => expect(pageText(bodyText)).toHaveLength(1))
+
+    // The cover's failed picture removed: the body's text stays.
+    act(() => session.updateDraft({ cover: null }))
+    await act(() => vi.advanceTimersByTimeAsync(1_000))
+    expect(pageText(bodyText)).toHaveLength(1)
+
+    act(() => session.setContent(words('Hello')))
+    await waitFor(() => expect(pageText(bodyText)).toHaveLength(0))
+  })
+
+  test('with a failed upload, it says so and sends nothing', async () => {
+    const { trpc, uploads } = await withUpload()
+    act(() => uploads.finishPut(1))
+    act(() =>
+      uploads.refuse(
+        1,
+        new UploadCallError({ kind: 'refused', reason: 'asset-too-many-pixels', status: 422 }),
+      ),
+    )
+    await act(() => Promise.resolve())
+
+    await confirmFrom(pageButton())
+    await screen.findAllByText(UPLOAD_FAILED_TEXT)
+    expect(publishCalls(trpc)).toHaveLength(0)
+  })
 })
 
 test('a success drops the draft, removes its row, and goes to the post; read-only until then', async () => {
@@ -526,6 +749,9 @@ describe('a publish that meets a newer saved copy', () => {
 
     await waitFor(() => expect(announcer()).toBe(PUBLISH_CONFLICT_LOADED))
     expect(JSON.parse(String(draftShown().body))).toEqual(words('Saved elsewhere'))
+    // J1a: the copy came without its images' listing, so the page reads them again.
+    await waitFor(() => expect(trpc.callsTo('asset.listForDraft')).toHaveLength(1))
+    expect(trpc.callsTo('asset.listForDraft')[0]?.input).toEqual({ draftId: ID })
     expect(
       document.querySelector('[data-component="publish-problem-summary"]')?.textContent,
     ).toContain(PUBLISH_CONFLICT_LOADED)

@@ -1,6 +1,7 @@
+import type { Draft } from '@/compositions/editor/TextEditorProvider'
 import type { StopReason } from '@/compositions/editor/draft-save-queue'
 
-import { IMAGE_UPLOADING_TEXT, UPLOAD_FAILED_TEXT } from './problem-copy'
+import { IMAGE_UPLOADING_TEXT, UPLOAD_FAILED_TEXT, uploadFailedText } from './problem-copy'
 import type { NotSaved, PublishOutcome } from './run-publish'
 
 const NOT_SAVED = 'Your latest changes couldn’t be saved, so nothing was published. Try again.'
@@ -56,8 +57,12 @@ function notSavedText(result: NotSaved): string {
   }
 }
 
-/** What the live region says for an outcome, and the notice it leaves when it is not a field's. */
-export function publishNotice(outcome: PublishOutcome): string | null {
+/**
+ * What the live region says for an outcome, and the notice it leaves when it is not a field's.
+ * `type` is the draft's: an article is published from its publish step, which does not show the
+ * body, so a failure only in the body says where it is.
+ */
+export function publishNotice(outcome: PublishOutcome, type?: Draft['type']): string | null {
   switch (outcome.kind) {
     case 'published':
       return 'Published.'
@@ -66,7 +71,11 @@ export function publishNotice(outcome: PublishOutcome): string | null {
         ? 'This can’t be published yet: one thing needs fixing.'
         : `This can’t be published yet: ${outcome.problems.length} things need fixing.`
     case 'upload-failed':
-      return UPLOAD_FAILED_TEXT
+      return type === 'article' &&
+        outcome.fields.length > 0 &&
+        outcome.fields.every((field) => field === 'body')
+        ? uploadFailedText('body', type)
+        : UPLOAD_FAILED_TEXT
     case 'uploads-pending':
       return IMAGE_UPLOADING_TEXT
     case 'not-saved':

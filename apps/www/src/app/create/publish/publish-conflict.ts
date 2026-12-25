@@ -1,6 +1,7 @@
 import { readSavedCopy } from '@/compositions/editor/conflict-copy'
 import type { DraftSession } from '@/compositions/editor/draft-store'
-import { copyFromLoaded } from '@/compositions/editor/loaded-draft'
+import { copyFromSaved } from '@/compositions/editor/loaded-draft'
+import type { ImageListing } from '@/lib/uploads/images'
 
 /** What publish says once a `publish-conflict` has loaded the saved copy in place. */
 export const PUBLISH_CONFLICT_LOADED =
@@ -16,6 +17,7 @@ export const PUBLISH_CONFLICT_LOADED =
 export async function showLatestAfterPublishConflict(
   session: DraftSession,
   readDraft: (id: string) => Promise<{ status: string; draft?: unknown }>,
+  readImages: (id: string) => Promise<ImageListing | null>,
 ): Promise<boolean> {
   const id = session.getSnapshot().draftId
   if (id === null || session.hasUnsavedChanges) return false
@@ -27,6 +29,8 @@ export async function showLatestAfterPublishConflict(
   }
   const draft = answer.status === 'draft' ? readSavedCopy(answer.draft) : null
   if (draft?.id !== id || session.hasUnsavedChanges) return false
-  const result = await session.replaceWithCopy(copyFromLoaded(draft), draft.updatedAt)
+  const result = await session.replaceWithCopy(copyFromSaved(draft), draft.updatedAt)
+  // The copy came without its images' listing: they are drawn as unknown, never missing, until read.
+  if (result.ok) void session.relistImages(() => readImages(id))
   return result.ok
 }

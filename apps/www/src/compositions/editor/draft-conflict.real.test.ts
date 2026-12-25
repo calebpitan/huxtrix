@@ -17,7 +17,7 @@ import { keepBothOffer, readSavedCopy } from './conflict-copy'
 import type { SaveRequest, SaveTransport } from './draft-save-queue'
 import { DRAFT_SAVE_LIMITS, createDraftSaveTransport } from './draft-save-transport'
 import { DraftStore } from './draft-store'
-import { copyFromLoaded } from './loaded-draft'
+import { copyFromSaved } from './loaded-draft'
 
 const state = vi.hoisted(() => ({
   database: undefined as Database | undefined,
@@ -95,7 +95,7 @@ async function twoTabs(db: Database) {
   const signedIn = await signIn(db)
   const { client, transport, authorId } = signedIn
   const draft = await insertDraft(db, authorId, { title: 'Shared', body: [paragraph('Start')] })
-  const loaded = copyFromLoaded(await stored(client, draft.id))
+  const loaded = copyFromSaved(await stored(client, draft.id))
   const a = tab(transport).open(draft.id, loaded)
   const b = tab(transport).open(draft.id, loaded)
 
@@ -153,7 +153,7 @@ test('Keep this version: the server holds B’s content, and A meets it on its n
 test('Use the saved copy: B shows A’s content, and typing saves normally', async ({ db }) => {
   const { client, draft, b, copy } = await twoTabs(db)
 
-  await b.replaceWithCopy(copyFromLoaded(copy), copy.updatedAt)
+  await b.replaceWithCopy(copyFromSaved(copy), copy.updatedAt)
   expect(b.getSnapshot().draft).toMatchObject({ title: 'From A', subtitle: '' })
 
   b.updateDraft({ subtitle: 'B, on the saved copy' })
@@ -172,7 +172,7 @@ async function savedWithImages(db: Database) {
   const ready = { status: 'ready' as const, width: 10, height: 10 }
   const cover = await insertAsset(db, authorId, { ...ready, key: `test/${ulid()}.png` })
   const draft = await insertDraft(db, authorId, { title: 'Notes', body: [paragraph('Start')] })
-  const loaded = copyFromLoaded(await stored(client, draft.id))
+  const loaded = copyFromSaved(await stored(client, draft.id))
   await db
     .update(DraftModel.table)
     .set({

@@ -1,9 +1,11 @@
 import type { SavedBody } from './saved-body'
 
 /**
- * The fields a draft save sends. Nothing else ever is: not the cover or the gallery (blob URLs
- * until #76 uploads them, and asset ids the editor must not overwrite), and never the schedule
- * time. A key that is not sent is not written, so the server keeps what it holds.
+ * The fields a draft save sends, by the names `DraftChangesInput` uses. Nothing else ever is:
+ * never the schedule time. A key that is not sent is not written, so the server keeps what it
+ * holds. The cover and the gallery are sent as asset ids only: the session's projection
+ * (`saved-images.ts`) gives an upload's asset once it is ready, and until then the cover it
+ * replaces (or none) and a gallery without it, so a save never names an asset that is not usable.
  */
 export const SAVED_FIELDS = [
   'type',
@@ -14,6 +16,8 @@ export const SAVED_FIELDS = [
   'tags',
   'visibility',
   'rewardsEnabled',
+  'coverAssetId',
+  'media',
 ] as const
 
 export type SavedFieldName = (typeof SAVED_FIELDS)[number]
@@ -27,6 +31,10 @@ export interface SavedFields {
   tags: string[]
   visibility: 'everyone' | 'space'
   rewardsEnabled: boolean
+  /** The cover's asset id, or `null` for none */
+  coverAssetId: string | null
+  /** The gallery's asset ids, in order */
+  media: string[]
 }
 
 /** What one save changes: only `SAVED_FIELDS` keys, and never an `undefined` value. */
@@ -42,6 +50,8 @@ export const NEW_DRAFT_FIELDS: Readonly<SavedFields> = Object.freeze({
   tags: [],
   visibility: 'everyone',
   rewardsEnabled: true,
+  coverAssetId: null,
+  media: [],
 })
 
 /** The fields other than the body, which is compared and measured on its own. */
@@ -51,8 +61,8 @@ const FIELDS_WITHOUT_BODY = SAVED_FIELDS.filter(
   (name): name is Exclude<SavedFieldName, 'body'> => name !== 'body',
 )
 
-function tagsEqual(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && a.every((tag, index) => tag === b[index])
+function listEqual(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((item, index) => item === b[index])
 }
 
 function fieldEqual<K extends Exclude<SavedFieldName, 'body'>>(
@@ -60,13 +70,14 @@ function fieldEqual<K extends Exclude<SavedFieldName, 'body'>>(
   a: SavedFieldsWithoutBody,
   b: SavedFieldsWithoutBody,
 ): boolean {
-  if (name === 'tags') return tagsEqual(a.tags, b.tags)
+  if (name === 'tags') return listEqual(a.tags, b.tags)
+  if (name === 'media') return listEqual(a.media, b.media)
   return a[name] === b[name]
 }
 
 /**
  * The fields other than the body that differ between `current` and `confirmed`, each compared on
- * its own: `tags` by length and element, the others by `===`.
+ * its own: `tags` and `media` by length and element, the others by `===`.
  */
 export function diffFieldsWithoutBody(
   current: SavedFieldsWithoutBody,
@@ -94,12 +105,14 @@ function copyField<K extends Exclude<SavedFieldName, 'body'>>(
 ) {
   changes[name] = from[name]
   if (name === 'tags') changes.tags = [...from.tags]
+  if (name === 'media') changes.media = [...from.media]
 }
 
 /**
  * True when a draft that has never been stored holds something worth creating it for: a title, a
- * subtitle, a tag, or a body that is not empty. A type, a space, or an option alone is not. #76
- * widens this to a body that holds an image.
+ * subtitle, a tag, or a body that is not empty. A type, a space, or an option alone is not. An
+ * image needs no rule here: adding one asks `ensureStored`, which stores the draft even empty, and
+ * a first save never carries an image (the server refuses one that does).
  */
 export function holdsContent(fields: SavedFieldsWithoutBody, bodyIsEmpty: boolean): boolean {
   return (

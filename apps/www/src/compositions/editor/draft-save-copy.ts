@@ -232,3 +232,44 @@ export const CONFLICT_FIELD_LABELS: Readonly<Record<string, string>> = {
   coverAssetId: 'Cover',
   media: 'Images',
 }
+
+/** The leave dialog when an image would be lost: Try again cannot save a picture, so it has none */
+export const LEAVE_IMAGES_DIALOG_COPY = {
+  keepEditing: 'Keep editing',
+  leave: 'Leave',
+} as const
+
+/**
+ * The leave dialog's title and description when an image would be lost (`DraftStore.imageLeaveRisk`):
+ * one on its way would be canceled, one that failed was never added. `saves` when a change of the
+ * text is at risk too.
+ */
+export function leaveImagesCopy(risk: { uploading: number; failed: number; saves: boolean }): {
+  title: string
+  description: string
+} {
+  const total = risk.uploading + risk.failed
+  if (risk.uploading > 0) {
+    const several = risk.uploading > 1
+    return {
+      title: several ? 'Images are still uploading' : 'An image is still uploading',
+      description: risk.saves
+        ? `Your latest changes and ${total > 1 ? 'some image uploads' : 'an image upload'} aren't saved yet.`
+        : risk.failed > 0
+          ? // One on its way and one that failed: neither will be in the draft.
+            "If you leave now, they won't be in your draft."
+          : several
+            ? "If you leave now, they won't be added to your draft."
+            : "If you leave now, it won't be added to your draft.",
+    }
+  }
+  const several = risk.failed > 1
+  return {
+    title: several ? "Some images didn't upload" : "An image didn't upload",
+    description: risk.saves
+      ? `Your latest changes and ${several ? 'some image uploads' : 'an image upload'} aren't saved yet.`
+      : several
+        ? "If you leave now, they won't be in your draft."
+        : "If you leave now, it won't be in your draft.",
+  }
+}

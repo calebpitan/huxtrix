@@ -18,7 +18,7 @@ import {
   DraftStore,
   initialDraft,
 } from './draft-store'
-import { copyFromLoaded } from './loaded-draft'
+import { copyFromSaved } from './loaded-draft'
 
 const ID = '01JF0000000000000000000000'
 
@@ -149,7 +149,7 @@ describe('Use the saved copy', () => {
     const { session, calls, events, record, saved } = await conflicted()
     const before = session.getSnapshot().contentEpoch
 
-    await session.replaceWithCopy(copyFromLoaded(saved), saved.updatedAt)
+    await session.replaceWithCopy(copyFromSaved(saved), saved.updatedAt)
 
     const snapshot = session.getSnapshot()
     expect(snapshot).toMatchObject({ revision: 5, draft: { title: 'Saved title' }, save: null })
@@ -187,7 +187,7 @@ describe('Use the saved copy', () => {
     const newer = savedCopy(ID, { bodyFormat: 99 })
     const { session } = await conflicted(newer)
 
-    await session.replaceWithCopy(copyFromLoaded(newer), newer.updatedAt)
+    await session.replaceWithCopy(copyFromSaved(newer), newer.updatedAt)
 
     expect(session.getSnapshot()).toMatchObject({ bodyIssue: 'unreadable', revision: 5 })
     expect(session.saveQueue).toBeNull()
@@ -228,6 +228,9 @@ describe('Keep both', () => {
       tags: ['tag'],
       visibility: 'everyone',
       rewardsEnabled: true,
+      // A first save writes every field: the copy goes with no cover and an empty gallery.
+      coverAssetId: null,
+      media: [],
     })
     expect(calls).toHaveLength(2)
 
@@ -403,7 +406,7 @@ describe('a pending Keep both copy is sent only by a press (#72 B2)', () => {
     await longAfter()
     expect(calls).toHaveLength(1)
 
-    await expect(session.replaceWithCopy(copyFromLoaded(saved), COPY_UPDATED_AT)).resolves.toEqual({
+    await expect(session.replaceWithCopy(copyFromSaved(saved), COPY_UPDATED_AT)).resolves.toEqual({
       ok: true,
     })
     await goOnline()
@@ -574,7 +577,7 @@ describe('while this tab publishes the draft, no choice writes', () => {
     const inFlight = calls[1]
     if (!inFlight) throw new Error('No save in flight')
 
-    const replaced = session.replaceWithCopy(copyFromLoaded(saved), saved.updatedAt)
+    const replaced = session.replaceWithCopy(copyFromSaved(saved), saved.updatedAt)
     lock.held = true
     await inFlight.answer({ kind: 'retry' })
 
@@ -587,7 +590,7 @@ describe('while this tab publishes the draft, no choice writes', () => {
     lock.held = true
     const before = session.getSnapshot()
 
-    await expect(session.replaceWithCopy(copyFromLoaded(saved), saved.updatedAt)).resolves.toEqual({
+    await expect(session.replaceWithCopy(copyFromSaved(saved), saved.updatedAt)).resolves.toEqual({
       ok: false,
       reason: 'publishing',
     })

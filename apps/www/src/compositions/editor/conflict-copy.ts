@@ -189,7 +189,13 @@ export function keepBothOffer(copy: SavedCopy): KeepBothOffer {
   if (!hasText) return { offered: false, reason: 'no-text' }
   return {
     offered: true,
-    fields: { ...fieldsOfCopy(copy), title: copyTitle(copy), body: nodes },
+    fields: {
+      ...fieldsOfCopy(copy),
+      title: copyTitle(copy),
+      body: nodes,
+      coverAssetId: null,
+      media: [],
+    },
     withoutImages: dropped || copy.coverAssetId !== null || copy.media.length > 0,
   }
 }

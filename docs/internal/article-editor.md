@@ -64,8 +64,10 @@ page added under `create/` with a title does the same. See [Error pages](error-p
 
 `draft.body` is the serialized Plate value. An editor with no text and no image node stores `''`.
 Title and subtitle are `draft.title` and `draft.subtitle`. `spaceId` is the id (a ULID) of a row
-from `space.list`, or null. See [Spaces and tags](spaces-and-tags.md). `coverUrl` is a session
-object URL, or null. `media` is the short-post gallery, documented in [Short post](short-post.md).
+from `space.list`, or null. See [Spaces and tags](spaces-and-tags.md). `cover` is a reference:
+`{ assetId }` for a stored cover, `{ uploadId, replaces }` for one uploading in this session, or
+null. `media` is the short-post gallery of references, documented in [Short post](short-post.md).
+Neither holds an address; see [Image uploads](uploads.md#the-editors-uploads).
 
 [`creator.tsx`](../../apps/www/src/app/create/creator.tsx) puts the header and the article editor in
 one `max-w-4xl` column. When `draft.type` is `post`, that column is the short post composer instead.
@@ -73,14 +75,26 @@ See [Short post](short-post.md).
 [`ArticleEditor.tsx`](../../apps/www/src/compositions/editor/ArticleEditor.tsx) lays the space chip,
 the cover chip, the title, the subtitle, and the body inside it.
 [`ImageKit`](../../apps/www/src/components/editor/plugins/image-kit.tsx) mounts `ImagePlugin` with
-`disableUploadInsert: true`. [`ImageElement`](../../apps/www/src/components/editor/ImageElement.tsx)
-renders `element.url` with `img`, so a session `blob:` URL still paints.
-[`image-run.ts`](../../apps/www/src/components/editor/image-run.ts) walks immediate sibling `img`
-nodes. The first node in a run draws the frame. Each later node draws an empty `PlateElement` with
-no height, so the run is one frame and the nodes stay in the document. One picture uses
-[`LandscapeImage`](../../apps/www/src/components/images/LandscapeImage.tsx): a full-width 4:3
-[`ImageFrame`](../../apps/www/src/components/images/ImageFrame.tsx) (`rounded-lg`, `bg-muted/40`)
-and `object-contain`. Two or more use
+`disableUploadInsert: true` and `disableEmbedInsert: true`, and
+[`ImageSessionPlugin`](../../apps/www/src/components/editor/plugins/image-session-kit.tsx), whose
+`session` option the article editor keeps equal to the draft's `ImageSessionContext`. A body image
+node is `{ type: 'img', assetId }` or `{ type: 'img', uploadId }` with no address
+([`image-ref.ts`](../../apps/www/src/components/editor/image-ref.ts)).
+[`ImageElement`](../../apps/www/src/components/editor/ImageElement.tsx) resolves each node of its
+run through the session and draws what it resolves to: a stored image's `src`, an upload's preview
+and then its stored image, an empty frame for a missing, unknown, or canceled one, and
+[`ImageStatus`](../../apps/www/src/components/images/ImageStatus.tsx) over it (the states are in
+[Image uploads](uploads.md#the-editors-uploads)). A node with no reference, a stored node from
+before uploads with only a `url`, is never drawn from that `url`: it shows "This image isn't
+uploaded and won't be kept." with Remove; a save leaves it out
+([`saved-images.ts`](../../apps/www/src/compositions/editor/saved-images.ts)). Retry and Remove are
+named by the image's place among the body's images, as the announcer says it: "Retry image 2",
+"Remove image 2". [`image-run.ts`](../../apps/www/src/components/editor/image-run.ts) walks
+immediate sibling `img` nodes. The first node in a run draws the frame. Each later node draws an
+empty `PlateElement` with no height, so the run is one frame and the nodes stay in the document. One
+picture uses [`LandscapeImage`](../../apps/www/src/components/images/LandscapeImage.tsx): a
+full-width 4:3 [`ImageFrame`](../../apps/www/src/components/images/ImageFrame.tsx) (`rounded-lg`,
+`bg-muted/40`) and `object-contain`. Two or more use
 [`ImageGrid`](../../apps/www/src/components/images/ImageGrid.tsx) in that same frame.
 [`image-grid-layout.ts`](../../apps/www/src/components/images/image-grid-layout.ts) picks the
 largest square that fits, with a 4px gap, and prefers fewer empty cells when two layouts share that
@@ -94,16 +108,48 @@ picture, inserts pictures after the last one in the run, and moves one picture o
 is read again when the editor value changes, so removing the first picture lets the next one draw
 the frame. Remove and Add are ghost icon buttons on the frame. Each cell in
 [`ImageGridCell`](../../apps/www/src/components/images/ImageGridCell.tsx) has its own remove button,
-and dragging a cell reorders the run. A cell's React key is its URL, so a moved picture keeps its
-DOM node; a URL that repeats in the run, as after a paste, gets its occurrence appended. Preview
-passes no callbacks, so those controls stay off. Add uses
+and dragging a cell reorders the run. A cell's React key is its reference, so a moved picture keeps
+its DOM node; a reference that repeats in the run, as after a paste, gets its occurrence appended.
+An unknown image has no Remove: it is kept, and the listing may know it later. Preview passes no
+callbacks, so those controls stay off. Add uses
 [`pickImageFiles`](../../apps/www/src/components/editor/insert-image.ts), the same picker as the
-insert menu, and does not insert at the caret. Removing a picture revokes its `blob:` URL.
+insert menu, and does not insert at the caret. Remove is an ordinary edit, saved and undoable, and
+moves focus back to the writing.
 [`BlockDraggable`](../../apps/www/src/components/ui/block-draggable.tsx) skips a trailing image in a
-run. Captions, resize handles, video, audio, files, and embeds are not mounted. The insert menu’s
-Image item calls [`insertImageFiles`](../../apps/www/src/components/editor/insert-image.ts), which
-opens a file picker and inserts each chosen image as a session blob URL. It does not ask for a URL.
-The slash menu still has no Image entry. From `lg`, that writing is inset `px-28`.
+run. Captions, resize handles, video, audio, files, and embeds are not mounted. The insert menu's
+and the slash menu's Image items call
+[`insertImageFiles`](../../apps/www/src/components/editor/insert-image.ts), which opens a file
+picker (`accept` is `IMAGE_ACCEPT`); `insertImageUploads` starts one upload per file and inserts its
+node. It does not ask for a URL. Every way in goes through the session:
+
+- **A drop of files** on a block uploads them there.
+  [`dnd-kit.tsx`](../../apps/www/src/components/editor/plugins/dnd-kit.tsx)'s `onDropFiles` called
+  `PlaceholderPlugin`'s insert transform, from a plugin the editor never mounted, so every file drop
+  threw a TypeError; it now calls `insertImageUploads` at the drop target.
+- **A paste of files** uploads them, as a pick does (`ImageSessionPlugin`'s `insertData`).
+- **Pasted HTML** keeps its text and loses every image element: `htmlWithoutImages`
+  ([`image-paste.ts`](../../apps/www/src/components/editor/image-paste.ts)) reads it with
+  `DOMParser`, in a document that loads nothing, and removes `img` (the parser makes `<image>` one),
+  `picture`, `source`, SVG's `image`, and `input type="image"` before Plate reads it. A line pinned
+  to the bottom of the window (`fixed`, so it is in sight wherever the caret is; under the writing a
+  long article kept it out of view;
+  [`ArticleImageNotes`](../../apps/www/src/components/editor/ArticleImageNotes.tsx), 8 s) reads
+  "Images from links can't be added. Upload the file instead.", and the article's live region says
+  it once. A pasted address is a link, never an image (`disableEmbedInsert`).
+- **A pasted fragment** (from this or another editor) keeps each image node as its reference only:
+  its `url` is dropped, so the editor never loads an address a node carries. A node the session
+  drops on paste (`dropsOnPaste`: an upload of another tab or page load, an image the complete
+  listing does not have) or one with no reference is left out, with a note. An unknown image is
+  kept.
+
+[`image-uploads-in.ts`](../../apps/www/src/components/editor/image-uploads-in.ts) compares the
+`uploadId`s the document shows before and after each change: an upload no node shows any more, by
+Remove, cut, or any other edit, is canceled (a ready one keeps its asset and lets its preview go).
+The walk goes into every element, so an image inside a list or a quote counts. Undo brings the node
+back showing its upload's state then: a canceled upload shows "Upload canceled." with Retry, and a
+file refused for good shows why, with Remove and no Retry. `ArticleImageNotes` holds the article's
+one live region, fed the uploads the body shows with their places among its images
+(`placedUploadsIn`), so a failure is said as "Image 2: …". From `lg`, that writing is inset `px-28`.
 [`SpaceChip`](../../apps/www/src/compositions/editor/SpaceChip.tsx) and
 [`CoverChip`](../../apps/www/src/compositions/editor/cover-chip.tsx) render while editing. Preview
 hides them and keeps the title, subtitle, and body on that same left edge. The body is
@@ -124,8 +170,8 @@ row was only the toolbar tall.
 
 The body has three menus, and each offers only blocks that `ArticleEditorKit` registers. The slash
 menu ([`slash-node.tsx`](../../apps/www/src/components/ui/slash-node.tsx), `slashMenuGroups`) offers
-Text, Heading 1 to 3, the three lists, Code Block, Blockquote, Equation, and Inline Equation. The
-toolbar's insert menu
+Text, Heading 1 to 3, the three lists, Code Block, Image, Blockquote, Equation, and Inline Equation.
+The toolbar's insert menu
 ([`insert-toolbar-classic-button.tsx`](../../apps/www/src/components/ui/insert-toolbar-classic-button.tsx),
 `insertMenuGroups`) offers Paragraph, Heading 1 to 3, Code, Quote, Divider, the three lists, Image,
 Equation, Link, and Inline Equation. Turn into
@@ -305,17 +351,27 @@ inside the draft, so `/create/publish` does not ask.
   `rounded-full`. Their fill is transparent, so the page color shows through the border. The outline
   variant’s dark fill is a tint, and the article screen does not use it. The empty cover chip stays
   dashed. The remove control stays a ghost icon button.
-- **The cover is a session object URL.** Choosing a file stores `URL.createObjectURL` on `coverUrl`.
-  Nothing is uploaded. Replace and clear revoke the previous `blob:` URL. Unmount does not: preview
-  remounts the editor while the draft still holds the URL. A refresh drops it with the rest of the
-  draft.
+- **The cover uploads.** Choosing a file starts an upload and stores `{ uploadId, replaces }` on
+  `cover`. The chip shows the preview, then a line that is the progress bar ("Uploading cover"),
+  "Processing…", or the failure with Retry when it can help; the chip's live region says the failure
+  once. Remove moves focus to the chip, Retry to Remove. The rules for replacing and removing are in
+  [Image uploads](uploads.md#the-editors-uploads). A draft whose body could not be opened shows no
+  Add cover.
 - **An image node keeps the body.** `serializePlateBody` stores `''` only when the plain text is
   empty and the value has no `img` node. A short post that is only pictures would otherwise be wiped
   on the next edit. Turning a post into an article writes those pictures as `img` nodes after the
   paragraph. See [Short post](short-post.md).
 - **Insert image picks a file.** Plate’s `insertMedia` opens `window.prompt` for a URL. The insert
-  menu’s Image item opens a file picker instead. Each file is a session `blob:` URL on its own `img`
-  node. Nothing is uploaded. A refresh drops the URL with the rest of the draft.
+  menu’s and the slash menu's Image items open a file picker instead. Each file uploads, and its
+  node holds the upload's reference, never an address.
+- **No image comes from an address.** An image by address alone could point anywhere, change, or
+  vanish, and the stored post would load it for every reader. So a pasted `<img>` keeps only its
+  text, a pasted image node keeps only its reference, and a stored node with only a `url` is shown
+  as not uploaded; a save leaves it out.
+- **Removing the last node of an upload cancels it.** The body is the only record that an upload is
+  wanted. Undo is still undo: the node returns, and its canceled upload offers Retry rather than
+  starting again on its own. A file the server refused for good is never asked again: it returns
+  showing its refusal.
 - **Markdown shortcuts live on each plugin.** Plate 53 retired `@platejs/autoformat`. Headings,
   quotes, rules, marks, lists, code blocks, and links register `inputRules` on their own plugins in
   `components/editor/plugins/`. `AutoformatKit` keeps only the text substitutions: arrows,
@@ -333,7 +389,7 @@ inside the draft, so `/create/publish` does not ask.
   without the squares becoming unreadably small. Past that floor the frame scrolls inside the same
   box. The viewer belongs to a grid only. The grip stays on the first picture. Dragging that grip
   moves only that node, which can split the group. Dragging a cell moves that picture within the
-  run. `next/image` does not render `blob:` URLs, so the frame uses `img`.
+  run. `next/image` does not render `blob:` previews, so the frame uses `img`.
 - **Editing controls stay off in preview.** Remove and Add use `Button` `variant="ghost"`
   `size="icon"` `rounded-full` with `bg-background/80`. Remove sits at the top end of a single
   picture and of each cell. A cell under 120px gets a 24px remove button with a 14px icon, so the
@@ -405,16 +461,18 @@ inside the draft, so `/create/publish` does not ask.
 
 ## Limits
 
-There is no autosave, `localStorage`, or network save. The cover is not uploaded. Images in the body
-are session blob URLs, not uploads. A single picture does not open the viewer. The grip on a group
-moves only the first picture. Cell drag reorders within the group. The short-post gallery is
-unchanged. The slash menu still has no Image entry. Tables, toggles, callouts, columns, a table of
-contents, embeds, dates, and AI are not offered. Post does not show the format pill. The short-post
-composer is documented in [Short post](short-post.md). The publish step is documented in
-[Publish](publish.md). Space guidelines and Joined are not membership records. The panel is hidden
-below `xl`, and there is no bottom sheet. On `/create` the phone bar has Cancel and Next, or Cancel
-and Post, and leaves out the mode choice, the word count, Preview, and Save draft. On
-`/create/publish` it is Back and Publish. The format pill does not dock above the keyboard.
+There is no `localStorage` save; saving is described in [Drafts](drafts.md). The cover and the
+body's images are saved once their uploads are ready; until a new cover has finished uploading, the
+saved draft keeps the old one. A new draft's images ask for its first save and wait for it. There is
+no alt text and no caption. Image in the menus does nothing in a draft that cannot take images. A
+single picture does not open the viewer. The grip on a group moves only the first picture. Cell drag
+reorders within the group. Tables, toggles, callouts, columns, a table of contents, embeds, dates,
+and AI are not offered. Post does not show the format pill. The short-post composer is documented in
+[Short post](short-post.md). The publish step is documented in [Publish](publish.md). Space
+guidelines and Joined are not membership records. The panel is hidden below `xl`, and there is no
+bottom sheet. On `/create` the phone bar has Cancel and Next, or Cancel and Post, and leaves out the
+mode choice, the word count, Preview, and Save draft. On `/create/publish` it is Back and Publish.
+The format pill does not dock above the keyboard.
 
 The sign-in check runs when a request loads the page or a navigation enters `/create` from outside
 it. Next does not render a layout again when the visitor moves between the routes under it, so a

@@ -221,6 +221,26 @@ describe('the dialog', () => {
     expect(row?.textContent).toBe('ImagesThis deviceNo imagesSaved copy2 images')
   })
 
+  test('J1e: the cover and the gallery are this device’s as its save would write them, not as the page loaded them', async () => {
+    const { meet, session } = renderConflict()
+    // Loaded with no cover and no gallery; this device then set both.
+    act(() =>
+      session().updateDraft({
+        cover: { assetId: '01JFASSET0000000000000000C' },
+        media: [{ assetId: '01JFASSET0000000000000000D' }],
+      }),
+    )
+    const dialog = await meet(savedCopy(ID, { coverAssetId: null, media: [] }))
+
+    expect(dialog.querySelector('[data-field="cover"]')?.textContent).toBe('CoverCover changed')
+    expect(dialog.querySelector('[data-field="media"]')?.textContent).toBe(
+      'ImagesThis device1 imageSaved copyNo images',
+    )
+    // Said in words, once each: no ids, no second row from the plain field list.
+    expect(dialog.querySelectorAll('[data-field="coverAssetId"]')).toHaveLength(0)
+    expect(dialog.textContent).not.toContain('01JFASSET')
+  })
+
   test('a copy with images says Keep both saves it without them', async () => {
     const { meet } = renderConflict()
     const image = { type: 'img', assetId: 'A1', children: [{ text: '' }] }
@@ -311,6 +331,17 @@ describe('the choices', () => {
     expect(fake.calls).toHaveLength(1)
     expect(status()).toBe(CONFLICT_COPY.done.useSaved)
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'The editor' }))
+  })
+
+  test('J1a: Use the saved copy reads the draft’s images again, so another device’s are drawn', async () => {
+    const { trpc, meet } = renderConflict()
+    const dialog = await meet(savedCopy(ID, { coverAssetId: '01JFASSET0000000000000000E' }))
+    expect(trpc.callsTo('asset.listForDraft')).toHaveLength(0)
+
+    fireEvent.click(button(dialog, CONFLICT_COPY.useSaved.label))
+
+    await waitFor(() => expect(trpc.callsTo('asset.listForDraft')).toHaveLength(1))
+    expect(trpc.callsTo('asset.listForDraft')[0]?.input).toEqual({ draftId: ID })
   })
 
   test('Keep both saves the copy as a new draft, then this version here', async () => {

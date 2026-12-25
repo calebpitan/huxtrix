@@ -3,8 +3,10 @@
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 
 import { formatExactTime } from '@hux/content'
+import { useTRPCClient } from '@hux/trpc/react'
 
 import * as AppDialog from '@/components/dialog/app-dialog'
+import { useImagesVersion } from '@/components/images/image-session'
 import { Button } from '@/components/ui/button'
 import { DialogFooter } from '@/components/ui/dialog'
 import {
@@ -25,7 +27,7 @@ import {
   STOP_REASON_COPY,
 } from '@/compositions/editor/draft-save-copy'
 import { type ConflictChoiceResult, savedFieldsOf } from '@/compositions/editor/draft-store'
-import { copyFromLoaded } from '@/compositions/editor/loaded-draft'
+import { copyFromSaved, listingOf } from '@/compositions/editor/loaded-draft'
 import { useCurrentBreakpoint } from '@/hooks/use-breakpoint'
 import { useMounted } from '@/hooks/use-mounted'
 
@@ -98,11 +100,14 @@ export function DraftConflictDialog({
   const { session, draft } = useTextEditor()
   const store = useDraftStore()
   const publishing = useDraftPublishing()
-  const { stored } = useSyncExternalStore(
+  const { draftId } = useSyncExternalStore(
     session.subscribe,
     session.getSnapshot,
     session.getSnapshot,
   )
+  const client = useTRPCClient()
+  // What this device would save for its cover and gallery follows its uploads.
+  useImagesVersion(session.images)
   const { timeZone } = useEditedClock()
   const [running, setRunning] = useState<Choice | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
@@ -114,12 +119,16 @@ export function DraftConflictDialog({
 
   const openable = isCopyOpenable(copy)
   const offer = useMemo(() => keepBothOffer(copy), [copy])
-  const deviceFields = savedFieldsOf(draft)
+  // This device's side is what its next save would write, pictures included: a ready upload as
+  // its asset, one on its way not yet. The cover and the gallery are said in words below.
+  const deviceFields = savedFieldsOf(draft, session.images)
   const savedFields = useMemo(() => fieldsOfCopy(copy), [copy])
-  const fields = differingFields(deviceFields, savedFields)
+  const fields = differingFields(deviceFields, savedFields).filter(
+    (name) => name !== 'coverAssetId' && name !== 'media',
+  )
   const deviceBody = useMemo(() => draftBodyNodes(draft.body), [draft.body])
-  const coverChanged = stored.coverAssetId !== copy.coverAssetId
-  const galleryChanged = !sameList(stored.media, copy.media)
+  const coverChanged = deviceFields.coverAssetId !== copy.coverAssetId
+  const galleryChanged = !sameList(deviceFields.media, copy.media)
 
   useEffect(() => {
     if (changedAgain) focusTitle()
@@ -171,10 +180,18 @@ export function DraftConflictDialog({
     onDone({ now: '', afterSave: CONFLICT_COPY.done.keep })
   }
   const handleUseSavedCopy = () => {
-    void run('use-saved', () => session.replaceWithCopy(copyFromLoaded(copy), copy.updatedAt), {
-      now: CONFLICT_COPY.done.useSaved,
-      replaced: true,
-    })
+    const takeSavedCopy = async () => {
+      const result = await session.replaceWithCopy(copyFromSaved(copy), copy.updatedAt)
+      // The copy came without its images' listing: each is unknown ("can't be shown right now",
+      // never "no longer available") until the page has read the draft's images again.
+      if (result.ok && draftId !== null) {
+        void session.relistImages(() =>
+          client.asset.listForDraft.query({ draftId }).then(listingOf),
+        )
+      }
+      return result
+    }
+    void run('use-saved', takeSavedCopy, { now: CONFLICT_COPY.done.useSaved, replaced: true })
   }
   // Step 1 (the copy's first save) is sent by this press alone; once it is saved, this version
   // goes on as Keep this version does.
@@ -321,7 +338,7 @@ export function DraftConflictDialog({
                 <dt className="text-sm font-medium">{CONFLICT_FIELD_LABELS.media}</dt>
                 <dd className="grid grid-cols-[auto_1fr] gap-x-3 text-sm">
                   <span className="text-muted-foreground">{CONFLICT_COPY.device}</span>
-                  <span>{imagesText(stored.media.length)}</span>
+                  <span>{imagesText(deviceFields.media.length)}</span>
                   <span className="text-muted-foreground">{CONFLICT_COPY.saved}</span>
                   <span>{imagesText(copy.media.length)}</span>
                 </dd>

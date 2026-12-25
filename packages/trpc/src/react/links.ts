@@ -1,5 +1,12 @@
 import { getLogger } from '@hux/logger'
-import { type TRPCLink, httpBatchLink, httpLink, loggerLink, splitLink } from '@trpc/client'
+import {
+  type TRPCLink,
+  createTRPCClient,
+  httpBatchLink,
+  httpLink,
+  loggerLink,
+  splitLink,
+} from '@trpc/client'
 
 import superjson from 'superjson'
 
@@ -14,6 +21,18 @@ import { type FetchFunction, createKeepaliveFetch } from './keepalive'
  */
 export const TRPC_PATH = '/api/trpc'
 
+/**
+ * The options every client of the app's API is built from: the address, the transformer, and the
+ * headers. The app's links and the upload client both start here, so they cannot drift apart.
+ */
+export function apiLinkOptions() {
+  return {
+    url: TRPC_PATH,
+    transformer: superjson,
+    headers: (): Record<string, string> => ({}),
+  }
+}
+
 export interface AppLinksOptions {
   /** The `fetch` both links call; the global one when left out */
   fetch?: FetchFunction
@@ -22,7 +41,7 @@ export interface AppLinksOptions {
 }
 
 /**
- * The app's links, one wire format for every call:
+ * The app's links, one wire format for every call, built from `apiLinkOptions()`:
  *
  * - A call whose context has `keepalive: true` goes alone through `httpLink`, sent with
  *   `keepalive` within the page's budget (`createKeepaliveFetch`). Its body is superjson's
@@ -31,7 +50,7 @@ export interface AppLinksOptions {
  * - Every other call goes through `httpBatchLink`, at most `TRPC_MAX_BATCH_SIZE` calls a request.
  */
 export function createAppLinks(options: AppLinksOptions = {}): TRPCLink<AppRouter>[] {
-  const url = options.url ?? TRPC_PATH
+  const base = { ...apiLinkOptions(), url: options.url ?? TRPC_PATH }
 
   return [
     loggerLink({
@@ -52,13 +71,11 @@ export function createAppLinks(options: AppLinksOptions = {}): TRPCLink<AppRoute
     splitLink({
       condition: (op) => op.context.keepalive === true,
       true: httpLink({
-        transformer: superjson,
-        url,
+        ...base,
         fetch: createKeepaliveFetch(options.fetch),
       }),
       false: httpBatchLink({
-        transformer: superjson,
-        url,
+        ...base,
         // The server refuses a larger batch; the link splits one instead.
         maxItems: TRPC_MAX_BATCH_SIZE,
         ...(options.fetch ? { fetch: options.fetch } : {}),
@@ -66,3 +83,14 @@ export function createAppLinks(options: AppLinksOptions = {}): TRPCLink<AppRoute
     }),
   ]
 }
+
+/**
+ * The client for image uploads: one HTTP request per call, never a batch, and no logger link. The
+ * server refuses a batched `asset.confirm`, and in a batch one slow confirm would hold every other
+ * answer.
+ */
+export function createUploadClient() {
+  return createTRPCClient<AppRouter>({ links: [httpLink(apiLinkOptions())] })
+}
+
+export type UploadClient = ReturnType<typeof createUploadClient>

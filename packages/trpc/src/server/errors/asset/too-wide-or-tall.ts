@@ -1,3 +1,5 @@
+import { IMAGE_LIMIT_TEXT } from '@hux/content'
+
 import { Data } from 'effect'
 
 import type { ErrorReason } from '../reasons'
@@ -6,5 +8,5 @@ import type { ErrorReason } from '../reasons'
 export class AssetTooWideOrTallError extends Data.TaggedError('AssetTooWideOrTallError') {
   readonly reason: ErrorReason = 'asset-too-wide-or-tall'
 
-  override readonly message = 'This image is wider or taller than 65,500 pixels.'
+  override readonly message = `This image is wider or taller than ${IMAGE_LIMIT_TEXT.side}.`
 }

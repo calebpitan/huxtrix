@@ -2,11 +2,10 @@ import { HTMLAttributes, ReactElement } from 'react'
 
 import { cva } from 'class-variance-authority'
 
-import { cn } from '@/lib/utils'
-
 import { AppBarPassthrough, AppBarSlot } from '@/compositions/appbar'
 import { sidebarItems } from '@/compositions/data/sidebar-items'
 import { AppSidebar, AppSidebarProps } from '@/compositions/sidebar/AppSidebar'
+import { cn } from '@/lib/utils'
 
 export interface PageLayoutProps extends HTMLAttributes<HTMLDivElement> {
   SidebarProps?: Partial<Pick<AppSidebarProps, 'items' | 'variant' | 'brand'>>

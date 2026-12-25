@@ -52,9 +52,18 @@ side of a change. Nothing is lost until you choose:
 - **Keep this version** saves what this device has over the saved copy. The dialog closes at once,
   and the draft saves as it always does; the line under the header says "Kept this version." once it
   is saved.
-- **Use the saved copy** shows the saved copy here; what only this device had is discarded.
+- **Use the saved copy** shows the saved copy here; what only this device had is discarded. Its
+  pictures (the cover, the gallery and the images in the text) are kept, including ones added on the
+  other device; they may say they can't be shown for a moment while the page fetches them. Pictures
+  you added here that the saved copy doesn't have are dropped, and an upload still on its way is
+  stopped.
 - **Keep both as two drafts** keeps this version here and saves the saved copy as a separate draft,
-  titled "Copy of …". Its images, cover and gallery are not copied.
+  titled "Copy of …". Its images, cover and gallery are not copied. This version keeps its own
+  pictures.
+
+The pictures you added here are part of "this version": Keep this version saves them. The dialog
+says when the cover or the gallery differs, in words ("Cover changed", how many images each side
+has).
 
 The dialog can't be dismissed without a choice, and its choices wait while the draft is being
 published. Nothing is sent while it is open until you press a choice. If Keep both can't save the
@@ -71,10 +80,16 @@ the latest version in place and asks you to review it, then publish.
 
 Leaving Create asks only when something could not be saved: a save failed (also while it is being
 tried again), you are offline, or the draft was refused. Try again saves every open draft and then
-leaves. Leave anyway leaves without the unsaved changes. Otherwise you leave at once and the changes
-are sent as you go. Closing or reloading the tab asks, with the browser's own question, only when a
-change might not reach the server in time. Moving between Create and the publish page keeps the
-draft and does not ask.
+leaves. Leave anyway leaves without the unsaved changes.
+
+It also asks when an image in any open draft is not in the draft yet: one still uploading would be
+stopped ("An image is still uploading"), and one that didn't upload and is still shown was never
+added ("An image didn't upload"). Keep editing stays, and the upload goes on; Leave leaves without
+it. There is no Try again then, since trying again cannot save a picture. An image you removed, or
+one that finished uploading, does not ask. Otherwise you leave at once and the changes are sent as
+you go. Closing or reloading the tab asks, with the browser's own question, only when a change might
+not reach the server in time. Moving between Create and the publish page keeps the draft and does
+not ask.
 
 Coming back to a draft within a minute of leaving it with changes still unsent shows it as you left
 it, and those changes are saved together with what you type next.

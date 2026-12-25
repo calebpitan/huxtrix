@@ -61,6 +61,7 @@ const loaded: LoadedDraft = {
   rewardsEnabled: true,
   coverAssetId: null,
   media: [],
+  images: { images: [], complete: true },
 }
 
 beforeEach(() => {

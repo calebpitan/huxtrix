@@ -26,6 +26,8 @@ import {
   useTextEditor,
 } from '@/compositions/editor/TextEditorProvider'
 import type { DraftSession } from '@/compositions/editor/draft-store'
+import type { UploadState } from '@/compositions/editor/live-images'
+import { listingOf } from '@/compositions/editor/loaded-draft'
 import { type ImageField, usePublishUploads } from '@/compositions/editor/publish-uploads'
 import { useSpaces } from '@/compositions/editor/use-spaces'
 import { Links } from '@/lib/links'
@@ -48,10 +50,15 @@ export interface PublishView {
   problems: PublishProblem[]
   /** What the problems were found in; a reader shows a problem only while its field still holds it */
   basis: ProblemBasis | null
-  /** The fields that hold an upload that will not be saved (`PublishUploads.settle`) */
+  /**
+   * The fields that hold an upload that will not be saved (`PublishUploads.settle`). A field leaves
+   * once it shows no upload that is not ready (`followUploads`), and does not come back by itself.
+   */
   uploadFailed: readonly ImageField[]
   /** A message that belongs to no field: why nothing was published */
   notice: string | null
+  /** The notice says an upload is still on its way: it goes once none is (`followUploads`) */
+  uploadsPending: boolean
   /** The notice is about a save that failed: it goes once the draft is saved again */
   clearOnSave: boolean
 }
@@ -61,8 +68,30 @@ const EMPTY_VIEW: PublishView = {
   basis: null,
   uploadFailed: [],
   notice: null,
+  uploadsPending: false,
   clearOnSave: false,
 }
+
+/**
+ * The view with the texts about images that still describe the uploads: a failed field while it
+ * shows an upload that is not ready, the uploading notice while one is on its way. The same view
+ * when nothing went; `state` `null` (no images) changes nothing.
+ */
+function followUploads(view: PublishView, state: UploadState | null): PublishView {
+  if (state === null) return view
+  const uploadFailed = view.uploadFailed.filter((field) => state.unready.includes(field))
+  const pendingEnded = view.uploadsPending && !state.onTheWay
+  if (uploadFailed.length === view.uploadFailed.length && !pendingEnded) return view
+  return {
+    ...view,
+    uploadFailed,
+    ...(pendingEnded ? { notice: null, uploadsPending: false } : {}),
+  }
+}
+
+/** Whether nothing of the view is left to show */
+const isEmptyView = (view: PublishView) =>
+  view.problems.length === 0 && view.uploadFailed.length === 0 && view.notice === null
 
 /** What the confirmation says; kept from its opening until it has closed. */
 interface ConfirmWords {
@@ -237,6 +266,33 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
     }
   }, [store])
 
+  // The texts about images follow the uploads of their draft: each change of the draft or of its
+  // images is read, and what no longer holds goes, with nothing said. The next press checks again.
+  useEffect(() => {
+    const following = [...views]
+      .filter(([, view]) => view.uploadFailed.length > 0 || view.uploadsPending)
+      .map(([session]) => session)
+    const offs = following.flatMap((session) => {
+      const follow = () => {
+        setViews((current) => {
+          const view = current.get(session)
+          if (!view) return current
+          const next = followUploads(view, session.uploadState())
+          if (next === view) return current
+          const map = new Map(current)
+          if (isEmptyView(next)) map.delete(session)
+          else map.set(session, next)
+          return map
+        })
+      }
+      follow()
+      return [session.subscribe(follow), session.images?.subscribe(follow) ?? (() => undefined)]
+    })
+    return () => {
+      for (const off of offs) off()
+    }
+  }, [views])
+
   const setView = useCallback((session: DraftSession, view: PublishView) => {
     setViews((current) => new Map(current).set(session, view))
   }, [])
@@ -279,7 +335,7 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
 
   const show = useCallback(
     (session: DraftSession, outcome: PublishOutcome, notice?: string) => {
-      const announced = notice ?? publishNotice(outcome) ?? ''
+      const announced = notice ?? publishNotice(outcome, session.draftRef.current.type) ?? ''
       setAnnouncement(announced)
       if (outcome.kind === 'published') {
         // The draft is gone: so is its view.
@@ -305,6 +361,7 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
         setView(session, {
           ...EMPTY_VIEW,
           notice: announced,
+          uploadsPending: outcome.kind === 'uploads-pending',
           clearOnSave: outcome.kind === 'not-saved',
         })
       }
@@ -320,7 +377,8 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
         session,
         lock: () => locks.lock(session),
         unlock: () => locks.unlock(session),
-        localProblems: (draft) => localPublishProblems(draft, { spaces, spacesState: state }),
+        localProblems: (draft) =>
+          localPublishProblems(draft, { spaces, spacesState: state, images: session.images }),
         uploads,
         pauseSaving: (id) => store.pauseSaving(id),
         send: (input, signal) => client.post.publish.mutate(input, { signal }),
@@ -337,11 +395,13 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
           }
           // After the lock is released (runPublish releases it before it answers): the saved copy
           // replaces the session in place, which the lock would refuse.
-          void showLatestAfterPublishConflict(session, (id) => client.draft.get.query({ id })).then(
-            (shown) => {
-              show(session, outcome, shown ? PUBLISH_CONFLICT_LOADED : undefined)
-            },
-          )
+          void showLatestAfterPublishConflict(
+            session,
+            (id) => client.draft.get.query({ id }),
+            (id) => client.asset.listForDraft.query({ draftId: id }).then(listingOf),
+          ).then((shown) => {
+            show(session, outcome, shown ? PUBLISH_CONFLICT_LOADED : undefined)
+          })
         },
         (error: unknown) => {
           // A defect, not an answer: reported as an uncaught error would be, without the draft.
@@ -372,7 +432,11 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
       show(session, { kind: 'not-saved', why: 'stopped', stop: 'conflict' })
       return
     }
-    const problems = localPublishProblems(session.draftRef.current, { spaces, spacesState: state })
+    const problems = localPublishProblems(session.draftRef.current, {
+      spaces,
+      spacesState: state,
+      images: session.images,
+    })
     if (problems.length > 0) {
       show(session, { kind: 'refused', problems, local: true })
       return

@@ -284,6 +284,8 @@ async function loadedCopy(client: ReturnType<typeof createTRPCClient<AppRouter>>
     rewardsEnabled: draft.rewardsEnabled,
     coverAssetId: draft.coverAssetId,
     media: draft.media,
+    // Nothing here stores an image.
+    images: { images: [], complete: true },
   })
 }
 
@@ -316,7 +318,9 @@ test('the store: the new draft is created at an id it minted, then updated there
   })
 })
 
-test('the store: a draft with a cover and a gallery keeps both through a save', async ({ db }) => {
+test('the store: a draft with a cover and a gallery keeps both while their new uploads are not ready', async ({
+  db,
+}) => {
   const { client, transport } = await signIn(db)
   const authorId = state.session?.user.id
   if (!authorId) throw new Error('No author')
@@ -331,7 +335,12 @@ test('the store: a draft with a cover and a gallery keeps both through a save', 
 
   const store = realStore(transport)
   const session = store.open(draft.id, await loadedCopy(client, draft.id))
-  session.updateDraft({ title: 'Retitled', coverUrl: 'blob:local-cover', media: ['blob:local'] })
+  session.updateDraft({
+    title: 'Retitled',
+    // Until a new cover has finished uploading, the saved draft keeps the old one.
+    cover: { uploadId: 'up-cover', replaces: cover.id },
+    media: [{ assetId: image.id }, { uploadId: 'up-one' }],
+  })
   session.setContent(editorBody('New words'))
   await expect(store.flushAll()).resolves.toEqual({ ok: true })
 

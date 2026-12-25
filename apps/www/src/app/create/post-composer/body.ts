@@ -1,7 +1,9 @@
-import { type Descendant, KEYS, type TElement, type TImageElement, type Value } from 'platejs'
+import { type Descendant, KEYS, type TElement, type Value } from 'platejs'
 
+import { imageNodeOf } from '@/components/editor/image-ref'
 import { type DraftBody, draftBodyNodes } from '@/compositions/editor/draft-body'
-import { platePlainText } from '@/compositions/editor/draft-text'
+import { platePlainText, serializePlateBody } from '@/compositions/editor/draft-text'
+import type { ImageRef } from '@/lib/uploads/images'
 
 const EMPTY_POST_VALUE: Value = [{ type: 'p', children: [{ text: '' }] }]
 
@@ -31,47 +33,65 @@ function inlinesFrom(node: Descendant): Descendant[] {
   return node.children.flatMap((child) => inlinesFrom(child))
 }
 
-export function postParagraphValue(body: DraftBody): Value {
-  const parsed = draftBodyNodes(body)
-  if (!parsed) return EMPTY_POST_VALUE
-
-  let first: Value | null = null
-  for (const node of parsed) {
-    if (!isParagraph(node)) continue
-    const paragraph = [{ type: 'p', children: node.children }] as Value
-    first ??= paragraph
-    if (platePlainText(node).trim()) return paragraph
-  }
-
-  return first ?? EMPTY_POST_VALUE
-}
-
-export function articleBodyFromPost(body: DraftBody, media: string[]): string {
-  const paragraph = postParagraphValue(body)[0]
-  const images: TImageElement[] = media.map((url) => ({
-    type: KEYS.img,
-    url,
-    children: [{ text: '' }],
-  }))
-  const value: Value = [paragraph, ...images]
-  if (platePlainText(value).trim().length === 0 && images.length === 0) return ''
-  return JSON.stringify(value)
+/** The body's nodes, or `null` when it holds none: empty, or a string that is not a JSON array */
+function bodyNodes(body: DraftBody): Value | null {
+  const nodes = draftBodyNodes(body)
+  return nodes && nodes.length > 0 ? (nodes as Value) : null
 }
 
 /**
- * The post's body as the draft holds it: its one paragraph, as nodes. The children are the
- * editor's own (by reference): nothing is copied or serialised on a change of the text.
+ * Which node of the body the composer shows: the first paragraph with text, else the first
+ * paragraph; `-1` when the body has no paragraph. Read once, when the composer opens, so an edit
+ * that empties that paragraph never moves the composer onto another.
  */
-export function postBodyNodes(value: Value): Value {
-  const paragraph = value.find((node) => node.type === 'p')
-  return [{ type: 'p', children: paragraph?.children ?? [{ text: '' }] }]
+export function shownParagraphIndex(body: DraftBody): number {
+  const nodes = bodyNodes(body)
+  if (!nodes) return -1
+  let first = -1
+  for (const [index, node] of nodes.entries()) {
+    if (!isParagraph(node)) continue
+    if (first === -1) first = index
+    if (platePlainText(node).trim()) return index
+  }
+  return first
 }
 
-/** The post's body as JSON, `''` when it holds no text. For tests and one-off readers only. */
-export function serializePostBody(value: Value): string {
-  const stored = postBodyNodes(value)
-  if (platePlainText(stored).trim().length === 0) return ''
-  return JSON.stringify(stored)
+export function postParagraphValue(body: DraftBody): Value {
+  const node = bodyNodes(body)?.[shownParagraphIndex(body)]
+  if (!isParagraph(node)) return EMPTY_POST_VALUE
+  return [{ type: 'p', children: node.children }] as Value
+}
+
+/**
+ * The article's body from a post: every node of the body, in order and unchanged, then one image
+ * node per gallery reference. Nothing is dropped: the composer shows one paragraph, but the body
+ * may hold what an article put there.
+ */
+export function articleBodyFromPost(body: DraftBody, media: readonly ImageRef[]): string {
+  const nodes = bodyNodes(body) ?? EMPTY_POST_VALUE
+  return serializePlateBody([...nodes, ...media.map(imageNodeOf)])
+}
+
+/**
+ * The post's body as the draft holds it after the composer's edit: the paragraph it shows
+ * (`index`, from {@link shownParagraphIndex}) replaced by `value`'s, and every other node kept. A
+ * body with no paragraph gets it first. The children are the editor's own and the other nodes the
+ * body's (by reference): nothing is copied or serialised on a change of the text.
+ */
+export function postBodyNodes(value: Value, body: DraftBody, index: number): Value {
+  const paragraph = value.find((node) => node.type === 'p')
+  const edited = { type: 'p', children: paragraph?.children ?? [{ text: '' }] } as Value[number]
+  const nodes = bodyNodes(body)
+  if (!nodes || !isParagraph(nodes[index])) return nodes ? [edited, ...nodes] : [edited]
+  return nodes.map((node, at) => (at === index ? edited : node))
+}
+
+/**
+ * {@link postBodyNodes} as JSON, `''` when nothing is left: no text and no image. For tests and
+ * one-off readers only.
+ */
+export function serializePostBody(value: Value, body: DraftBody, index: number): string {
+  return serializePlateBody(postBodyNodes(value, body, index))
 }
 
 export function flattenPostFragment(fragment: Descendant[]): Descendant[] {
