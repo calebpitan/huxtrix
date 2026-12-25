@@ -408,6 +408,8 @@ export class DraftSession {
   private host: SessionHost
   private queue: DraftSaveQueue | null = null
   private writer: DraftCopyWriter | null = null
+  /** The host whose `copyWriter` made `writer` */
+  private writerHost: SessionHost | null = null
   private restoring: Restoring | null = null
   /** `pauseQueue` was called: a queue made meanwhile starts paused */
   private paused = false
@@ -436,19 +438,34 @@ export class DraftSession {
     return this.queue
   }
 
-  /** Moves the session to another store's host: see `DraftStore.open` on a handover. */
   /**
-   * Saves through `host` from now on. Its recovery copy is written by `host`'s writer too (its gates,
-   * its `held`), so a session taken over from the handover goes on writing for this store. The copy
-   * the old writer kept stays.
+   * Moves the session to another store's host (see `DraftStore.open` on a handover) and saves
+   * through it from now on. Its recovery copy is written by that host's writer too (see
+   * `bindWriter`), so a session taken over from the handover goes on writing for this store.
    */
   adoptHost(host: SessionHost) {
     if (this.host === host) return
     this.host = host
+    this.bindWriter()
+  }
+
+  /**
+   * Gives the session's queue a copy writer of its own host, if it has one of another (a session
+   * taken over from the handover). The host has none to give before saving is on: the takeover
+   * happens in render, and saving comes on in the layout's effect, which calls this again. Until
+   * then the old writer goes on (the earlier store's gates), so a change is never left with no
+   * writer while `onDevice` says it is copied. The old one hands its state over and goes; the
+   * copy it wrote stays.
+   */
+  bindWriter() {
+    if (this.writerHost === this.host) return
     const id = this.snapshot.draftId ?? this.queue?.id ?? null
     if (!this.queue || id === null) return
-    this.writer?.dispose({ keepCopy: true })
-    this.writer = host.copyWriter(this, id, false)
+    const next = this.host.copyWriter(this, id, false)
+    if (!next) return
+    this.writer?.handOver(next)
+    this.writer = next
+    this.writerHost = this.host
   }
 
   /**
@@ -599,6 +616,9 @@ export class DraftSession {
     this.queue = null
     this.writer?.dispose()
     this.writer = null
+    this.writerHost = null
+    // No writer for the next change until a new queue makes one.
+    this.setOnDevice(false)
   }
 
   /** The saved fields and the body as a save reads them. */
@@ -709,6 +729,7 @@ export class DraftSession {
     this.queue = queue
     this.unsubscribeQueue = queue.subscribe(this.handleQueueStatus)
     this.writer = this.host.copyWriter(this, id, draftId === null)
+    this.writerHost = this.writer ? this.host : null
     if (draftId === null) saving.onMinted?.(this, id)
     return queue
   }
@@ -835,8 +856,6 @@ export class DraftStore {
   private readonly recoveryReadListeners = new Set<() => void>()
   private readonly gates = new Map<string, CopyGate>()
   private readonly gateListeners = new Map<string, Set<() => void>>()
-  /** This store's name in the copies it writes */
-
   /**
    * `handover` holds the sessions an earlier store of this tab left with something unsaved (see
    * `disableSaving`); `open` and `get` take one over. Without it, the store has its own, empty.
@@ -1207,7 +1226,11 @@ export class DraftStore {
   enableSaving(saving: DraftSaving) {
     this.saving = saving
     // A copy restored before saving was on (the scope's render comes before the layout's effect).
-    for (const session of this.uniqueSessions()) session.startRestore()
+    for (const session of this.uniqueSessions()) {
+      // A session taken over in render, before saving was on, gets this store's writer now.
+      session.bindWriter()
+      session.startRestore()
+    }
   }
 
   /**

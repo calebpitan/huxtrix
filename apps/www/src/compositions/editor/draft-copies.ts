@@ -374,13 +374,14 @@ export interface DraftCopies {
   /** The copy of `draftId`, checked. A copy that fails the check, or is too old, is removed. */
   read(draftId: string): Promise<CopyRead>
   /**
-   * Stores `copy` unless the stored one is on a newer revision or of a newer version. A first copy
-   * of a draft may remove the account's oldest beyond `COPY_LIMIT`.
+   * Stores `copy` unless the stored one is on a newer revision or of a newer version. Each write
+   * then removes the account's oldest beyond `COPY_LIMIT`.
    *
    * `blind` (the page is being hidden): the put is issued at once, with no read before it and no
-   * trim, and the transaction committed, so it can finish before the page goes. The page knows the
-   * slot's base and version from its own read at load; what it gives up is another tab moving the
-   * slot to a newer base in that same second.
+   * trim, and the transaction committed, so it can finish before the page goes. What it gives up
+   * is a copy another page wrote since this page's last write (or its read): a newer base or
+   * version is replaced. The writer does not write blind after a `kept`. The account may hold one
+   * over `COPY_LIMIT` until its next ordinary write trims it.
    */
   write(copy: CopyWrite, options?: { blind?: boolean }): Promise<CopyWriteOutcome>
   /** Removes the copy of `draftId` if it holds `content` (the server now holds the same). */
@@ -479,12 +480,10 @@ export function createDraftCopies(options: {
           const base = storedBase(stored)
           if (base !== null && base > copy.baseRevision) return { kind: 'kept' }
           const writtenAt = stamped()
-          if (stored === undefined) {
-            const index = store.index(BY_ACCOUNT)
-            const count = await result(index.count(accountRange()))
-            if (count > COPY_LIMIT)
-              await deleteKeys(store, index, accountRange(), count - COPY_LIMIT)
-          }
+          // Every write, not only a first: a first copy written blind was not trimmed.
+          const index = store.index(BY_ACCOUNT)
+          const count = await result(index.count(accountRange()))
+          if (count > COPY_LIMIT) await deleteKeys(store, index, accountRange(), count - COPY_LIMIT)
           return { kind: 'written', writtenAt }
         },
         { kind: 'failed' },

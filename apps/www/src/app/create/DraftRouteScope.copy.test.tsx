@@ -13,6 +13,7 @@ import {
   useTextEditor,
 } from '@/compositions/editor/TextEditorProvider'
 import { type CopyBackend, createDraftCopies } from '@/compositions/editor/draft-copies'
+import { COPY_WRITE_INTERVAL_MS } from '@/compositions/editor/draft-copy-writer'
 import type { SaveRequest } from '@/compositions/editor/draft-save-queue'
 import { COPY_READ_BOUND_MS } from '@/compositions/editor/draft-store'
 import type { LoadedDraft } from '@/compositions/editor/loaded-draft'
@@ -46,6 +47,7 @@ beforeEach(() => {
   vi.stubGlobal('IDBKeyRange', IDBKeyRange)
   backend = { factory, keyRange: IDBKeyRange }
   mounts = 0
+  typed = 0
   drafts += 1
   STORED = `01JFR0WS${String(drafts).padStart(18, '0')}`
   setNavigation({ pathname: `/create/${STORED}` })
@@ -70,6 +72,8 @@ async function drain() {
 
 /** How many times a scope's children mounted, since the test began. */
 let mounts = 0
+/** How many times "Type more" was pressed, since the test began. */
+let typed = 0
 
 function DraftProbe() {
   const { draft, draftId, updateDraft } = useTextEditor()
@@ -80,12 +84,19 @@ function DraftProbe() {
   const handleType = () => {
     updateDraft({ title: 'Typed' })
   }
+  const handleTypeMore = () => {
+    typed += 1
+    updateDraft({ title: `More ${String(typed)}` })
+  }
   return (
     <>
       <output data-testid="draft">{`${draftId ?? 'new'}:${draft.title}`}</output>
       <output data-testid="read-only">{String(readOnly)}</output>
       <button type="button" onClick={handleType}>
         Type
+      </button>
+      <button type="button" onClick={handleTypeMore}>
+        Type more
       </button>
     </>
   )
@@ -99,6 +110,26 @@ function type() {
   act(() => {
     screen.getByRole('button', { name: 'Type' }).click()
   })
+}
+
+function typeMore() {
+  act(() => {
+    screen.getByRole('button', { name: 'Type more' }).click()
+  })
+}
+
+/** Runs the fake clock on, and what IndexedDB and React do meanwhile. */
+async function advance(ms: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms)
+  })
+  await drain()
+}
+
+async function storedTitles(): Promise<unknown[]> {
+  return ((await rawCopies(backend)) as { fields?: { title?: unknown } }[]).map(
+    (value) => value.fields?.title,
+  )
 }
 
 function renderScope(props: { loaded?: LoadedDraft; userId?: string }) {
@@ -433,5 +464,38 @@ describe('the new draft at its own address before its first save is answered (Q3
     expect(screen.getByTestId('draft')).toBe(shown)
     expect(shown.textContent).toBe('new:Never saved')
     expect(router.replace).not.toHaveBeenCalled()
+  })
+})
+
+describe('a session taken over from the handover (S3), in the app order', () => {
+  test('back into the create routes: the scope renders, then saving comes on, and the copy goes on being written', async () => {
+    const first = renderScope({ loaded: loadedAt(3) })
+    await drain()
+    enableSaving()
+    type()
+    await advance(COPY_WRITE_INTERVAL_MS)
+    expect(await storedTitles()).toEqual(['Typed'])
+    // The author leaves the create routes with the save not answered: the layout's effect ends.
+    act(() => {
+      heldStore().disableSaving(60_000)
+    })
+    first.unmount()
+
+    // Back: the scopes render (the read, the takeover), their effects run, then the layout's.
+    renderScope({ loaded: loadedAt(3) })
+    expect(drawn()).toBe(`${STORED}:Typed`)
+    enableSaving()
+    await drain()
+    expect(drawn()).toBe(`${STORED}:Typed`)
+
+    typeMore()
+    await advance(COPY_WRITE_INTERVAL_MS)
+    expect(await storedTitles()).toEqual(['More 1'])
+    typeMore()
+    act(() => {
+      heldStore().writeCopiesNow()
+    })
+    await drain()
+    expect(await storedTitles()).toEqual(['More 2'])
   })
 })

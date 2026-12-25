@@ -7,6 +7,9 @@
  *   that tells of it comes first, in the same task), so the copy holds that request (`pending`).
  * - Written at once when the page is hidden (`writeNow`), and again by the flush on hide when it
  *   makes a request: blind puts, issued in that task, so they can commit before the page goes.
+ *   What a blind put gives up is a copy another page wrote since this page's last write (or its
+ *   read, before it has written). After a write answered `kept` (the slot is on a newer base or
+ *   version) it does not write blind: it reads first, and keeps that copy again.
  * - Only while something is unsaved. Once the server holds what the editor holds, the copy is
  *   removed if it holds the same.
  * - Never before this page's own read of the draft's copy has finished (`CopyGates`): a copy this
@@ -78,6 +81,8 @@ export class DraftCopyWriter {
   /** The request the last write carried */
   private lastPending: SaveRequest | null = null
   private wroteOnce = false
+  /** The last write was answered `kept`: the slot holds a copy this page must not replace */
+  private keptLast = false
   /** Inside the hide handler's task: writes are blind (see `writeNow`) */
   private hiding = false
   private final = false
@@ -166,6 +171,20 @@ export class DraftCopyWriter {
   }
 
   /**
+   * Passes this writer's state to `next`, which writes the same session's copy from now on (a
+   * session taken over by another store), and goes. The copy stays. (No write is due then: the
+   * flush on leave made a request, and that status change wrote the copy.)
+   */
+  handOver(next: DraftCopyWriter): void {
+    next.lastPending = this.lastPending
+    next.wroteOnce = this.wroteOnce
+    next.keptLast = this.keptLast
+    next.final = this.final
+    next.keptAtStop = this.keptAtStop
+    this.dispose({ keepCopy: true })
+  }
+
+  /**
    * The session is let go of (the author left the create routes, or the draft was dropped). A copy
    * kept at a `draft-published` stop goes now: nothing will show it again.
    */
@@ -242,7 +261,8 @@ export class DraftCopyWriter {
     // Read now, in this task: the request about to leave is the one the copy holds.
     const pending = source.pending()
     this.lastPending = pending
-    const blind = this.hiding
+    // Not after a `kept`: that copy was written since this page's last write, and stays.
+    const blind = this.hiding && !this.keptLast
     this.whenFree(() => {
       void copies
         .write(
@@ -258,10 +278,12 @@ export class DraftCopyWriter {
         )
         .then((outcome) => {
           if (this.disposed || this.final) return
+          if (outcome.kind === 'kept') this.keptLast = true
           if (outcome.kind !== 'written') {
             source.setOnDevice(false)
             return
           }
+          this.keptLast = false
           if (source.status().unsaved) source.setOnDevice(true)
           if (!this.wroteOnce) {
             this.wroteOnce = true

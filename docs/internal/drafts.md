@@ -1026,11 +1026,15 @@ runs before the request leaves, in the same task, so the copy holds that request
 handlers (`writeCopiesNow`, then `flushAll`, in one task, never awaited), every write is blind: the
 put is issued in that task's microtasks with no read before it and the transaction committed
 (`commit()`), so it can finish when the page really goes, and the flush's own write holds the
-request it made. The read a blind write skips guards two rules this page knows already from its read
-at load (an older base never replaces a newer; a newer version's copy is left alone); what is given
-up is another tab moving the slot to a newer base in that same second. Nothing is written while
-nothing is unsaved. A draft never stored that holds nothing (typed, then emptied) has no copy. A
-copy on an older base revision never replaces one on a newer.
+request it made. The read a blind write skips guards two rules (an older base never replaces a
+newer; a newer version's copy is left alone). What a blind write gives up is any copy another page
+wrote since this page's last write, or since its read if it has not written yet: on hide, that copy
+is replaced, whatever its base or version. A page whose last write was answered `kept` (it found the
+slot on a newer base or version) does not write blind: it reads first and keeps that copy again. A
+blind write does not trim either; the account's next ordinary write does (every ordinary write
+removes the oldest beyond 25), so it may hold 26 until then. Nothing is written while nothing is
+unsaved. A draft never stored that holds nothing (typed, then emptied) has no copy. A copy on an
+older base revision never replaces one on a newer.
 
 **When it is removed.** Once the server holds the same text, if the copy holds that text. At the
 store's `drop()`, the one place delete (#74) and publish (#78) both end; publish waits for the
@@ -1078,8 +1082,12 @@ no row is handled by the same scope, with `loaded` undefined.
 module scope, as the handover is). A session holding changes of its own wins over a copy. If this
 page load wrote that copy (a session taken over from the handover, whose old store wrote it a moment
 before), the session supersedes it: the gate opens and it goes on writing. Another page's copy is
-left alone (the gate stays shut). A taken-over session writes through the new store's writer
-(`adoptHost`).
+left alone (the gate stays shut). A taken-over session writes through the new store's writer and
+gates (`adoptHost`, `bindWriter`). In the app the takeover happens in render, before the layout's
+effect turns saving on, and the new store has no writer to give then: the old writer goes on until
+`enableSaving` binds the new one, which takes its state over (whether its last write was `kept`). So
+a change never waits with no writer while the header says "Saved on this device"; a session whose
+queue is disposed has no writer and the word goes.
 
 **The restore** (`DraftStore.takeRecovery`, then `DraftSession.prepareRestore` and `startRestore`).
 In render, the session takes the copy's fields over the server's and the copy's body, on the copy's

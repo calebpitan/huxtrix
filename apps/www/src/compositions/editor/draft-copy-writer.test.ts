@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { copyWrite, memoryCopyBackend, putRawCopy, rawCopies } from '../../../test/draft-copies'
 import { bodyOf, createFakeSaving } from '../../../test/draft-saving'
 import {
+  COPY_LIMIT,
   COPY_VERSION,
   type CopyBackend,
   type CopyRead,
@@ -603,5 +604,162 @@ describe('a session of this page load (S3)', () => {
     second.writeCopiesNow()
     await advance(COPY_WRITE_INTERVAL_MS)
     expect(titlesOf(await storedValues(backend))).toEqual(['Another tab'])
+  })
+
+  test('taken over in the app order (render, then saving on): typed text reaches the copy, and a hide writes it', async () => {
+    const backend = memoryCopyBackend()
+    const handover = new Map()
+    const copies = createDraftCopies({ backend, userId: USER, now: () => Date.now() })
+    const first = new DraftStore({ copies, handover })
+    first.enableSaving(createFakeSaving().saving)
+    first.readRecovery(STORED)
+    await drain()
+    const session = first.open(STORED, copyOf('Stored', 3))
+    session.updateDraft({ title: 'Before leaving' })
+    await advance(COPY_WRITE_INTERVAL_MS)
+    expect(session.getSnapshot().onDevice).toBe(true)
+    first.disableSaving(SAVE_AFTER_LEAVE_MS)
+
+    // The scopes render first (the read, the takeover); the layout's effect turns saving on.
+    const second = new DraftStore({ copies, handover })
+    const source = { revision: 3, read: () => copyOf('Stored', 3) }
+    second.readRecovery(STORED)
+    const taken = second.open(STORED, source)
+    expect(taken).toBe(session)
+    second.claim(taken)
+    second.enableSaving(createFakeSaving().saving)
+    await drain()
+    expect(second.takeRecovery(STORED, source)).toBe('none')
+    expect(second.recoveryGateOf(STORED)).toBe('free')
+
+    taken.updateDraft({ title: 'After coming back' })
+    await advance(COPY_WRITE_INTERVAL_MS)
+    expect(titlesOf(await storedValues(backend))).toEqual(['After coming back'])
+    expect(taken.getSnapshot().onDevice).toBe(true)
+
+    taken.updateDraft({ title: 'Then hidden' })
+    second.writeCopiesNow()
+    await drain()
+    expect(titlesOf(await storedValues(backend))).toEqual(['Then hidden'])
+  })
+
+  test('taken over before saving is on: a change meanwhile still has a writer (the old one), and "on this device" is true', async () => {
+    const backend = memoryCopyBackend()
+    const handover = new Map()
+    const copies = createDraftCopies({ backend, userId: USER, now: () => Date.now() })
+    const first = new DraftStore({ copies, handover })
+    first.enableSaving(createFakeSaving().saving)
+    first.readRecovery(STORED)
+    await drain()
+    const session = first.open(STORED, copyOf('Stored', 3))
+    session.updateDraft({ title: 'Before leaving' })
+    await advance(COPY_WRITE_INTERVAL_MS)
+    first.disableSaving(SAVE_AFTER_LEAVE_MS)
+
+    const second = new DraftStore({ copies, handover })
+    const taken = second.open(STORED, { revision: 3, read: () => copyOf('Stored', 3) })
+    taken.updateDraft({ title: 'Before saving is on' })
+    await advance(COPY_WRITE_INTERVAL_MS)
+    expect(titlesOf(await storedValues(backend))).toEqual(['Before saving is on'])
+    expect(taken.getSnapshot().onDevice).toBe(true)
+  })
+
+  test('taken over in the app order, another tab having written meanwhile: the new store gate governs it', async () => {
+    const backend = memoryCopyBackend()
+    const handover = new Map()
+    const copies = createDraftCopies({ backend, userId: USER, now: () => Date.now() })
+    const first = new DraftStore({ copies, handover })
+    first.enableSaving(createFakeSaving().saving)
+    first.readRecovery(STORED)
+    await drain()
+    const session = first.open(STORED, copyOf('Stored', 3))
+    session.updateDraft({ title: 'Before leaving' })
+    await advance(COPY_WRITE_INTERVAL_MS)
+    first.disableSaving(SAVE_AFTER_LEAVE_MS)
+    await drain()
+    await createDraftCopies({ backend, userId: USER }).write(
+      copyWrite(STORED, {
+        baseRevision: 3,
+        writer: 'another-tab',
+        fields: { ...copyWrite(STORED).fields, title: 'Another tab' },
+      }),
+    )
+
+    const second = new DraftStore({ copies, handover })
+    const source = { revision: 3, read: () => copyOf('Stored', 3) }
+    second.readRecovery(STORED)
+    const taken = second.open(STORED, source)
+    second.claim(taken)
+    second.enableSaving(createFakeSaving().saving)
+    await drain()
+    expect(second.takeRecovery(STORED, source)).toBe('none')
+    expect(second.recoveryGateOf(STORED)).toBe('blocked')
+
+    taken.updateDraft({ title: 'After coming back' })
+    await advance(COPY_WRITE_INTERVAL_MS)
+    second.writeCopiesNow()
+    await drain()
+    expect(titlesOf(await storedValues(backend))).toEqual(['Another tab'])
+  })
+})
+
+describe('what a blind write gives up (T2, T4)', () => {
+  test('a page told "kept" (the slot is on a newer base) and then hidden reads first: the newer copy stays', async () => {
+    const backend = memoryCopyBackend()
+    const newer = storeOn(backend)
+    const older = storeOn(backend)
+    const onNewer = await openStored(newer.store, 4)
+    const onOlder = await openStored(older.store, 3)
+    onNewer.updateDraft({ title: 'Newer tab' })
+    await advance(COPY_WRITE_INTERVAL_MS)
+    onOlder.updateDraft({ title: 'Older tab' })
+    await advance(COPY_WRITE_INTERVAL_MS)
+    expect(onOlder.getSnapshot().onDevice).toBe(false)
+
+    older.store.writeCopiesNow()
+    await drain()
+    const stored = await storedValues(backend)
+    expect(stored.map((value) => [titlesOf([value])[0], value.baseRevision])).toEqual([
+      ['Newer tab', 4],
+    ])
+    expect(onOlder.getSnapshot().onDevice).toBe(false)
+  })
+
+  test('a newer version written after this page read the slot: kept by the ordinary write, and by the hide', async () => {
+    const backend = memoryCopyBackend()
+    const { store } = storeOn(backend)
+    const session = await openStored(store)
+    session.updateDraft({ title: 'Typed here' })
+    await advance(COPY_WRITE_INTERVAL_MS)
+    await putRawCopy(backend, { v: COPY_VERSION + 1, userId: USER, draftId: STORED, future: true })
+    session.updateDraft({ title: 'Typed here, more' })
+    await advance(COPY_WRITE_INTERVAL_MS)
+    expect((await storedValues(backend)).map((value) => value.v)).toEqual([COPY_VERSION + 1])
+
+    store.writeCopiesNow()
+    await drain()
+    expect((await storedValues(backend)).map((value) => value.v)).toEqual([COPY_VERSION + 1])
+    expect(session.getSnapshot().onDevice).toBe(false)
+  })
+
+  test('a first copy written blind over the limit is trimmed by the next ordinary write', async () => {
+    const backend = memoryCopyBackend()
+    const seed = createDraftCopies({ backend, userId: USER, now: () => Date.now() })
+    for (let n = 0; n < COPY_LIMIT; n++) {
+      await seed.write(copyWrite(`01JFWR1TE000000000000001${String(n).padStart(2, '0')}`))
+      await advance(5)
+    }
+    const { store } = storeOn(backend)
+    const session = await openStored(store)
+    session.updateDraft({ title: 'Twenty-sixth' })
+    store.writeCopiesNow()
+    await drain()
+    expect(await storedValues(backend)).toHaveLength(COPY_LIMIT + 1)
+
+    session.updateDraft({ title: 'Twenty-sixth, more' })
+    await advance(COPY_WRITE_INTERVAL_MS)
+    const stored = await storedValues(backend)
+    expect(stored).toHaveLength(COPY_LIMIT)
+    expect(titlesOf(stored)).toContain('Twenty-sixth, more')
   })
 })
