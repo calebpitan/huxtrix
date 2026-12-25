@@ -2,26 +2,15 @@
  * Text measures shared by the editor in the browser and the API on the server, so a counter on
  * screen and a check at publish cannot disagree. Each walks its input without recursion.
  */
+import { INLINE_TYPES } from './body/schema'
 
 /** The most characters (grapheme clusters, as {@link graphemeCount} counts them) of a short post. */
 export const POST_GRAPHEME_LIMIT = 280
 
 const BLOCK_BREAK = Symbol('block break')
 
-/**
- * The element types that sit inside a line of text. Every other element is a block. A link is the
- * one the short post composer writes: without this list a link made the paragraph's children count
- * as blocks, and each link added two newlines to the composer's count.
- */
-export const INLINE_ELEMENT_TYPES: ReadonlySet<string> = new Set([
-  'a',
-  'inline_equation',
-  'date',
-  'mention',
-])
-
 function isBlockElement(value: unknown): boolean {
-  return isRecord(value) && typeof value.type === 'string' && !INLINE_ELEMENT_TYPES.has(value.type)
+  return isRecord(value) && typeof value.type === 'string' && !INLINE_TYPES.has(value.type)
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -30,7 +19,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /**
  * The text of a Plate value or node: a leaf's `text`, an element's children in order. The members
- * of an array that holds a block (an element whose type is not in {@link INLINE_ELEMENT_TYPES})
+ * of an array that holds a block (an element whose type is not one of the body table's inline types)
  * are joined with a newline; inline children are joined with nothing. A value that is neither a
  * node nor an array is `''`.
  */

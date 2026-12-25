@@ -12,6 +12,7 @@ import {
   READABLE_MAX_DEPTH,
   READABLE_MAX_NODES,
 } from './limits'
+import { INLINE_TYPES, LIST_TYPES } from './schema'
 import {
   READABLE_MARKS,
   type ReadableBlock,
@@ -71,9 +72,6 @@ function childrenOf(node: Rec): unknown[] {
   return Array.isArray(node.children) ? node.children : []
 }
 
-/** Types that sit inside a line of text. */
-const INLINE_TYPES = new Set(['a', 'inline_equation', 'date', 'mention'])
-const LIST_TYPES = new Set(['ul', 'ol', 'taskList'])
 const HEADINGS: Record<string, 'h1' | 'h2' | 'h3'> = {
   h1: 'h1',
   h2: 'h2',
