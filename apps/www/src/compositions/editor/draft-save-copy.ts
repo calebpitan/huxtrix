@@ -5,7 +5,7 @@
  */
 import { DRAFT_BODY_MAX_BYTES, DRAFT_LIMIT } from '@hux/content'
 
-import type { DraftSavePhase, StopReason } from './draft-save-queue'
+import { type DraftSavePhase, type StopReason, isFinalStop } from './draft-save-queue'
 
 /**
  * A byte limit as an author reads it, in decimal units: 1,000,000 is `1 MB`, 64,000 is `64 KB`, and
@@ -118,29 +118,60 @@ export const STOP_REASON_COPY: Readonly<Record<StopReason, SaveAlertCopy>> = {
   },
 }
 
-/** The alert below `lg`, where there is no header label, while a save is retried. */
+/** The alert while a save is retried. */
 export const FAILED_COPY: SaveAlertCopy = {
   message: 'Could not save. Trying again…',
   action: 'try-again',
 }
 
-/** The alert below `lg` while the browser is offline with changes unsaved. */
+/** The alert while the browser is offline with changes unsaved. */
 export const OFFLINE_COPY: SaveAlertCopy = {
   message: "You're offline. Changes will be saved when you're back online.",
   action: null,
 }
 
-/** The alert for a phase, or `null` when the phase shows none at this width. */
+/** The alert for a phase, at every width, or `null` when the phase shows none. */
 export function saveAlertCopy(
   phase: DraftSavePhase,
   reason: StopReason | undefined,
-  { narrow }: { narrow: boolean },
+  { onDevice = false }: { onDevice?: boolean } = {},
 ): SaveAlertCopy | null {
   if (phase === 'stopped' && reason) return STOP_REASON_COPY[reason]
-  if (!narrow) return null
-  if (phase === 'failed') return FAILED_COPY
-  if (phase === 'offline') return OFFLINE_COPY
+  if (phase === 'failed') return onDevice ? FAILED_ON_DEVICE_COPY : FAILED_COPY
+  if (phase === 'offline') return onDevice ? OFFLINE_ON_DEVICE_COPY : OFFLINE_COPY
   return null
+}
+
+/**
+ * The status word while a save cannot reach the server and the browser holds the latest text in
+ * its recovery copy (#73). The ticket's open question: the word can change here alone.
+ */
+export const ON_DEVICE_WORD = 'Saved on this device'
+
+/** The alert while failing, with the recovery copy written. */
+export const FAILED_ON_DEVICE_COPY: SaveAlertCopy = {
+  message: `${ON_DEVICE_WORD}. Trying to save…`,
+  action: 'try-again',
+}
+
+/** The alert while offline, with the recovery copy written. */
+export const OFFLINE_ON_DEVICE_COPY: SaveAlertCopy = {
+  message: `${ON_DEVICE_WORD}. It will be saved when you're back online.`,
+  action: null,
+}
+
+/**
+ * Whether the label reads `ON_DEVICE_WORD`: failing, offline or stopped (not for good) while the
+ * browser holds the latest text. `waiting` and `saving` keep their words, so nothing flickers.
+ */
+export function showsOnDevice(
+  status: { phase: DraftSavePhase; reason?: StopReason },
+  onDevice: boolean,
+): boolean {
+  if (!onDevice) return false
+  if (status.phase === 'failed' || status.phase === 'offline') return true
+  // After a final stop the label stays as it is, copy or not.
+  return status.phase === 'stopped' && !isFinalStop(status)
 }
 
 export const TRY_AGAIN_LABEL = 'Try again'
@@ -156,6 +187,26 @@ export const LEAVE_DIALOG_COPY = {
   tryAgain: TRY_AGAIN_LABEL,
   leave: 'Leave anyway',
 } as const
+
+/**
+ * The same dialog when every draft at risk has its recovery copy written (#73): only the save is
+ * at risk. The owner may change the words.
+ */
+export const LEAVE_ON_DEVICE_DIALOG_COPY = {
+  title: `${ON_DEVICE_WORD} only`,
+  description:
+    "These changes haven't reached your account yet. Try again, or leave: they'll be saved the next time you open this draft in this browser.",
+  stillFailing: LEAVE_DIALOG_COPY.stillFailing,
+  tryAgain: TRY_AGAIN_LABEL,
+  leave: 'Leave',
+} as const
+
+/** The leave dialog's words: the on-device ones only when every draft at risk is copied. */
+export function leaveDialogCopy(
+  allOnDevice: boolean,
+): typeof LEAVE_DIALOG_COPY | typeof LEAVE_ON_DEVICE_DIALOG_COPY {
+  return allOnDevice ? LEAVE_ON_DEVICE_DIALOG_COPY : LEAVE_DIALOG_COPY
+}
 
 /** The leave dialog when an image would be lost: Try again cannot save a picture, so it has none */
 export const LEAVE_IMAGES_DIALOG_COPY = {

@@ -3,7 +3,10 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { useNavigationGuard } from 'next-navigation-guard'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
-import { LEAVE_DIALOG_COPY } from '@/compositions/editor/draft-save-copy'
+import {
+  LEAVE_DIALOG_COPY,
+  LEAVE_ON_DEVICE_DIALOG_COPY,
+} from '@/compositions/editor/draft-save-copy'
 import { SAVE_DELAY_MS } from '@/compositions/editor/draft-save-queue'
 
 import { bodyOf, createFakeSaving } from '../../../test/draft-saving'
@@ -161,4 +164,63 @@ test('the dialog: when Try again fails it says so and stays; Leave anyway lets g
 
   fireEvent.click(screen.getByRole('button', { name: LEAVE_DIALOG_COPY.leave }))
   expect(guardState.accept).toHaveBeenCalledOnce()
+})
+
+/** Opens the prompt, as the package does once the guard has asked. */
+function present(context: ReturnType<typeof renderGuard>) {
+  guardState.active = true
+  context.view.rerender(
+    <EditorTestProvider draftId={ID} draft={{ title: 'Stored' }}>
+      <StoreProbe />
+      <CreateNavigationGuard />
+    </EditorTestProvider>,
+  )
+  return screen.getByRole('dialog')
+}
+
+test('the dialog, every draft at risk copied on this device (#73): it says so, and Leave lets go', async () => {
+  const context = renderGuard()
+  await failASave(context)
+  act(() => {
+    context.store.get(ID)?.setOnDevice(true)
+  })
+  expect(context.asks('/')).toBe(true)
+
+  const dialog = present(context)
+  expect(screen.getByRole('dialog', { name: LEAVE_ON_DEVICE_DIALOG_COPY.title })).toBe(dialog)
+  expect(LEAVE_ON_DEVICE_DIALOG_COPY.title).toBe('Saved on this device only')
+  expect(dialog.textContent).toContain(LEAVE_ON_DEVICE_DIALOG_COPY.description)
+  expect(dialog.textContent).not.toContain(LEAVE_DIALOG_COPY.description)
+  expect(screen.getByRole('button', { name: LEAVE_ON_DEVICE_DIALOG_COPY.tryAgain })).toBeDefined()
+  expect(screen.queryByRole('button', { name: LEAVE_DIALOG_COPY.leave })).toBeNull()
+
+  fireEvent.click(screen.getByRole('button', { name: LEAVE_ON_DEVICE_DIALOG_COPY.leave }))
+  expect(guardState.accept).toHaveBeenCalledOnce()
+})
+
+test('the dialog, the draft at risk not copied: the words it had', async () => {
+  const context = renderGuard()
+  await failASave(context)
+  const dialog = present(context)
+  expect(screen.getByRole('dialog', { name: LEAVE_DIALOG_COPY.title })).toBe(dialog)
+  expect(dialog.textContent).toContain(LEAVE_DIALOG_COPY.description)
+  expect(screen.getByRole('button', { name: LEAVE_DIALOG_COPY.leave })).toBeDefined()
+})
+
+test('the dialog, two drafts at risk and only one copied: the words it had', async () => {
+  const context = renderGuard()
+  await failASave(context)
+  context.store.open(OTHER).updateDraft({ title: 'Another draft' })
+  await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+  const other = context.calls.find((call) => call.request.id === OTHER)
+  if (!other) throw new Error('expected the other draft’s save')
+  await other.answer({ kind: 'refused', reason: 'draft-space-not-found' })
+  expect(context.store.get(OTHER)?.leaveRisk('navigate')).toBe(true)
+  act(() => {
+    context.store.get(ID)?.setOnDevice(true)
+  })
+
+  const dialog = present(context)
+  expect(screen.getByRole('dialog', { name: LEAVE_DIALOG_COPY.title })).toBe(dialog)
+  expect(dialog.textContent).toContain(LEAVE_DIALOG_COPY.description)
 })

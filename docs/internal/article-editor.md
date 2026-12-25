@@ -459,18 +459,18 @@ inside the draft, so `/create/publish` does not ask.
 
 ## Limits
 
-There is no `localStorage` save; saving is described in [Drafts](drafts.md). The cover and the
-body's images are saved once their uploads are ready; until a new cover has finished uploading, the
-saved draft keeps the old one. A new draft's images ask for its first save and wait for it. There is
-no alt text and no caption. Image in the menus does nothing in a draft that cannot take images. A
-single picture does not open the viewer. The grip on a group moves only the first picture. Cell drag
-reorders within the group. Tables, toggles, callouts, columns, a table of contents, embeds, dates,
-and AI are not offered. Post does not show the format pill. The short-post composer is documented in
-[Short post](short-post.md). The publish step is documented in [Publish](publish.md). Space
-guidelines and Joined are not membership records. The panel is hidden below `xl`, and there is no
-bottom sheet. On `/create` the phone bar has Cancel and Next, or Cancel and Post, and leaves out the
-mode choice, the word count, Preview, and Save draft. On `/create/publish` it is Back and Publish.
-The format pill does not dock above the keyboard.
+There is no `localStorage` save; saving, and the recovery copy this browser keeps, are described in
+[Drafts](drafts.md). The cover and the body's images are saved once their uploads are ready; until a
+new cover has finished uploading, the saved draft keeps the old one. A new draft's images ask for
+its first save and wait for it. There is no alt text and no caption. Image in the menus does nothing
+in a draft that cannot take images. A single picture does not open the viewer. The grip on a group
+moves only the first picture. Cell drag reorders within the group. Tables, toggles, callouts,
+columns, a table of contents, embeds, dates, and AI are not offered. Post does not show the format
+pill. The short-post composer is documented in [Short post](short-post.md). The publish step is
+documented in [Publish](publish.md). Space guidelines and Joined are not membership records. The
+panel is hidden below `xl`, and there is no bottom sheet. On `/create` the phone bar has Cancel and
+Next, or Cancel and Post, and leaves out the mode choice, the word count, Preview, and Save draft.
+On `/create/publish` it is Back and Publish. The format pill does not dock above the keyboard.
 
 The sign-in check runs when a request loads the page or a navigation enters `/create` from outside
 it. Next does not render a layout again when the visitor moves between the routes under it, so a

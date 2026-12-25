@@ -23,7 +23,7 @@ export interface CreateLayoutProps {
 export default async function CreateLayout({ children, sidebar, appbar }: CreateLayoutProps) {
   // Runs on a full load and when a navigation enters /create, not on navigation between the routes
   // under it.
-  await requireSignIn()
+  const userId = await requireSignIn()
   // Each read stands alone: a failed one is `null`, and the browser asks for that list itself.
   const [spaces, drafts] = await Promise.all([prefetchSpaces(), prefetchDrafts()])
   // The time the rows' "Edited …" is worded against in this HTML and in the hydration render.
@@ -33,7 +33,8 @@ export default async function CreateLayout({ children, sidebar, appbar }: Create
     <HydrationBoundary state={spaces}>
       <HydrationBoundary state={drafts}>
         <RenderClock renderedAt={renderedAt}>
-          <TextEditorProvider>
+          {/* Keyed by the account: another account's drafts and copies are never this one's. */}
+          <TextEditorProvider key={userId} userId={userId}>
             <CreatePlateController>
               <PublishRequestProvider>
                 <DraftAutosave />

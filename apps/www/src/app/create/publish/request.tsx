@@ -372,6 +372,7 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
           localPublishProblems(draft, { spaces, spacesState: state, images: session.images }),
         uploads,
         pauseSaving: (id) => store.pauseSaving(id),
+        copyRemoved: (id) => store.whenCopyRemoved(id),
         send: (input, signal) => client.post.publish.mutate(input, { signal }),
         published: (id, answer) => {
           markDraftPublished(id, Links.post({ username: answer.username, ...answer.post }))

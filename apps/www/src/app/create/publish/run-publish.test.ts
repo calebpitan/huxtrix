@@ -95,6 +95,30 @@ test('in order: the lock, the check, the uploads, the last save, the pause, then
   expect(isLocked()).toBe(true)
 })
 
+test('the recovery copy is removed before the page is told of the post (#73)', async () => {
+  let removed: () => void = () => undefined
+  const { deps, log } = setup({
+    copyRemoved: vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          removed = () => {
+            log.push('copy removed')
+            resolve()
+          }
+        }),
+    ),
+  })
+
+  const running = runPublish(deps)
+  await vi.waitFor(() => {
+    expect(log).toContain('drop')
+  })
+  expect(log).not.toContain('published')
+  removed()
+  await running
+  expect(log.slice(-3)).toEqual(['drop', 'copy removed', 'published'])
+})
+
 test('the last save waits its own timeout', async () => {
   const { deps, flush } = setup()
   await runPublish(deps)

@@ -8,8 +8,8 @@ import * as AppDialog from '@/components/dialog/app-dialog'
 import { Button } from '@/components/ui/button'
 import { useDraftStore } from '@/compositions/editor/TextEditorProvider'
 import {
-  LEAVE_DIALOG_COPY,
   LEAVE_IMAGES_DIALOG_COPY,
+  leaveDialogCopy,
   leaveImagesCopy,
 } from '@/compositions/editor/draft-save-copy'
 import type { ImageLeaveRisk } from '@/compositions/editor/live-images'
@@ -39,9 +39,15 @@ function staysInCreate(to: string) {
  *   (`leaveRisk('navigate')`). Otherwise the guard lets go, and the layout's unmount flushes every
  *   draft.
  *
- * An image a draft shows that is not ready is at risk either way (`DraftStore.imageLeaveRisk`):
- * leaving cancels one on its way, and one that failed was never added. The dialog then says so and
- * offers Keep editing and Leave: Try again cannot save a picture.
+ * The dialog's words, chosen as it opens, in this order:
+ *
+ * 1. An image a draft shows that is not ready (`DraftStore.imageLeaveRisk`): leaving cancels one on
+ *    its way, and one that failed was never added. The dialog says so and offers Keep editing and
+ *    Leave: Try again cannot save a picture. Also when every text is copied on the device: no copy
+ *    holds an image that has not finished uploading.
+ * 2. Every session at risk has its recovery copy written (`DraftStore.leaveRiskOnDevice`, #73):
+ *    "Saved on this device only", with Try again and Leave.
+ * 3. Otherwise: "Unsaved changes will be lost", with Try again and Leave anyway.
  */
 export function CreateNavigationGuard() {
   const store = useDraftStore()
@@ -69,13 +75,21 @@ export function CreateNavigationGuard() {
   const dialogType = ready && breakpoint !== 'base' ? 'float' : 'swipe'
 
   // What was at risk when the dialog opened: its words follow it.
-  const [risk, setRisk] = useState<{ images: ImageLeaveRisk; saves: boolean } | null>(null)
+  const [risk, setRisk] = useState<{
+    images: ImageLeaveRisk
+    saves: boolean
+    onDevice: boolean
+  } | null>(null)
 
   if (guard.active !== isPresented) {
     setIsPresented(guard.active)
     setStillFailing(false)
     if (guard.active) {
-      setRisk({ images: store.imageLeaveRisk(), saves: store.saveLeaveRisk('navigate') })
+      setRisk({
+        images: store.imageLeaveRisk(),
+        saves: store.saveLeaveRisk('navigate'),
+        onDevice: store.leaveRiskOnDevice(),
+      })
     }
   }
 
@@ -110,9 +124,8 @@ export function CreateNavigationGuard() {
   }
 
   const images = risk && risk.images.uploading + risk.images.failed > 0 ? risk.images : null
-  const copy = images
-    ? leaveImagesCopy({ ...images, saves: risk?.saves ?? false })
-    : LEAVE_DIALOG_COPY
+  const saves = leaveDialogCopy(risk?.onDevice ?? false)
+  const copy = images ? leaveImagesCopy({ ...images, saves: risk?.saves ?? false }) : saves
 
   return (
     <AppDialog.Root
@@ -128,7 +141,7 @@ export function CreateNavigationGuard() {
       <div className={cn('flex flex-col gap-4 sm:gap-6', { 'mb-5': dialogType === 'swipe' })}>
         {stillFailing && (
           <p role="alert" className="text-destructive text-sm">
-            {LEAVE_DIALOG_COPY.stillFailing}
+            {saves.stillFailing}
           </p>
         )}
         {images ? (
@@ -142,11 +155,11 @@ export function CreateNavigationGuard() {
             disabled={saving}
             onClick={() => void handleTryAgain()}
           >
-            {LEAVE_DIALOG_COPY.tryAgain}
+            {saves.tryAgain}
           </Button>
         )}
         <Button className="text-red-500" size="lg" variant="secondary" onClick={handleLeave}>
-          {images ? LEAVE_IMAGES_DIALOG_COPY.leave : LEAVE_DIALOG_COPY.leave}
+          {images ? LEAVE_IMAGES_DIALOG_COPY.leave : saves.leave}
         </Button>
       </div>
     </AppDialog.Root>

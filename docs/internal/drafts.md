@@ -888,6 +888,15 @@ when work would be lost, in any of the layout's drafts:
   address, and an image removed do not count. The dialog's words then come from `leaveImagesCopy`
   (`draft-save-copy.ts`), read when it opens, and it offers Keep editing and Leave: Try again cannot
   save a picture. See [Image uploads](uploads.md).
+- The dialog's words, read once as it opens, are one of three, in this order. (1) An image at risk:
+  `leaveImagesCopy`, Keep editing and Leave, also when every session's text is copied on the device,
+  since no recovery copy holds an image that has not finished uploading. (2) No image at risk, and
+  every session at risk has its recovery copy written (`store.leaveRiskOnDevice()`: each one's
+  `onDevice`): only the save is at risk, and `leaveDialogCopy(true)` gives
+  `LEAVE_ON_DEVICE_DIALOG_COPY` ("Saved on this device only", Try again, Leave). (3) Otherwise
+  `LEAVE_DIALOG_COPY` ("Unsaved changes will be lost", Try again, Leave anyway); a session whose
+  copy is not written (no store, a failed or kept write, a text too large) keeps these words, also
+  when another session is copied.
 - Otherwise the guard lets go and the layout unmounts. `store.disableSaving` then sends each unsaved
   draft at once, keeps its retries with the queue's backoff for at most `SAVE_AFTER_LEAVE_MS` (60
   s), and drops it; a settled queue is dropped at once. Nothing tells the author how those end: they
@@ -901,12 +910,12 @@ the next visit of the tab reads, through `decideCopy`. A save marks the record u
 revision it was built on, so a later page waits for a newer copy even when the page that sent it
 never recorded the draft's load.
 
-| The flush                                 | Asked first? | Left for the next visit                      | What the next visit does                                                                     |
-| ----------------------------------------- | ------------ | -------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| sent and answered                         | no           | nothing: the record holds the new revision   | loads the copy at once                                                                       |
-| sent, the page gone before the answer     | no           | the record, unsettled at the base revision   | reads again (three times, at most 3 s) until a newer copy holds the save, then loads it      |
-| too large for keepalive (sent without it) | yes          | the same as above; the page going cancels it | reads again, then loads the stored copy and resets the record: the edit is lost (#73's case) |
-| offline                                   | yes          | nothing was sent; the record is as it was    | loads the stored copy at once: the edit is lost (#73's case)                                 |
+| The flush                                 | Asked first? | Left for the next visit                      | What the next visit does                                                                |
+| ----------------------------------------- | ------------ | -------------------------------------------- | --------------------------------------------------------------------------------------- |
+| sent and answered                         | no           | nothing: the record holds the new revision   | loads the copy at once                                                                  |
+| sent, the page gone before the answer     | no           | the record, unsettled at the base revision   | reads again (three times, at most 3 s) until a newer copy holds the save, then loads it |
+| too large for keepalive (sent without it) | yes          | the same as above; the page going cancels it | reads again, then restores the recovery copy, which holds the edit and its request      |
+| offline                                   | yes          | nothing was sent; the record is as it was    | restores the recovery copy, which holds the edit                                        |
 
 All four are pinned in `draft-store.saving.test.ts` ("how the flush on closing the tab ends"); the
 fallback without keepalive in `draft-save-transport.test.ts`.
@@ -950,17 +959,23 @@ any other way the queue becomes clean without a confirmed save) clears it, and t
 `saving`.
 
 **One live region.** [`SaveAnnouncer`](../../apps/www/src/app/create/SaveAnnouncer.tsx), a hidden
-`role="status"` beside the notice, says the notice's narrow message once when saving runs into
-trouble (failed and offline count as one), once for a stop, and `SAVED_AGAIN_ANNOUNCEMENT` the first
-time the phase is `saved` after trouble, also when the trouble cleared a moment before (a retry
-saved while a newer change waited). Typing, a save that works, and a retry say nothing. The status
-lines and the notice are not live regions, and the notice stays the same node from the first failure
-until a save succeeds. [`SaveAlert`](../../apps/www/src/app/create/SaveAlert.tsx), under both
-headers, says why saving stopped at every width, with Try again for a stop the author can lift, a
-Sign in link (new tab) when signed out, and, for a published draft, a link to the draft's address,
-which the server answers with the post. Below `lg`, where the header is hidden, it also says a
-failed or an offline save (hidden by CSS from `lg` up, so the server renders the same). The app bar,
-the primary button, Preview and Back to editing link to `useDraftPaths()`.
+`role="status"` beside the notice, says the notice's message once when saving runs into trouble
+(failed and offline count as one), once for a stop, and `SAVED_AGAIN_ANNOUNCEMENT` the first time
+the phase is `saved` after trouble, also when the trouble cleared a moment before (a retry saved
+while a newer change waited). Typing, a save that works, and a retry say nothing. The status lines
+and the notice are not live regions, and the notice stays the same node from the first failure until
+a save succeeds. [`SaveAlert`](../../apps/www/src/app/create/SaveAlert.tsx), under both headers,
+says why saving stopped at every width, with Try again for a stop the author can lift, a Sign in
+link (new tab) when signed out, and, for a published draft, a link to the draft's address, which the
+server answers with the post. It also says a failed or an offline save, with Try again for a failed
+one, at every width: this notice is where the state is read. Below `lg` the header is hidden; from
+`lg` up its line ([`DraftStatus`](../../apps/www/src/app/create/draft-status.tsx)) has the state
+phrase and the counts as two parts on one row that wraps out of sight (`flex-wrap` at one line's
+height, the rest clipped), so the counts give way first and a phrase that does not fit whole is not
+drawn, never cut. Between 1024 and 1440 px the header bar leaves the line little or no room. A short
+post's header line is one word and stays as it was. (From `lg` up the page scrolls and the notice
+with it; #72 moves the notices into the part of the page that stays in view.) The app bar, the
+primary button, Preview and Back to editing link to `useDraftPaths()`.
 
 **Storing a draft before an upload (#76).** `session.ensureStored({ signal })` resolves with
 `{ id, revision }` at once for a draft the server holds. Otherwise it asks the queue for a first
@@ -1009,6 +1024,157 @@ within the 60 s), `save-status.test.tsx` (the header words, the alert, the addre
 created at its minted id, a draft with a cover and a gallery keeping both, and the stops for a
 deleted and a published draft.
 
+### Recovery copy
+
+The browser keeps a copy of a draft's unsaved text (#73), so a reload, a crash, or a save that never
+got through loses nothing the page had typed. `draft-copies.ts` stores the copies,
+`draft-copy-writer.ts` writes them for each session, and `DraftRouteScope` reads them back.
+
+**Where.** IndexedDB, database `hux-drafts`, store `copies`, keyed by `[userId, draftId]`. The value
+is `{ v, userId, draftId, baseRevision, writtenAt, writer, fields, bodyJson, pendingJson }`. The
+body is the save's own projection (`toSavedBody`), and `pendingJson` is the request in flight or
+waiting to be sent again, frozen as the queue holds it. The module uses the IndexedDB API directly:
+one readwrite transaction per call, and `commit()` where the browser has it. A browser without
+IndexedDB, or one that refuses it (some private windows), has no copies, and every call answers
+"none" or "failed".
+
+**One account.** The layout passes the signed-in user's id, and `TextEditorProvider` is keyed by it,
+so a store and its copies belong to one account. A read checks the stored `userId` and `draftId`
+again (`parseCopy`): a read through IndexedDB asks by that key, so it guards only a record filed
+under a key it does not match (tested on `parseCopy` itself). Another account's copies are never
+shown to this one and never removed by it. `clearCopies(userId)` is there for a sign-out control
+(none exists yet). The 30-day prune runs on every account's copies, by their age alone.
+
+**Checked on read.** The fields are checked with one zod schema per field of `SAVED_FIELDS`
+(`FIELD_SCHEMAS`). A field missing from a copy keeps the server's value, so a new saved field costs
+one schema line: #76's `coverAssetId` and `media` add two. The body must open (`isOpenableBody`) and
+fit the save's limits, and the request is checked the same way, for this draft. A copy that fails
+any check is removed. A copy with a `v` higher than this code knows is not used, not removed and not
+replaced.
+
+**The images.** A copy holds what a save writes, read through #76's projection (`saved-images.ts`,
+the same `readSaved` a save uses): `coverAssetId` and `media` are asset ids of ready images only,
+and the body's image nodes are `{ type, id, assetId, children }`. An upload still on its way, failed
+or canceled is left out as a save leaves it out: the cover keeps the one it replaces (or none), the
+gallery goes without it, and the body drops its node. So no upload id is in a copy, in its fields,
+its body or its request: an upload id names a file in this page's memory, which the next page load
+does not have, and only the server's asset can be drawn and saved there. Both fields are checked as
+the server's raw input is (`ID`s, at most `MEDIA_LIMIT` pictures). A restore brings them back as
+stored references (`{ assetId }`), as `copyFromLoaded` makes them, and the session's `stored` stays
+the server's, so the save sends what differs. Drawing them is #76's (`SessionImages.resolve` against
+the listing that came with the draft): `stored` is drawn, `unknown` (a cut listing, or none) is kept
+and saved. An id the complete listing lacks (`missing`: deleted, or never this draft's) is left out
+at the restore (`restoredDraft`): a save writes any `{ assetId }` as the server's own, so writing it
+would be refused (`draft-image-not-usable`) and stop the restore's save. Row 5 holds for the images
+too: the restore saves on the copy's base, so a newer cover from another device meets the conflict,
+never a blind write.
+
+**When it is written.** At most once a second while the author types, and about a second after the
+last change. At once when the queue has a new request to send: the status change that announces it
+runs before the request leaves, in the same task, so the copy holds that request. In the hide
+handlers (`writeCopiesNow`, then `flushAll`, in one task, never awaited), every write is blind: the
+put is issued in that task's microtasks with no read before it and the transaction committed
+(`commit()`), so it can finish when the page really goes, and the flush's own write holds the
+request it made. The read a blind write skips guards two rules (an older base never replaces a
+newer; a newer version's copy is left alone). What a blind write gives up is any copy another page
+wrote since this page's last write, or since its read if it has not written yet: on hide, that copy
+is replaced, whatever its base or version. A page whose last write was answered `kept` (it found the
+slot on a newer base or version) does not write blind: it reads first and keeps that copy again. A
+blind write does not trim either; the account's next ordinary write does (every ordinary write
+removes the oldest beyond 25), so it may hold 26 until then. Nothing is written while nothing is
+unsaved. A draft never stored that holds nothing (typed, then emptied) has no copy. A copy on an
+older base revision never replaces one on a newer.
+
+**When it is removed.** Once the server holds the same text, if the copy holds that text. At the
+store's `drop()`, the one place delete (#74) and publish (#78) both end; publish waits for the
+removal (`whenCopyRemoved`, at most `COPY_REMOVAL_WAIT_MS`) before the page leaves for the post. A
+writer whose session the store no longer holds writes nothing, so a late callback cannot bring the
+copy back. At a `draft-not-found` stop. A `draft-published` stop (the draft was published from
+another tab while this one still had it open) is the exception. The words typed here before the stop
+was known exist only here, so they are written at once and the copy stays while this page holds the
+session; it goes when the author leaves. The post's address redirects on the server (a cold open of
+`/create/<id>` and of `/create/<id>/publish` both land on the post), so no later page restores that
+copy, and the 30-day prune takes it if the tab dies first. Copies older than 30 days go at each
+mount of the create layout, and an account keeps its 25 newest.
+
+**A copy this page has not read is never overwritten.** The writer neither writes nor removes a
+draft's copy until this page's own read of it has finished (`CopyGates`). A draft whose id was
+minted on this page needs no read. A usable copy that answers after the 1 s bound
+(`COPY_READ_BOUND_MS`) is left for the next load: this page writes no copy of that draft, and the
+label never says "Saved on this device" for it.
+
+**The read.** `StoredDraftRouteScope` starts it on its first render, alongside the editor's chunk.
+The server and the hydrating render have no copy. Until the read answers or the bound passes, the
+server's copy stays drawn and read-only: the session's `awaitingRecovery` makes `updateDraft` drop
+every change, and `useDraftReadOnly` makes the editors and the publish controls read-only (not on
+the hydrating render, which matches the server). A session holding changes of its own is never held
+so. With no copy, nothing is drawn again: the scope's children mount once, and the draft is editable
+after two awaited IndexedDB steps (open, then get; one where the page has opened the database
+already). With a copy restored, the scope is drawn again with the copy's text. `/create/<id>` with
+no row is handled by the same scope, with `loaded` undefined.
+
+| #   | The browser holds                                                 | The server holds       | Result                                                                                                |
+| --- | ----------------------------------------------------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------- |
+| 1   | no usable copy (none, invalid, another account's, past the bound) | anything               | as without copies (the record and its wait)                                                           |
+| 2   | a copy at base B, nothing pending                                 | the row at B           | restored and saved at B                                                                               |
+| 3   | a copy at B with a request R                                      | the row at B           | R is sent again first, with its save id                                                               |
+| 4   | a copy at B with R                                                | B+1, written by R      | the resend is answered `saved` (a repeated save id); no conflict                                      |
+| 5   | a copy at B                                                       | moved on by others     | the save stops on a conflict; #72's dialog; its "use the saved version" calls `discardRecoveryCopy()` |
+| 6   | a copy holding the server's text                                  | anything               | the copy is removed, the server's copy loads, the record resets                                       |
+| 7   | a copy at base 0                                                  | no row                 | restored as a new draft at that id                                                                    |
+| 8   | a copy at base 1 or more                                          | no row                 | deleted elsewhere: the copy is removed                                                                |
+| 9   | anything                                                          | published              | the server redirects to the post                                                                      |
+| 10  | dropped in this tab                                               | (deleted or published) | the copy is removed at `drop()`                                                                       |
+| 11  | a session in memory with changes of its own                       | anything               | drawn at once; another page's copy is left as it is, this page load's is superseded                   |
+
+**Row 11 and the page load.** Copies carry their writer: one name per page load (`PAGE_WRITER`,
+module scope, as the handover is). A session holding changes of its own wins over a copy. If this
+page load wrote that copy (a session taken over from the handover, whose old store wrote it a moment
+before), the session supersedes it: the gate opens and it goes on writing. Another page's copy is
+left alone (the gate stays shut). A taken-over session writes through the new store's writer and
+gates (`adoptHost`, `bindWriter`). In the app the takeover happens in render, before the layout's
+effect turns saving on, and the new store has no writer to give then: the old writer goes on until
+`enableSaving` binds the new one, which takes its state over (whether its last write was `kept`). So
+a change never waits with no writer while the header says "Saved on this device"; a session whose
+queue is disposed has no writer and the word goes.
+
+**Row 5 and the saved version.** A copy on an older base than the server's restores on every load
+and stops on the conflict again, until the author settles it in #72's dialog. When they choose the
+saved version, the session takes the server's text and the status goes to saved; `removeIfHolds`
+would then leave the copy, which holds other text, for the next load to restore. So that choice
+calls `session.discardRecoveryCopy()`: through the writer and the gate it removes the copy whatever
+it holds, turns `onDevice` off, and leaves the writer ready, so the next change writes a copy again.
+Nothing calls it before #72 is in.
+
+**The restore** (`DraftStore.takeRecovery`, then `DraftSession.prepareRestore` and `startRestore`).
+In render, the session takes the copy's fields over the server's and the copy's body, on the copy's
+base revision, without notifying anyone; the scope draws a new `DraftScope` keyed by the restore. An
+effect then builds the queue on that base, with the copy's request to send again first (the queue's
+`resend`), marks every saved field changed, and flushes. If saving is not on yet, `enableSaving`
+starts it. The server decides from there: saved, a repeat of the earlier page's own save, or a
+conflict.
+
+**A new draft's address.** A new draft takes its address, `/create/<id>`, at its first stored copy
+(`onFirstCopy`), so a reload finds the copy there before its first save is answered, or if it never
+is. Its scope shows it at that address while the id is still only minted.
+
+**The label.** "Saved on this device" (`ON_DEVICE_WORD`), with no dot, while the save is failing,
+offline or stopped (not for good) and the session's `onDevice` is true: the copy was written and the
+writer keeps up. It stays through keystrokes (the copy is then at most a second behind, the
+mechanism's own tolerance) and goes when a write fails or is kept, when the text is too large to
+copy, or when the server holds the text. The notice has its own words for failing and offline with a
+copy. The announcer says it once per trouble episode. After a final stop (`draft-published`,
+`draft-not-found`) the label stays as it was, copy or not.
+
+Tests: `draft-copies.test.ts` (the module, on fake-indexeddb), `draft-copy-writer.test.ts` (when it
+writes and removes, the gates, two tabs, the drop on both paths, a published-elsewhere stop),
+`DraftRouteScope.copy.test.tsx` (rows 1 to 8 and 11, the account, the new draft's address),
+`draft-copy-images.test.ts` (no upload id in a copy; a restored cover and gallery drawn, a missing
+id left out, an unknown one kept, the copy's base kept over a newer cover),
+`navigation-guard.images.test.tsx` (an image at risk keeps its words when the text is copied),
+`DraftAutosave.test.tsx` (the address at the first copy), `run-publish.test.ts` (the removal before
+the page leaves), `draft-save-queue.test.ts` (`resend`) and `save-status.test.tsx` (the label).
+
 ### What may leave the server
 
 Each entity's doc comment lists it. In short: a draft goes to its author only, without `lastSaveId`,
@@ -1034,6 +1200,24 @@ constraint's name.
 - `repositories/scope.test.ts`, `post.test.ts`, `asset.test.ts`, and `entities/*.test.ts`.
 
 ## Decisions
+
+- The recovery copy (#73) is in IndexedDB, not `localStorage`: a body can be large, writes do not
+  block the page, and a write and a removal are ordered transactions. The module uses the API
+  directly; `idb-keyval` was not added, since only its request-to-promise helper would have been
+  used.
+
+- A copy found decides over the tab's revision record: it holds more than the record knows (the text
+  and the request in flight). It is restored on its own base revision, so the server's revision
+  check and its once-only save id decide between "it landed", "it did not" and "someone else wrote".
+
+- A copy this page has not read is never written over or removed, however long the read takes.
+  Losing the page's own newest keystrokes to a slow read is safer than losing another page's copy.
+
+- Copies are kept per account and never shown to another (no removal at sign-out yet); the prune is
+  by age, for every account.
+
+- A stale tab stopped at `draft-published` keeps its copy while the page is open: its late words
+  exist nowhere else. No later load restores it, because the address redirects to the post.
 
 - A save id is checked only when the write found a stale base, not as part of the write's condition.
   Refusing a reused id on the current base would answer `saved` to a client that wrongly reused it
@@ -1133,9 +1317,9 @@ constraint's name.
   shows a draft as the author left it, from memory.
 - After the author leaves the create routes in the app, an unsaved draft is sent at once and retried
   with the queue's backoff for at most 60 s (`SAVE_AFTER_LEAVE_MS`), then dropped. Nobody is told
-  how that ends: the author is on another page. A save that still fails is lost from the page; this
-  is the case the recovery copy (#73) is for. The leave prompt asks first only when the queue
-  already cannot send (failed, offline, or stopped).
+  how that ends: the author is on another page. A save that still fails is kept in the recovery copy
+  (see "Recovery copy"), and the next load of the draft restores it. The leave prompt asks first
+  only when the queue already cannot send (failed, offline, or stopped).
 - Every request sent with `keepalive` shares a 64 KiB budget per page, measured as the bytes on the
   wire. A request over it is sent without keepalive, and a tab closed while it is in flight cancels
   it: so closing the tab asks when the pending requests of all drafts together are over the budget.
@@ -1156,8 +1340,20 @@ constraint's name.
   moves it to `/create/<id>`.
 - A change made in the last seconds before leaving goes out after the leave and is retried for
   `SAVE_AFTER_LEAVE_MS` (a minute). If nothing gets through it is dropped: no prompt opened, because
-  nothing had failed yet, and a new draft in that state is in nobody's list. The recovery copy (#73)
-  is the remedy.
+  nothing had failed yet, and a new draft in that state is in nobody's list. Its recovery copy holds
+  it, at the address the draft took at its first copy, in this browser only.
+- The recovery copy is one slot per draft and account. With two tabs on one draft, the tab on the
+  newer revision holds the copy, and the other tab's unsaved text is only in its memory until it
+  writes again or is hidden.
+- A copy can hold the body twice, as the text and inside the request it froze, so the worst case per
+  account is about twice 25 bodies.
+- If the write on hide did not commit and the keepalive save landed, the next load shows the copy,
+  its save conflicts, and the dialog shows the saved copy slightly ahead. Nothing is lost.
+- A draft deleted on another device is gone here too, with anything typed here that had not been
+  saved: its copy is removed when the server holds no row.
+- The copy is per browser and per account. It holds no uploads: an image added and not yet uploaded
+  (or failed) is not in it, and after a restore the author adds it again. The leave prompt names
+  such an image with #76's words, also when the text is copied.
 - The handover and the Back rule depend on the create layout unmounting when the author leaves the
   create routes: `disableSaving` runs in its cleanup. With `cacheComponents` (React Activity keeping
   the layout hidden instead of unmounting it) the layout would stay mounted and saving would not be
