@@ -192,6 +192,20 @@ non-empty. Routes under `/create` stay inside the draft, so `/create/publish` do
   cannot show. They are removed, not registered: each is a later feature, and Date waits for #55,
   which needs the body table. `editor-menus.test.tsx` holds the rule, so an entry added without its
   plugin fails there.
+- **The divider shortcut is the app's own rule.** Typing `---` or `___` on an empty line makes a
+  divider on the third character, with an empty text and the cursor on the line after it, the same
+  node as the insert menu's Divider. Plate's `HorizontalRuleRules` sets the type without deleting
+  what was typed, so the divider kept `--` as hidden text that was saved and publish refuses, and
+  its `___` fired only on a following space. `dividerRule` in
+  [`basic-blocks-kit.tsx`](../../apps/www/src/components/editor/plugins/basic-blocks-kit.tsx)
+  deletes the typed characters first. It fires only in a paragraph that is a direct child of the
+  editor: a divider stands between top-level blocks, and in a code line (front matter and diffs
+  start with `---`), a list item, a quote, or a heading the characters stay as typed. Plate's rule
+  had no such check: it turned a heading into a divider, put one inside a quote, and swallowed the
+  characters in a list item or a code line. The typing and the rule are separate undo steps, so one
+  undo right after the divider gives back the paragraph with the first two characters.
+  [`basic-blocks-kit.test.tsx`](../../apps/www/src/components/editor/plugins/basic-blocks-kit.test.tsx)
+  types each case a character at a time.
 - **The menus share one transform module.** The slash menu used `transforms.ts`, written for the
   indent lists of `@platejs/list`, while the editor registers `@platejs/list-classic`. Its lists
   were paragraphs with `indent` and `listStyleType`, drawn without a bullet, number, or checkbox,
