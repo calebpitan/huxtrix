@@ -135,7 +135,10 @@ Plate's static renderer. Equations go through `katexHtml`
 ### Every budget is paid per view
 
 Nothing about a drawn post is cached in this release: each page view reduces the stored body and
-draws it again. The budgets in `packages/content/src/body/limits.ts` bound that cost.
+draws it again. The budgets in `packages/content/src/body/limits.ts` bound that cost. They are sized
+so that one view stays cheap, and `readableBody` (`packages/content/src/body/readable.ts`) is the
+one function that reduces a stored body to what is drawn, so its result is what a cache would hold
+(follow-up: “chore: draw a published post's body once and serve it from a cache”).
 
 - Drawing costs about 38 µs and 190 bytes of HTML a node. `READABLE_MAX_NODES` is 5,000: about 0.26
   s and 1 MB of HTML. At 20,000 nodes it was 0.8 s and 3.9 MB. A real 10,000-word article is about
@@ -161,11 +164,38 @@ draws it again. The budgets in `packages/content/src/body/limits.ts` bound that 
   At the old budgets (20,000 a block, 50,000 a post) one `arduino` post took 4.5 s to colour. At the
   new ones the worst post found costs about 0.4 s. No test asserts on elapsed time.
 
+### Not built in the first release
+
+- **Editing a published post.** `drafts.post_id` (a foreign key to `posts`, set null when the post
+  goes) is there for the draft an edit would be. Nothing writes it yet: the draft entity strips it
+  from a save (`packages/trpc/src/entities/draft.ts`). An edit keeps the slug (see Decisions)
+  (follow-up: “feat: edit a published post”).
+- **Version history and revert.** A post is one row, so version 1 of every post can be backfilled
+  from `posts`. It should ship together with editing (follow-up: “feat: keep a published post's
+  versions and revert to one”).
+- **Search.** `posts.body_text` is written at publish
+  (`packages/trpc/src/usecases/post/publish.ts`), so an index can be backfilled. There is no index
+  or search column yet (follow-up: “feat: search published posts”).
+- **Unpublishing and deleting a post.** `posts.deleted_at` exists and the read rule already leaves a
+  deleted post out. A deleted post leaves its draft and frees its images (`fk_drafts_post_id_posts`
+  and `fk_assets_post_id_posts` are set null). Nothing in the app sets `deleted_at` (follow-up:
+  “feat: unpublish or delete a published post”).
+- **Export, feeds, and email.** HTML is what the post page draws from the stored JSON with Plate's
+  static renderer, and `body_text` is the plain text. Markdown would need `@platejs/markdown`, which
+  is not a dependency (follow-up: “feat: export a post and send new posts by feed and email”).
+- **The designed post page.** The page is the simple one described above (follow-up: “feat: the
+  designed post page”).
+- **Posts on the home feed and on a profile.** A post is read through one module,
+  `packages/trpc/src/services/post/query.ts`, which reads one post; a list query is the part still
+  to build. The home feed still shows sample cards (follow-up: “feat: list published posts on the
+  home feed and on a profile”).
+
 ### Other limits
 
 - The username is exact case and has no `@`, as on the profile page: `/Ada/<slug>` and
-  `/@ada/<slug>` are the profile 404. A case-insensitive lookup with a redirect, for both routes, is
-  a follow-up.
+  `/@ada/<slug>` are the profile 404. Profile and post pages share one author lookup (#77), which is
+  where a case-insensitive lookup and a redirect to the canonical address would go (follow-up:
+  “feat: open a profile or post address in any letter case or with a leading @”).
 - The date is the UTC calendar day, so it can be a day off for a reader near midnight.
 - The space is shown as text: there is no space page yet. Tags are text too.
 - With no image storage configured (local development), every image is drawn as unavailable.
