@@ -2,22 +2,10 @@
 // the list rules and the text substitutions that also listen for `-` and `_` are present.
 import { type Value } from 'platejs'
 import { type PlateEditor, createPlateEditor } from 'platejs/react'
-import { describe, expect, test, vi } from 'vitest'
+import { describe, expect, test } from 'vitest'
 
 import { insertMenuGroups } from '@/components/ui/insert-toolbar-classic-button'
 import { ArticleEditorKit } from '@/compositions/editor/ArticleEditor'
-
-// @platejs/math imports KaTeX's stylesheet, which Node cannot load; nothing here needs math.
-vi.mock('@/components/editor/plugins/math-kit', () => ({ MathKit: [] }))
-vi.mock('@platejs/math', () => ({
-  insertEquation: vi.fn(),
-  insertInlineEquation: vi.fn(),
-  getEquationHtml: vi.fn(() => ''),
-}))
-vi.mock('@platejs/math/react', () => ({
-  useEquationElement: vi.fn(),
-  useEquationInput: vi.fn(() => ({ props: {} })),
-}))
 
 const text = (value = '') => [{ text: value }]
 const paragraph = (value = '') => ({ type: 'p', children: text(value) })

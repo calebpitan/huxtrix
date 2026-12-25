@@ -296,3 +296,52 @@ describe('AssetRepository.lockUsableForDraft', () => {
     expect(await repo.lockUsableForDraft([], owner.id, draft.id)).toEqual([])
   })
 })
+
+describe('AssetRepository.statusesForDraft', () => {
+  test("answers the status of the owner's images of this draft on no post, and nothing else", async ({
+    tx,
+  }) => {
+    const owner = await insertUser(tx)
+    const draft = await insertDraft(tx, owner.id)
+    const otherDraft = await insertDraft(tx, owner.id)
+    const stranger = await insertUser(tx)
+    const post = await insertPost(tx, owner.id)
+    const ready = { status: 'ready' as const, key: `i/${ulid()}.png`, width: 4, height: 3 }
+
+    const pending = await insertAsset(tx, owner.id, { draftId: draft.id })
+    const usable = await insertAsset(tx, owner.id, { ...ready, draftId: draft.id })
+    const refused = await insertAsset(tx, owner.id, {
+      draftId: draft.id,
+      status: 'refused',
+      refusalReason: 'asset-too-large',
+    })
+    const elsewhere = await insertAsset(tx, owner.id, {
+      ...ready,
+      key: `i/${ulid()}.png`,
+      draftId: otherDraft.id,
+    })
+    const attached = await insertAsset(tx, owner.id, {
+      ...ready,
+      key: `i/${ulid()}.png`,
+      draftId: draft.id,
+      postId: post.id,
+    })
+    const theirs = await insertAsset(tx, stranger.id, { ...ready, key: `i/${ulid()}.png` })
+    const ids = [pending, usable, refused, elsewhere, attached, theirs].map((asset) => asset.id)
+
+    const statuses = await new AssetRepository(tx).statusesForDraft(
+      [...ids, ulid()],
+      owner.id,
+      draft.id,
+    )
+
+    expect(Object.fromEntries(statuses)).toEqual({
+      [pending.id]: 'pending',
+      [usable.id]: 'ready',
+      [refused.id]: 'refused',
+    })
+    expect(await new AssetRepository(tx).statusesForDraft([], owner.id, draft.id)).toEqual(
+      new Map(),
+    )
+  })
+})

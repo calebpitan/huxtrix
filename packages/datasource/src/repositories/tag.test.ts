@@ -5,7 +5,7 @@ import { describe, expect } from 'vitest'
 import { test } from '../../test/database'
 import { CHECK_VIOLATION, UNIQUE_VIOLATION, expectRefused } from '../../test/errors'
 import { sql } from '../drizzle'
-import { TAG_SLUG_MAX_LENGTH, TagModel } from '../schema'
+import { TAG_SLUG_MAX_LENGTH, TagModel, ulid } from '../schema'
 import { insertTag, insertTags } from '../testing'
 import { TagRepository } from './tag'
 
@@ -186,5 +186,45 @@ describe('the suggest query on 5,000 tags', () => {
     } finally {
       connection.release()
     }
+  })
+})
+
+describe('TagRepository.ensure', () => {
+  const fresh = () => `zensure-${ulid().toLowerCase()}`
+
+  test('makes the missing tags and answers every one in the order given', async ({ tx }) => {
+    const [kept] = await insertTags(tx, [{ slug: fresh() }])
+    const [a, b] = [fresh(), fresh()]
+    const repo = new TagRepository(tx)
+
+    const tags = await repo.ensure([b, kept!.slug, a])
+
+    expect(slugsOf(tags)).toEqual([b, kept!.slug, a])
+    expect(tags[1]!.id).toBe(kept!.id)
+    expect(tags.map((tag) => tag.name)).toEqual([b, kept!.slug, a])
+    expect(slugsOf(await repo.ensure([a, b]))).toEqual([a, b])
+    const [row] = await tx.execute<{ n: number }>(
+      sql`SELECT count(*)::int AS n FROM tags WHERE slug IN (${a}, ${b})`,
+    )
+    expect(row?.n).toBe(2)
+  })
+
+  test('reuses a soft-deleted tag as it is', async ({ tx }) => {
+    const deletedAt = new Date('2026-01-01T00:00:00Z')
+    const [gone] = await insertTags(tx, [{ slug: fresh(), deletedAt }])
+
+    const [tag] = await new TagRepository(tx).ensure([gone!.slug])
+
+    expect(tag).toMatchObject({ id: gone!.id, slug: gone!.slug })
+    const [row] = await tx.execute<{ deleted: boolean }>(
+      sql`SELECT deleted_at = ${deletedAt.toISOString()}::timestamptz AS deleted FROM tags WHERE id = ${gone!.id}`,
+    )
+    expect(row?.deleted).toBe(true)
+  })
+
+  test('a repeated slug is one tag, and no slugs is no statement', async ({ tx }) => {
+    const a = fresh()
+    expect(slugsOf(await new TagRepository(tx).ensure([a, a]))).toEqual([a])
+    expect(await new TagRepository(tx).ensure([])).toEqual([])
   })
 })

@@ -92,6 +92,29 @@ export class PostRepository<S extends DatabaseSession> {
     return PostEntityMapper.from(row)
   }
 
+  /**
+   * For publish: writes a post, or writes nothing and answers undefined when the author already
+   * has an article with this slug. Only that conflict yields (`ON CONFLICT (author_id, slug) WHERE
+   * slug IS NOT NULL DO NOTHING`, inferring the partial `uq_posts_author_id_slug`); any other
+   * refusal, such as a second post for the draft, raises as {@link create} does. A short post has
+   * no slug, so it never yields.
+   */
+  async createUnlessSlugTaken(values: PostCreateInput): Promise<PostEntity | undefined> {
+    const [row] = await this.createUnlessSlugTakenQuery(values).returning()
+    return row ? PostEntityMapper.from(row) : undefined
+  }
+
+  /** The insert {@link createUnlessSlugTaken} sends, without its returning list, for a test. */
+  createUnlessSlugTakenQuery(values: PostCreateInput) {
+    return this.#session
+      .insert(posts)
+      .values(values)
+      .onConflictDoNothing({
+        target: [posts.authorId, posts.slug],
+        where: sql`${posts.slug} IS NOT NULL`,
+      })
+  }
+
   /** The published post with this id, or undefined. */
   async find(id: string): Promise<PostEntity | undefined> {
     const [row] = await this.#session

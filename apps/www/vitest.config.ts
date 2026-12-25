@@ -34,6 +34,8 @@ export default defineConfig({
         include: ['src/**/*.test.tsx'],
         setupFiles: [path('./test/setup-dom.ts')],
         alias,
+        // The editor walk loads the real math kit, and @platejs/math imports KaTeX's stylesheet.
+        inlineDeps: [/@platejs\/math/],
       }),
     ],
   },

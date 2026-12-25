@@ -12,7 +12,7 @@ import z from 'zod'
 import { cleanText, codePointLength } from './sanitize'
 
 /** The largest revision Postgres's int4 column holds; a base above it is refused as input. */
-const REVISION_MAX = 2_147_483_647
+export const REVISION_MAX = 2_147_483_647
 
 /** The longest raw tag the input reads; `normalizeTag` cuts it to its own limit after. */
 const RAW_TAG_MAX_LENGTH = 200

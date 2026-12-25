@@ -210,13 +210,16 @@ query.
 ### Publish
 
 `lockForPublish(id, authorId, revision)` reads the author's draft at exactly that revision with
-`SELECT ... FOR UPDATE`. Publish (#77, #78) runs, in one transaction:
+`SELECT ... FOR UPDATE`. Publish (#77, #78) runs, in one transaction; [Publish](publish.md) has the
+rules and the answers:
 
-1. `PostRepository.findByDraftId(authorId, draftId)`: a post exists, so this is a retry; return it.
-2. `DraftRepository.lockForPublish(id, authorId, revision)`: undefined means the draft moved on or
-   is gone; look for the post once more, and answer stale if there is none.
-3. `PostRepository.create(values)`.
-4. The tags, then `PostTagRepository.replaceForPost(postId, tagIds)`.
+1. `DraftRepository.lockForPublish(id, authorId, revision)`: undefined means the draft moved on, is
+   gone, or was published; the author's draft is a conflict, a post found by
+   `PostRepository.findByDraftId(authorId, draftId)` is the answer, and anything else is not found.
+2. The checks, the body's images included; `AssetRepository.statusesForDraft` locks the owner's
+   images of the draft `FOR SHARE`.
+3. `PostRepository.createUnlessSlugTaken(values)`.
+4. `TagRepository.ensure(slugs)`, then `PostTagRepository.replaceForPost(postId, tagIds)`.
 5. `AssetRepository.attachToPost({ postId, ownerId, draftId, assetIds })`, with the ids found by
    walking the body, plus `cover_asset_id` and `media`. It marks only the owner's assets that are
    `ready`, were uploaded for this draft, and are attached to no post yet, and returns the ids it
@@ -1057,8 +1060,6 @@ constraint's name.
   from a URL its author shared.
 - `findByDraftId` also finds a soft-deleted post, so after the author deletes the post the draft id
   still answers `published` and a save on it `draft-published`.
-- Image nodes inside a body are not checked at save. Only the cover and the gallery are; publish
-  (#78) checks the body's images.
 - A soft-deleted space is accepted at save (the foreign key holds) and refused at publish.
 - The per-author cap is soft: two first saves at 199 drafts in parallel can both pass. The overshoot
   is bounded by the author's own concurrency.
@@ -1072,8 +1073,8 @@ constraint's name.
   `detail` is `Failing row contains (...)`, the whole row. The procedures (#69) log the constraint
   name only.
 - `ck_posts_article_has_title` counts ASCII whitespace only. A title of no-break spaces passes the
-  database; `schema/post/model.test.ts` records it. The publish procedure (#77) must trim Unicode
-  whitespace before the write.
+  database; `schema/post/model.test.ts` records it. `post.publish` trims Unicode whitespace before
+  the write.
 - A first save costs one extra indexed read for the published-draft check.
 - A deleted draft comes back when another tab's first save (base 0) of its id is still unanswered as
   the delete commits: that save is an insert, and the id is free again. This tab pauses its own

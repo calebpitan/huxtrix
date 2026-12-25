@@ -36,6 +36,11 @@ export interface HuxProjectOptions {
   setupFiles?: string[]
   /** Aliases tried before the shared ones */
   alias?: Alias[]
+  /**
+   * Dependencies Vitest transforms instead of handing to Node: one that imports a stylesheet, which
+   * Node cannot load, such as `@platejs/math` importing KaTeX's CSS.
+   */
+  inlineDeps?: (string | RegExp)[]
 }
 
 /**
@@ -49,6 +54,7 @@ export function defineHuxProject(options: HuxProjectOptions): UserWorkspaceConfi
     environment: options.environment ?? 'node',
     include: options.include,
     setupFiles: options.setupFiles,
+    ...(options.inlineDeps ? { server: { deps: { inline: options.inlineDeps } } } : {}),
     globalSetup: options.database ? [GLOBAL_SETUP] : [],
     env: {
       DATABASE_URL: GUARD_DATABASE_URL,
@@ -59,6 +65,10 @@ export function defineHuxProject(options: HuxProjectOptions): UserWorkspaceConfi
 
   return defineProject({
     oxc: { jsx: { runtime: 'automatic' } },
+    // Only a project that inlines a dependency loads its stylesheets. Tests draw no styles, so
+    // such a stylesheet is read with no PostCSS: the app's Tailwind plugin does not load under
+    // Vitest. Every other project keeps Vite's own PostCSS lookup.
+    ...(options.inlineDeps ? { css: { postcss: { plugins: [] } } } : {}),
     resolve: {
       conditions: [SOURCE_CONDITION, ...defaultClientConditions],
       alias: [

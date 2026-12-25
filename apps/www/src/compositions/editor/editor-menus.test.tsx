@@ -2,7 +2,6 @@
 // The entries come from the menus' own lists and the registered types from the editor's own
 // plugins, so an entry added later, or a plugin taken out, is walked with no change here.
 import { LinkPlugin } from '@platejs/link/react'
-import { insertInlineEquation } from '@platejs/math'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 
 import { type Descendant, ElementApi, type Value } from 'platejs'
@@ -14,19 +13,6 @@ import { insertMenuGroups } from '@/components/ui/insert-toolbar-classic-button'
 import { slashMenuGroups } from '@/components/ui/slash-node'
 import { turnIntoMenuItems } from '@/components/ui/turn-into-toolbar-classic-button'
 import { ArticleEditorKit } from '@/compositions/editor/ArticleEditor'
-
-// @platejs/math imports KaTeX's stylesheet, which Node cannot load. Until the dom project
-// transforms that package, the two equation entries are run for a throw or a dialog only.
-vi.mock('@/components/editor/plugins/math-kit', () => ({ MathKit: [] }))
-vi.mock('@platejs/math', () => ({
-  insertEquation: vi.fn(),
-  insertInlineEquation: vi.fn(),
-  getEquationHtml: vi.fn(() => ''),
-}))
-vi.mock('@platejs/math/react', () => ({
-  useEquationElement: vi.fn(),
-  useEquationInput: vi.fn(() => ({ props: {} })),
-}))
 
 // jsdom has no layout. The link box places itself at the selection's rectangle.
 if (!('getBoundingClientRect' in Range.prototype)) {
@@ -498,7 +484,14 @@ describe('an entry chosen with the cursor inside a list, a code block, a quote o
     act(() => editor.tf.normalize({ force: true }))
     expect(editor.children).toEqual(settled)
 
-    // (4) The next letter typed lands where the entry put the cursor.
+    // (4) The next letter typed lands where the entry put the cursor. An equation the entry made
+    // holds the cursor itself: the next keys go to its own input, which opens on it.
+    const EQUATIONS = new Set(['equation', 'inline_equation'])
+    if (
+      editor.api.some({ match: (node) => ElementApi.isElement(node) && EQUATIONS.has(node.type) })
+    ) {
+      return
+    }
     act(() => editor.tf.insertText('Z'))
     expect(texts(editor.children).join('')).toContain('Z')
     const cursorBlock = editor.api.block()
@@ -532,8 +525,7 @@ describe('an inline entry with the cursor in a code line', () => {
     paragraph('after'),
   ]
 
-  // The math package is mocked here (see the top of the file), so the spy shows whether the
-  // entry reached it at all.
+  // The math package runs for real: the value shows whether the entry made an equation.
   test.each(['the slash menu', 'the insert menu'])(
     '%s’s Inline Equation does nothing there',
     (menu) => {
@@ -542,12 +534,11 @@ describe('an inline entry with the cursor in a code line', () => {
         .flatMap(({ items }) => items)
         .find((item) => item.label === 'Inline Equation')
       if (!entry) throw new Error(`${menu} has no Inline Equation`)
-      vi.mocked(insertInlineEquation).mockClear()
 
       const editor = mountEditor(structuredClone(codeBlock))
       act(() => entry.onSelect(editor, entry.value))
 
-      expect(insertInlineEquation).not.toHaveBeenCalled()
+      expect(elementTypes(editor.children)).not.toContain('inline_equation')
       expect(editor.children.slice(0, 2)).toEqual(codeBlock)
     },
   )
