@@ -260,18 +260,20 @@ plain function with its dependencies passed in, in this order:
    existence when the list is not loaded, membership, the assets and the revision.
 3. **The uploads.**
    [`PublishUploads.settle(draftId, signal)`](../../apps/www/src/compositions/editor/publish-uploads.ts)
-   is the seam #76 fills. It answers `SettledImages`, `{ failed: number; fields: ImageField[] }`:
-   how many uploads the draft shows will not be saved, and where (`cover`, `media` for a post's
-   gallery, `body`), without repeats. It rejects with a `DOMException` named `AbortError` when the
-   signal aborts, which ends the wait, never the uploads. Until #76 the default answers
-   `{ failed: 0, fields: [] }` at once. The run bounds the wait at `PUBLISH_UPLOADS_TIMEOUT_MS` (30
-   s, the save request's timeout: an upload still going after that is a large file on a slow link,
-   and the author is better told with the draft unlocked), racing the answer against its own signal,
-   so a value that ignores the signal cannot hold a publish. On the bound the outcome is
-   `uploads-pending`, “An image is still uploading. Wait for it to finish, then publish.” A `failed`
-   above 0 stops the run (`upload-failed`) with “An image didn’t upload. Remove it or try again.” on
-   every field in `fields`; with none named, on the gallery of a post or the cover of an article.
-   The server's `image-uploading` and `image-not-usable` stay the backstop.
+   is where the uploads join publish; `TextEditorProvider` gives it from `DraftStore.settleImages`
+   (see [Image uploads](uploads.md)). It answers `SettledImages`,
+   `{ failed: number; fields: ImageField[] }`: how many uploads the draft shows will not be saved,
+   and where (`cover`, `media` for a post's gallery, `body`), without repeats. It rejects with a
+   `DOMException` named `AbortError` when the signal aborts, which ends the wait, never the uploads.
+   Outside the provider the default, `NO_UPLOADS`, answers `{ failed: 0, fields: [] }` at once. The
+   run bounds the wait at `PUBLISH_UPLOADS_TIMEOUT_MS` (30 s, the save request's timeout: an upload
+   still going after that is a large file on a slow link, and the author is better told with the
+   draft unlocked), racing the answer against its own signal, so a value that ignores the signal
+   cannot hold a publish. On the bound the outcome is `uploads-pending`, “An image is still
+   uploading. Wait for it to finish, then publish.” A `failed` above 0 stops the run
+   (`upload-failed`) with “An image didn’t upload. Remove it or try again.” on every field in
+   `fields`; with none named, on the gallery of a post or the cover of an article. The server's
+   `image-uploading` and `image-not-usable` stay the backstop.
 4. **The last save.** `session.flush({ timeoutMs: PUBLISH_FLUSH_TIMEOUT_MS })`, 30 s, the save
    request's own timeout (`REQUEST_TIMEOUT_MS`). Every answer that is not `ok` has its own outcome
    (`not-saved` with `why`): `stopped` with each `StopReason`, `failed`, `offline`, `timeout`,
@@ -454,13 +456,13 @@ regions, so a refusal is announced once.
 
 ## Limits
 
-The page uploads and schedules nothing: the cover and a short post's pictures are blob URLs in this
-tab, not saved with the draft, so a published article has no cover and a published post has no
-pictures until #76. A post of pictures alone passes the local check and is refused by the server as
-`body-empty`. The chosen time is not saved, and Publish publishes now. There is no highlights
-control. The local check does not know membership: the server's refusal shows. The phone bar is Back
-and Publish. Save draft, the saved marker, and the feed card are on the wide layout only. Below `xl`
-the aside is hidden and the checklist sits under the form.
+The page schedules nothing. The cover and a short post's pictures upload to the draft and are
+published with it once stored (see [Image uploads](uploads.md)). A post of pictures alone passes the
+local check and is refused by the server as `body-empty`. The chosen time is not saved, and Publish
+publishes now. There is no highlights control. The local check does not know membership: the
+server's refusal shows. The phone bar is Back and Publish. Save draft, the saved marker, and the
+feed card are on the wide layout only. Below `xl` the aside is hidden and the checklist sits under
+the form.
 
 - A divider that holds text, made by the `---` shortcut before the menus fix, is refused as
   `body-unsupported-block` `other`. The author deletes that divider and adds it again, from the
