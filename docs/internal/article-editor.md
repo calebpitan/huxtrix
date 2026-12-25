@@ -119,6 +119,23 @@ its groups spread so the last control sits at the right end. It renders only whi
 writes onto their shared parent. The old 40px grid row is gone: a sticky box cannot leave its
 parent, and that row was only the toolbar tall.
 
+The body has three menus, and each offers only blocks that `ArticleEditorKit` registers. The slash
+menu ([`slash-node.tsx`](../../apps/www/src/components/ui/slash-node.tsx), `slashMenuGroups`) offers
+Text, Heading 1 to 3, the three lists, Code Block, Blockquote, Equation, and Inline Equation. The
+toolbar's insert menu
+([`insert-toolbar-classic-button.tsx`](../../apps/www/src/components/ui/insert-toolbar-classic-button.tsx),
+`insertMenuGroups`) offers Paragraph, Heading 1 to 3, Code, Quote, Divider, the three lists, Image,
+Equation, Link, and Inline Equation. Turn into
+([`turn-into-toolbar-classic-button.tsx`](../../apps/www/src/components/ui/turn-into-toolbar-classic-button.tsx),
+`turnIntoMenuItems`, built from `turnIntoItems` in `turn-into-toolbar-button.tsx`) offers Text,
+Heading 1 to 3, the three lists, Code, and Quote. The insert menu and Turn into go through
+[`transforms-classic.ts`](../../apps/www/src/components/editor/transforms-classic.ts), whose maps
+hold only those entries.
+[`editor-menus.test.tsx`](../../apps/www/src/compositions/editor/editor-menus.test.tsx) runs every
+entry of the three exported lists in an editor built from `ArticleEditorKit`: none may throw, open
+`prompt`, `alert` or `confirm`, or leave an element type the editor has no plugin for. It reads the
+entries and the registered types from the code, not from a list of its own.
+
 [`CreateHeader`](../../apps/www/src/app/create/create-header.tsx) is rendered from `creator.tsx`, so
 it exists on `/create` only, from the `lg` breakpoint up. It composes
 [`DraftTypeToggle`](../../apps/www/src/app/create/draft-type-toggle.tsx),
@@ -167,6 +184,17 @@ non-empty. Routes under `/create` stay inside the draft, so `/create/publish` do
 
 ## Decisions
 
+- **A menu offers only what the kit registers.** The menus were fetched whole from Plate and listed
+  AI, table, toggle, callout, table of contents, columns, embeds, and date, none of which the editor
+  registers. Plate inserts a node of any type and draws an unknown one as a plain line, so those
+  entries threw, opened the browser's prompt, or saved a block the author could not see and publish
+  cannot show. They are removed, not registered: each is a later feature, and Date waits for #55,
+  which needs the body table. `editor-menus.test.tsx` holds the rule, so an entry added without its
+  plugin fails there.
+- **Old drafts are not migrated.** A draft saved with a removed block (`toggle`, `callout`, `toc`,
+  `column_group`, a block `date`) or with the slash menu's old indent-style lists (`listStyleType`)
+  opens as before: Plate draws each with its default element or as a paragraph, and it can be edited
+  and deleted. Nothing rewrites it. The same test opens such a draft.
 - **Sign-in is checked in the create layout.** The options were a redirect in `proxy.ts` or
   `unauthorized()` in `create/layout.tsx`. The layout was chosen: the 401 page says why the editor
   is closed and offers Sign in and Create account with the way back, where a redirect would skip
@@ -327,8 +355,9 @@ non-empty. Routes under `/create` stay inside the draft, so `/create/publish` do
 There is no autosave, `localStorage`, or network save. The cover is not uploaded. Images in the body
 are session blob URLs, not uploads. A single picture does not open the viewer. The grip on a group
 moves only the first picture. Cell drag reorders within the group. The short-post gallery is
-unchanged. The slash menu still has no Image entry. Post does not show the format pill. The
-short-post composer is documented in [Short post](short-post.md). The publish step is documented in
+unchanged. The slash menu still has no Image entry. Tables, toggles, callouts, columns, a table of
+contents, embeds, dates, and AI are not offered. Post does not show the format pill. The short-post
+composer is documented in [Short post](short-post.md). The publish step is documented in
 [Publish](publish.md). Drafts are not queried or listed. Space guidelines and Joined are not
 membership records. The panel is hidden below `xl`, and there is no bottom sheet. On `/create` the
 phone bar has Cancel and Next, or Cancel and Post, and leaves out the mode choice, the word count,
