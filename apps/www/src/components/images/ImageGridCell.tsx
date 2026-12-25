@@ -84,8 +84,8 @@ export function ImageGridCell({
           onClick={() => onOpen(index)}
         >
           {/* Previews and the image host: next/image does not render a preview. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
           {broken === url ? null : (
+            // eslint-disable-next-line @next/next/no-img-element
             <img
               src={url}
               alt=""
