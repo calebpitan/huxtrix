@@ -20,20 +20,23 @@ Save draft, in the header, saves every draft you have open in Create at once.
 An article's header shows Saving… while a save is on its way, Saved, with a green dot, while what
 you see is what is stored, and Could not save when a save failed, you are offline, or saving
 stopped. Once a save has failed, it keeps saying Could not save while the page tries again, until a
-save gets through, or, offline, until you undo the change before it could be sent. A short post
+save gets through, or, offline, until you undo the change before it could be sent. After the status,
+the header counts the words and the minutes to read; when the window is too narrow for both, the
+counts go first, and a status that does not fit is left out rather than cut short. A short post
 shows nothing while saving works, and Could not save when it does not.
 
-When saving stops, a notice under the header says why: the draft is too long, it was changed
-elsewhere, it was deleted or published, or you were signed out. When you were signed out, Sign in
-opens a new tab; sign in there, then choose Try again. A published draft's notice links to the post.
-On a narrow window the notice also says when a save failed or you are offline, with Try again, and
-it stays in place while the page retries.
+Whenever a save is failing, you are offline, or saving stopped, a notice under the header says so in
+full, at every window width: that is where to read it. When saving stops, it says why: the draft is
+too long, it was changed elsewhere, it was deleted or published, or you were signed out. When you
+were signed out, Sign in opens a new tab; sign in there, then choose Try again. A published draft's
+notice links to the post. When a save failed, the notice has Try again, and it stays in place while
+the page retries.
 
 When a save cannot get through but this browser has kept your latest changes, the header says Saved
-on this device instead of Could not save. The next time you open the draft in this browser, signed
-in to the same account, it comes back as you left it and is saved. The copy is kept only in this
-browser, for this account, for up to 30 days, and it does not hold images that had not finished
-uploading. After a draft is published or deleted, nothing is kept.
+on this device instead of Could not save, and the notice says so too. The next time you open the
+draft in this browser, signed in to the same account, it comes back as you left it and is saved. The
+copy is kept only in this browser, for this account, for up to 30 days, and it does not hold images
+that had not finished uploading. After a draft is published or deleted, nothing is kept.
 
 A screen reader hears about saving only when something goes wrong (a save failed, you went offline,
 or saving stopped, worded as the notice is) and once more when saving works again ("Saved"). Typing,
@@ -49,10 +52,13 @@ happened. A draft changed in another tab stays editable; the notice says so.
 
 Leaving Create asks only when something could not be saved: a save failed (also while it is being
 tried again), you are offline, or the draft was refused. Try again saves every open draft and then
-leaves. Leave anyway leaves without the unsaved changes. Otherwise you leave at once and the changes
-are sent as you go. Closing or reloading the tab asks, with the browser's own question, only when a
-change might not reach the server in time. Moving between Create and the publish page keeps the
-draft and does not ask.
+leaves. When this browser has kept the latest changes of every draft that could not be saved, the
+question is "Saved on this device only", and Leave leaves: the changes are not lost, and they are
+saved the next time you open the draft in this browser, signed in to the same account. Otherwise the
+question is "Unsaved changes will be lost", and Leave anyway leaves without the changes this browser
+has not kept. Otherwise you leave at once and the changes are sent as you go. Closing or reloading
+the tab asks, with the browser's own question, only when a change might not reach the server in
+time. Moving between Create and the publish page keeps the draft and does not ask.
 
 Coming back to a draft within a minute of leaving it with changes still unsent shows it as you left
 it, and those changes are saved together with what you type next.

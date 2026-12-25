@@ -9,7 +9,13 @@ import {
   putRawCopy,
   rawCopies,
 } from '../../../test/draft-copies'
-import { COPY_LIMIT, COPY_MAX_AGE_MS, COPY_VERSION, createDraftCopies } from './draft-copies'
+import {
+  COPY_LIMIT,
+  COPY_MAX_AGE_MS,
+  COPY_VERSION,
+  createDraftCopies,
+  parseCopy,
+} from './draft-copies'
 import type { SaveRequest } from './draft-save-queue'
 
 const A = 'user-a'
@@ -282,5 +288,17 @@ describe('no store', () => {
     expect(await copies.write(copyWrite(DRAFT))).toEqual({ kind: 'failed' })
     vi.restoreAllMocks()
     expect(await copies.read(DRAFT)).toEqual({ kind: 'none' })
+  })
+})
+
+describe('parseCopy checks the ids the record is filed under (planted c2, c3)', () => {
+  // A read through IndexedDB asks by `[userId, draftId]`, so it never meets a record whose ids
+  // differ; the check guards what the store is given otherwise (a key the record does not match).
+  test('a record of another account, or of another draft, is invalid', () => {
+    const now = Date.now()
+    const value = storedValue({ writtenAt: now })
+    expect(parseCopy(value, { userId: A, draftId: DRAFT }, now).kind).toBe('copy')
+    expect(parseCopy(value, { userId: B, draftId: DRAFT }, now)).toEqual({ kind: 'invalid' })
+    expect(parseCopy(value, { userId: A, draftId: OTHER }, now)).toEqual({ kind: 'invalid' })
   })
 })

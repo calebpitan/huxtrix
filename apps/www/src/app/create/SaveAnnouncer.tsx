@@ -80,5 +80,5 @@ function troubleKey(status: DraftSaveStatus | null): string | null {
 
 function troubleText(status: DraftSaveStatus | null, onDevice: boolean): string {
   if (!status?.trouble) return ''
-  return saveAlertCopy(status.trouble, status.reason, { narrow: true, onDevice })?.message ?? ''
+  return saveAlertCopy(status.trouble, status.reason, { onDevice })?.message ?? ''
 }

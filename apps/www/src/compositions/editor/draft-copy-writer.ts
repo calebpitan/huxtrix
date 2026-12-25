@@ -171,12 +171,29 @@ export class DraftCopyWriter {
   }
 
   /**
+   * Removes the copy whatever it holds, once this page may (the gate): the author chose the
+   * server's text over what the copy holds (#72's "use the saved version"), so no later load may
+   * restore it. The session turns `onDevice` off. The writer stays ready: the next change writes a
+   * copy again.
+   */
+  discard(): void {
+    if (this.disposed) return
+    const { copies, source } = this.options
+    this.clearTimer()
+    this.lastPending = null
+    this.keptLast = false
+    this.whenFree(() => {
+      void copies.remove(source.id)
+    })
+  }
+
+  /**
    * Passes this writer's state to `next`, which writes the same session's copy from now on (a
    * session taken over by another store), and goes. The copy stays. (No write is due then: the
-   * flush on leave made a request, and that status change wrote the copy.)
+   * flush on leave made a request, and that status change wrote the copy.) The last request is not
+   * passed on: at worst `next` writes the same request into the copy once more.
    */
   handOver(next: DraftCopyWriter): void {
-    next.lastPending = this.lastPending
     next.wroteOnce = this.wroteOnce
     next.keptLast = this.keptLast
     next.final = this.final

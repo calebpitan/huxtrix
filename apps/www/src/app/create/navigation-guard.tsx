@@ -7,7 +7,7 @@ import { useNavigationGuard } from 'next-navigation-guard'
 import * as AppDialog from '@/components/dialog/app-dialog'
 import { Button } from '@/components/ui/button'
 import { useDraftStore } from '@/compositions/editor/TextEditorProvider'
-import { LEAVE_DIALOG_COPY } from '@/compositions/editor/draft-save-copy'
+import { leaveDialogCopy } from '@/compositions/editor/draft-save-copy'
 import { useCurrentBreakpoint } from '@/hooks/use-breakpoint'
 import { useMounted } from '@/hooks/use-mounted'
 import { cn } from '@/lib/utils'
@@ -54,6 +54,8 @@ export function CreateNavigationGuard() {
   const [isPresented, setIsPresented] = useState(() => guard.active)
   const [saving, setSaving] = useState(false)
   const [stillFailing, setStillFailing] = useState(false)
+  // Whether every draft at risk has its recovery copy written, as the prompt opens (#73).
+  const [allOnDevice, setAllOnDevice] = useState(() => guard.active && store.leaveRiskOnDevice())
   const ready = useMounted()
 
   const breakpoint = useCurrentBreakpoint()
@@ -62,7 +64,9 @@ export function CreateNavigationGuard() {
   if (guard.active !== isPresented) {
     setIsPresented(guard.active)
     setStillFailing(false)
+    if (guard.active) setAllOnDevice(store.leaveRiskOnDevice())
   }
+  const copy = leaveDialogCopy(allOnDevice)
 
   const handleOpenChange = (open: boolean) => {
     guard.reject()
@@ -98,8 +102,8 @@ export function CreateNavigationGuard() {
     <AppDialog.Root
       type={dialogType}
       open={isPresented}
-      title={LEAVE_DIALOG_COPY.title}
-      description={LEAVE_DIALOG_COPY.description}
+      title={copy.title}
+      description={copy.description}
       onOpenChange={handleOpenChange}
       onCloseAutoFocus={handleCloseAutoFocus}
       SwipeContentProps={{ className: 'rounded-t-4xl' }}
@@ -108,7 +112,7 @@ export function CreateNavigationGuard() {
       <div className={cn('flex flex-col gap-4 sm:gap-6', { 'mb-5': dialogType === 'swipe' })}>
         {stillFailing && (
           <p role="alert" className="text-destructive text-sm">
-            {LEAVE_DIALOG_COPY.stillFailing}
+            {copy.stillFailing}
           </p>
         )}
         <Button
@@ -117,10 +121,10 @@ export function CreateNavigationGuard() {
           disabled={saving}
           onClick={() => void handleTryAgain()}
         >
-          {LEAVE_DIALOG_COPY.tryAgain}
+          {copy.tryAgain}
         </Button>
         <Button className="text-red-500" size="lg" variant="secondary" onClick={handleLeave}>
-          {LEAVE_DIALOG_COPY.leave}
+          {copy.leave}
         </Button>
       </div>
     </AppDialog.Root>

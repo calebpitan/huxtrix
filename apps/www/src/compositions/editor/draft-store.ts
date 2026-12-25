@@ -627,6 +627,18 @@ export class DraftSession {
     return { fields: savedFieldsOf(draft), body: bodyNodes(draft.body) }
   }
 
+  /**
+   * Removes the draft's recovery copy whatever it holds, through its writer and the gate, and
+   * turns `onDevice` off; the next change writes a copy again. For #72's "use the saved version":
+   * the session takes the server's text, and `removeIfHolds` would leave a copy of the discarded
+   * words for the next load to restore. A session with no queue has no writer, and no copy of its
+   * own to discard.
+   */
+  discardRecoveryCopy() {
+    this.writer?.discard()
+    this.setOnDevice(false)
+  }
+
   /** Writes the recovery copy now, if one is due: the page is being hidden. */
   writeCopyNow() {
     this.writer?.writeNow()
@@ -1292,6 +1304,16 @@ export class DraftStore {
     if (budget === undefined) return false
     const total = sessions.reduce((sum, session) => sum + session.pendingBytes(), 0)
     return total > budget
+  }
+
+  /**
+   * Whether every session that leaving the create routes puts at risk (`leaveRisk('navigate')`)
+   * has its recovery copy written (`onDevice`, #73): only the save is at risk, and the words come
+   * back the next time the draft is opened in this browser. False when none is at risk.
+   */
+  leaveRiskOnDevice(): boolean {
+    const atRisk = this.uniqueSessions().filter((session) => session.leaveRisk('navigate'))
+    return atRisk.length > 0 && atRisk.every((session) => session.getSnapshot().onDevice)
   }
 
   /** Whether any session has a saved field's change the server does not hold yet. */

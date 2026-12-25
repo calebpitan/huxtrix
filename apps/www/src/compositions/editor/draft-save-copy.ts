@@ -118,26 +118,25 @@ export const STOP_REASON_COPY: Readonly<Record<StopReason, SaveAlertCopy>> = {
   },
 }
 
-/** The alert below `lg`, where there is no header label, while a save is retried. */
+/** The alert while a save is retried. */
 export const FAILED_COPY: SaveAlertCopy = {
   message: 'Could not save. Trying again…',
   action: 'try-again',
 }
 
-/** The alert below `lg` while the browser is offline with changes unsaved. */
+/** The alert while the browser is offline with changes unsaved. */
 export const OFFLINE_COPY: SaveAlertCopy = {
   message: "You're offline. Changes will be saved when you're back online.",
   action: null,
 }
 
-/** The alert for a phase, or `null` when the phase shows none at this width. */
+/** The alert for a phase, at every width, or `null` when the phase shows none. */
 export function saveAlertCopy(
   phase: DraftSavePhase,
   reason: StopReason | undefined,
-  { narrow, onDevice = false }: { narrow: boolean; onDevice?: boolean },
+  { onDevice = false }: { onDevice?: boolean } = {},
 ): SaveAlertCopy | null {
   if (phase === 'stopped' && reason) return STOP_REASON_COPY[reason]
-  if (!narrow) return null
   if (phase === 'failed') return onDevice ? FAILED_ON_DEVICE_COPY : FAILED_COPY
   if (phase === 'offline') return onDevice ? OFFLINE_ON_DEVICE_COPY : OFFLINE_COPY
   return null
@@ -149,13 +148,13 @@ export function saveAlertCopy(
  */
 export const ON_DEVICE_WORD = 'Saved on this device'
 
-/** The narrow alert while failing, with the recovery copy written. */
+/** The alert while failing, with the recovery copy written. */
 export const FAILED_ON_DEVICE_COPY: SaveAlertCopy = {
   message: `${ON_DEVICE_WORD}. Trying to save…`,
   action: 'try-again',
 }
 
-/** The narrow alert while offline, with the recovery copy written. */
+/** The alert while offline, with the recovery copy written. */
 export const OFFLINE_ON_DEVICE_COPY: SaveAlertCopy = {
   message: `${ON_DEVICE_WORD}. It will be saved when you're back online.`,
   action: null,
@@ -188,3 +187,23 @@ export const LEAVE_DIALOG_COPY = {
   tryAgain: TRY_AGAIN_LABEL,
   leave: 'Leave anyway',
 } as const
+
+/**
+ * The same dialog when every draft at risk has its recovery copy written (#73): only the save is
+ * at risk. The owner may change the words.
+ */
+export const LEAVE_ON_DEVICE_DIALOG_COPY = {
+  title: `${ON_DEVICE_WORD} only`,
+  description:
+    "These changes haven't reached your account yet. Try again, or leave: they'll be saved the next time you open this draft in this browser.",
+  stillFailing: LEAVE_DIALOG_COPY.stillFailing,
+  tryAgain: TRY_AGAIN_LABEL,
+  leave: 'Leave',
+} as const
+
+/** The leave dialog's words: the on-device ones only when every draft at risk is copied. */
+export function leaveDialogCopy(
+  allOnDevice: boolean,
+): typeof LEAVE_DIALOG_COPY | typeof LEAVE_ON_DEVICE_DIALOG_COPY {
+  return allOnDevice ? LEAVE_ON_DEVICE_DIALOG_COPY : LEAVE_DIALOG_COPY
+}

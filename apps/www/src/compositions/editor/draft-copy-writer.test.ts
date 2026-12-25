@@ -14,7 +14,15 @@ import {
 import { COPY_WRITE_INTERVAL_MS } from './draft-copy-writer'
 import { showsOnDevice } from './draft-save-copy'
 import { SAVE_DELAY_MS } from './draft-save-queue'
-import { COPY_READ_BOUND_MS, type DraftCopy, DraftStore, initialDraft } from './draft-store'
+import {
+  COPY_READ_BOUND_MS,
+  type DraftCopy,
+  type DraftHandover,
+  type DraftSaving,
+  type DraftSession,
+  DraftStore,
+  initialDraft,
+} from './draft-store'
 
 /** As `SAVE_AFTER_LEAVE_MS` in `DraftAutosave`: how long a left draft keeps retrying. */
 const SAVE_AFTER_LEAVE_MS = 60_000
@@ -761,5 +769,338 @@ describe('what a blind write gives up (T2, T4)', () => {
     const stored = await storedValues(backend)
     expect(stored).toHaveLength(COPY_LIMIT)
     expect(titlesOf(stored)).toContain('Twenty-sixth, more')
+  })
+})
+
+describe('discarding the copy (L3, for #72 "use the saved version")', () => {
+  test('removes the copy whatever it holds, turns "on this device" off, and the next change writes again', async () => {
+    const backend = memoryCopyBackend()
+    const { store } = storeOn(backend)
+    const session = await openStored(store)
+    session.updateDraft({ title: 'Words the author discards' })
+    await advance(COPY_WRITE_INTERVAL_MS)
+    expect(titlesOf(await storedValues(backend))).toEqual(['Words the author discards'])
+    expect(session.getSnapshot().onDevice).toBe(true)
+
+    session.discardRecoveryCopy()
+    expect(session.getSnapshot().onDevice).toBe(false)
+    await drain()
+    expect(await storedValues(backend)).toEqual([])
+
+    session.updateDraft({ title: 'Typed after' })
+    await advance(COPY_WRITE_INTERVAL_MS)
+    expect(titlesOf(await storedValues(backend))).toEqual(['Typed after'])
+  })
+
+  test('a load of the draft after it finds no copy', async () => {
+    const backend = memoryCopyBackend()
+    const { store } = storeOn(backend)
+    const session = await openStored(store)
+    session.updateDraft({ title: 'Words the author discards' })
+    await advance(COPY_WRITE_INTERVAL_MS)
+    session.discardRecoveryCopy()
+    await drain()
+
+    const next = storeOn(backend).store
+    next.readRecovery(STORED)
+    await drain()
+    expect(next.recoveryReadOf(STORED)).toEqual({ kind: 'read', read: { kind: 'none' } })
+    const source = { revision: 3, read: () => copyOf('Stored', 3) }
+    const opened = next.open(STORED, source)
+    expect(next.takeRecovery(STORED, source)).toBe('none')
+    expect(opened.getSnapshot().draft.title).toBe('Stored')
+  })
+})
+
+/** Holds every copy write until `release`. */
+function slowWrites() {
+  let release: () => void = () => undefined
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const wrap = (copies: DraftCopies): DraftCopies => ({
+    ...copies,
+    write: (copy, options) => held.then(() => copies.write(copy, options)),
+  })
+  return { wrap, release: () => release() }
+}
+
+/**
+ * A session left by one store with something unsaved and taken over by the next, in the app's
+ * order: the scopes render (the read, the takeover, the decision), their effects claim it, then
+ * the layout's effect turns saving on.
+ */
+async function leaveAndTakeOver(options: {
+  backend: CopyBackend
+  copies: DraftCopies
+  handover: DraftHandover
+  session: DraftSession
+  first: DraftStore
+  key: string
+  saving?: DraftSaving
+}) {
+  options.first.disableSaving(SAVE_AFTER_LEAVE_MS)
+  await drain()
+  const second = new DraftStore({ copies: options.copies, handover: options.handover })
+  second.readRecovery(options.key)
+  await drain()
+  const taken = second.open(options.key)
+  expect(taken).toBe(options.session)
+  second.takeRecovery(options.key, undefined)
+  second.claim(taken)
+  second.enableSaving(options.saving ?? createFakeSaving().saving)
+  await drain()
+  return { second, taken }
+}
+
+function sharedCopies() {
+  const backend = memoryCopyBackend()
+  const handover: DraftHandover = new Map()
+  const copies = createDraftCopies({ backend, userId: USER, now: () => Date.now() })
+  return { backend, handover, copies }
+}
+
+describe('the writer (planted w8, w19)', () => {
+  test('a hide with nothing unsaved writes nothing', async () => {
+    const backend = memoryCopyBackend()
+    const { store, copies, fake } = storeOn(backend)
+    const session = await openStored(store)
+    session.updateDraft({ title: 'Typed' })
+    await advance(SAVE_DELAY_MS)
+    const call = fake.calls[0]
+    if (!call) throw new Error('expected a save')
+    await call.answer(fake.applied(call.request))
+    await drain()
+    expect(session.getSnapshot().save?.unsaved).toBe(false)
+    expect(await storedValues(backend)).toEqual([])
+
+    const write = vi.spyOn(copies, 'write')
+    store.writeCopiesNow()
+    await drain()
+    expect(write).not.toHaveBeenCalled()
+    expect(await storedValues(backend)).toEqual([])
+  })
+
+  test('a write answered after the save landed does not turn "on this device" on', async () => {
+    const backend = memoryCopyBackend()
+    const slow = slowWrites()
+    const { store, fake } = storeOn(backend, slow.wrap)
+    const session = await openStored(store)
+    session.updateDraft({ title: 'Typed' })
+    await advance(SAVE_DELAY_MS)
+    const call = fake.calls[0]
+    if (!call) throw new Error('expected a save')
+    await call.answer(fake.applied(call.request))
+    expect(session.getSnapshot().save?.unsaved).toBe(false)
+
+    slow.release()
+    await drain()
+    expect(session.getSnapshot().onDevice).toBe(false)
+  })
+})
+
+describe('the handover passes the writer state on (planted w14, w23 to w26)', () => {
+  test('after a kept answer the next writer reads before it writes on hide: the newer copy stays', async () => {
+    const { backend, handover, copies } = sharedCopies()
+    const first = new DraftStore({ copies, handover })
+    first.enableSaving(createFakeSaving().saving)
+    first.readRecovery(STORED)
+    await drain()
+    const session = first.open(STORED, copyOf('Stored', 3))
+    session.updateDraft({ title: 'Before leaving' })
+    await advance(COPY_WRITE_INTERVAL_MS)
+    first.disableSaving(SAVE_AFTER_LEAVE_MS)
+    await drain()
+
+    // The scopes render: the read finds this page load's copy, and the session supersedes it.
+    const second = new DraftStore({ copies, handover })
+    second.readRecovery(STORED)
+    await drain()
+    const taken = second.open(STORED)
+    expect(second.takeRecovery(STORED, undefined)).toBe('none')
+    expect(second.recoveryGateOf(STORED)).toBe('free')
+    // Another tab moves the slot on; the old writer, still on, is answered kept.
+    await createDraftCopies({ backend, userId: USER }).write(
+      copyWrite(STORED, {
+        baseRevision: 4,
+        writer: 'another-tab',
+        fields: { ...copyWrite(STORED).fields, title: 'Another tab' },
+      }),
+    )
+    taken.updateDraft({ title: 'Typed before saving is on' })
+    await advance(COPY_WRITE_INTERVAL_MS)
+    expect(taken.getSnapshot().onDevice).toBe(false)
+
+    second.claim(taken)
+    second.enableSaving(createFakeSaving().saving)
+    taken.updateDraft({ title: 'Then hidden' })
+    second.writeCopiesNow()
+    await drain()
+    expect(titlesOf(await storedValues(backend))).toEqual(['Another tab'])
+  })
+
+  test('after a final stop (not found) the next writer writes nothing', async () => {
+    const { backend, handover, copies } = sharedCopies()
+    const first = new DraftStore({ copies, handover })
+    const fake = createFakeSaving()
+    first.enableSaving(fake.saving)
+    first.readRecovery(STORED)
+    await drain()
+    const session = first.open(STORED, copyOf('Stored', 3))
+    session.updateDraft({ title: 'Typed' })
+    await advance(SAVE_DELAY_MS)
+    await fake.calls[0]?.answer({ kind: 'refused', reason: 'draft-not-found' })
+    await drain()
+    expect(await storedValues(backend)).toEqual([])
+
+    const { taken } = await leaveAndTakeOver({
+      backend,
+      copies,
+      handover,
+      session,
+      first,
+      key: STORED,
+    })
+    taken.updateDraft({ title: 'After the stop' })
+    await advance(COPY_WRITE_INTERVAL_MS)
+    expect(await storedValues(backend)).toEqual([])
+  })
+
+  test('a copy kept at a published stop outlives the handover, and goes when the session is let go', async () => {
+    const { backend, handover, copies } = sharedCopies()
+    const first = new DraftStore({ copies, handover })
+    const fake = createFakeSaving()
+    first.enableSaving(fake.saving)
+    first.readRecovery(STORED)
+    await drain()
+    const session = first.open(STORED, copyOf('Stored', 3))
+    session.updateDraft({ title: 'Typed before it was published elsewhere' })
+    await advance(SAVE_DELAY_MS)
+    await fake.calls[0]?.answer({ kind: 'refused', reason: 'draft-published' })
+    await drain()
+    const kept = ['Typed before it was published elsewhere']
+    expect(titlesOf(await storedValues(backend))).toEqual(kept)
+
+    const { second } = await leaveAndTakeOver({
+      backend,
+      copies,
+      handover,
+      session,
+      first,
+      key: STORED,
+    })
+    expect(titlesOf(await storedValues(backend))).toEqual(kept)
+
+    second.disableSaving(SAVE_AFTER_LEAVE_MS)
+    await advance(SAVE_AFTER_LEAVE_MS)
+    expect(await storedValues(backend)).toEqual([])
+  })
+
+  test('the first-copy call is made once across a handover', async () => {
+    const { backend, handover, copies } = sharedCopies()
+    const first = new DraftStore({ copies, handover })
+    const onFirstCopy = vi.fn()
+    first.enableSaving({ ...createFakeSaving().saving, onFirstCopy })
+    const session = first.open(null)
+    session.updateDraft({ title: 'A new draft' })
+    await advance(COPY_WRITE_INTERVAL_MS)
+    expect(onFirstCopy).toHaveBeenCalledOnce()
+    const minted = session.saveQueue?.id
+    if (!minted) throw new Error('expected a minted id')
+
+    const onFirstCopyAgain = vi.fn()
+    const { taken } = await leaveAndTakeOver({
+      backend,
+      copies,
+      handover,
+      session,
+      first,
+      key: minted,
+      saving: { ...createFakeSaving().saving, onFirstCopy: onFirstCopyAgain },
+    })
+    taken.updateDraft({ title: 'A new draft, more' })
+    await advance(COPY_WRITE_INTERVAL_MS)
+    expect(titlesOf(await storedValues(backend))).toEqual(['A new draft, more'])
+    expect(onFirstCopyAgain).not.toHaveBeenCalled()
+    expect(onFirstCopy).toHaveBeenCalledOnce()
+  })
+})
+
+describe('the store (planted s5, s8, s16, s20, s23)', () => {
+  test('a session with changes of its own is not held for the read: a change made at once is kept', async () => {
+    const { store } = storeOn(memoryCopyBackend())
+    const session = store.open(STORED, copyOf('Stored', 3))
+    session.updateDraft({ title: 'Mine' })
+    store.readRecovery(STORED)
+    expect(session.getSnapshot().awaitingRecovery).toBe(false)
+    session.updateDraft({ title: 'Mine, more' })
+    expect(session.getSnapshot().draft.title).toBe('Mine, more')
+    await drain()
+  })
+
+  test('a draft minted on this page is not read', async () => {
+    const { store, copies } = storeOn(memoryCopyBackend())
+    const session = store.open(null)
+    session.updateDraft({ title: 'A new draft' })
+    const minted = session.saveQueue?.id
+    if (!minted) throw new Error('expected a minted id')
+    const read = vi.spyOn(copies, 'read')
+    store.readRecovery(minted)
+    await drain()
+    expect(read).not.toHaveBeenCalled()
+    expect(store.recoveryGateOf(minted)).toBe('free')
+    session.updateDraft({ title: 'Typed at once' })
+    expect(session.getSnapshot().draft.title).toBe('Typed at once')
+  })
+
+  test('a restore prepared for a session that has a queue does nothing', async () => {
+    const backend = memoryCopyBackend()
+    await createDraftCopies({ backend, userId: USER }).write(
+      copyWrite(STORED, {
+        baseRevision: 3,
+        fields: { ...copyWrite(STORED).fields, title: 'From the copy' },
+      }),
+    )
+    const read = await createDraftCopies({ backend, userId: USER }).read(STORED)
+    if (read.kind !== 'copy') throw new Error('expected the copy')
+    const { store } = storeOn(backend)
+    const session = await openStored(store)
+    session.updateDraft({ title: 'Mine' })
+    session.prepareRestore(read.copy, { ...session.getSnapshot().draft, title: 'From the copy' })
+    expect(session.getSnapshot().draft.title).toBe('Mine')
+  })
+
+  test('after a restore the gate is free: what is typed next is copied', async () => {
+    const backend = memoryCopyBackend()
+    await createDraftCopies({ backend, userId: USER }).write(
+      copyWrite(STORED, {
+        baseRevision: 3,
+        writer: 'an-earlier-page',
+        fields: { ...copyWrite(STORED).fields, title: 'From the copy' },
+      }),
+    )
+    const { store } = storeOn(backend)
+    store.readRecovery(STORED)
+    await drain()
+    const source = { revision: 3, read: () => copyOf('Stored', 3) }
+    const session = store.open(STORED, source)
+    expect(store.takeRecovery(STORED, source)).toBe('restored')
+    session.startRestore()
+    expect(store.recoveryGateOf(STORED)).toBe('free')
+
+    session.updateDraft({ title: 'Typed after the restore' })
+    await advance(COPY_WRITE_INTERVAL_MS)
+    expect(titlesOf(await storedValues(backend))).toEqual(['Typed after the restore'])
+  })
+
+  test('when the queue goes, "on this device" goes with it', async () => {
+    const backend = memoryCopyBackend()
+    const { store } = storeOn(backend)
+    const session = await openStored(store)
+    session.updateDraft({ title: 'Typed' })
+    await advance(COPY_WRITE_INTERVAL_MS)
+    expect(session.getSnapshot().onDevice).toBe(true)
+    session.disposeQueue()
+    expect(session.getSnapshot().onDevice).toBe(false)
   })
 })

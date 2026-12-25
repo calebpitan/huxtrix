@@ -6,6 +6,7 @@ import { DraftScope } from '@/compositions/editor/DraftScope'
 import { TextEditorProvider, useSaveStatus } from '@/compositions/editor/TextEditorProvider'
 import {
   FAILED_ON_DEVICE_COPY,
+  OFFLINE_COPY,
   ON_DEVICE_WORD,
   OPEN_POST_LABEL,
   SAVED_AGAIN_ANNOUNCEMENT,
@@ -37,6 +38,24 @@ function getAlert(): HTMLElement {
   const alert = queryAlert()
   if (!alert) throw new Error('expected the save notice')
   return alert
+}
+
+/** The header line's two parts: the state phrase, if any, and the counts. */
+function labelPart(part: 'state' | 'counts'): HTMLElement | null {
+  return document.querySelector<HTMLElement>(
+    `[data-component="draft-status"] > [data-part="${part}"]`,
+  )
+}
+
+function statePhrase(): string | null {
+  return labelPart('state')?.textContent ?? null
+}
+
+/** No class on `element` or above it hides it at some width (`lg:hidden`, `hidden lg:block`…). */
+function expectAtEveryWidth(element: HTMLElement) {
+  for (let node: HTMLElement | null = element; node; node = node.parentElement) {
+    expect(node.className.split(' ').filter((name) => name.includes('hidden'))).toEqual([])
+  }
 }
 
 function PathsProbe() {
@@ -94,27 +113,61 @@ describe('the header status', () => {
       draftId: ID,
       copy: draftCopy({ title: 'Stored' }, 2),
     })
-    expect(screen.getByText(/^Saved · /)).toBeTruthy()
+    expect(statePhrase()).toBe('Saved')
 
     act(() => {
       session.updateDraft({ title: 'Edited' })
     })
     expect(screen.queryByText(/^Saved/)).toBeNull()
     await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
-    expect(screen.getByText(/^Saving… · /)).toBeTruthy()
+    expect(statePhrase()).toBe('Saving…')
 
     const [call] = calls
     if (!call) throw new Error('expected a save')
     await act(() => call.answer(applied(call.request)))
-    expect(screen.getByText(/^Saved · /)).toBeTruthy()
+    expect(statePhrase()).toBe('Saved')
   })
 
   test('a new, empty draft says no status word', () => {
     renderHeader()
     expect(screen.getByText('0 words')).toBeTruthy()
+    expect(labelPart('state')).toBeNull()
   })
 
-  test('a failed save says Could not save; below lg the alert offers Try again', async () => {
+  test('the phrase and the counts are two parts on one row that wraps out of sight: neither is cut', () => {
+    renderHeader({ draftId: ID, copy: draftCopy({ title: 'Stored' }, 2) })
+    const line = document.querySelector<HTMLElement>('[data-component="draft-status"]')
+    if (!line) throw new Error('expected the status line')
+    for (const name of ['flex', 'flex-wrap', 'h-5', 'overflow-hidden'])
+      expect(line.className.split(' ')).toContain(name)
+    expect(line.innerHTML).not.toContain('truncate')
+    // The empty first item holds the row once the phrase has wrapped away.
+    expect(line.firstElementChild?.textContent).toBe('')
+
+    const state = labelPart('state')
+    const counts = labelPart('counts')
+    expect(state?.textContent).toBe('Saved')
+    expect(state?.className.split(' ')).toEqual(
+      expect.arrayContaining(['shrink-0', 'whitespace-nowrap']),
+    )
+    expect(counts?.textContent).toMatch(/^·\d+ words?/)
+    expect(counts?.className.split(' ')).toContain('whitespace-nowrap')
+    // The phrase first, so the counts are the first to wrap away.
+    expect(state?.nextElementSibling).toBe(counts)
+  })
+
+  test('offline: Could not save, and the notice says why at every width', async () => {
+    const { session } = renderHeader({ draftId: ID, copy: draftCopy({}, 2), online: false })
+    act(() => {
+      session.updateDraft({ title: 'Typed offline' })
+    })
+    await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
+    expect(statePhrase()).toBe('Could not save')
+    expect(getAlert().textContent).toContain(OFFLINE_COPY.message)
+    expectAtEveryWidth(getAlert())
+  })
+
+  test('a failed save says Could not save; the alert, at every width, offers Try again', async () => {
     const { session, calls } = renderHeader({ draftId: ID, copy: draftCopy({}, 2) })
     act(() => {
       session.updateDraft({ title: 'Edited' })
@@ -122,9 +175,9 @@ describe('the header status', () => {
     await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
     await act(() => calls[0]?.answer({ kind: 'retry' }) ?? settleTimers())
 
-    expect(screen.getByText(/^Could not save · /)).toBeTruthy()
+    expect(statePhrase()).toBe('Could not save')
     const alert = getAlert()
-    expect(alert.className).toContain('lg:hidden')
+    expectAtEveryWidth(alert)
     act(() => {
       screen.getByRole('button', { name: TRY_AGAIN_LABEL }).click()
     })
@@ -149,7 +202,7 @@ describe('the alert when saving stopped', () => {
     await stopWith('draft-published')
     const alert = getAlert()
     expect(alert.textContent).toContain(STOP_REASON_COPY['draft-published'].message)
-    expect(alert.className).not.toContain('lg:hidden')
+    expectAtEveryWidth(alert)
     const link = screen.getByRole('link', { name: OPEN_POST_LABEL })
     expect(link.getAttribute('href')).toBe(`/create/${ID}`)
     expect(screen.queryByRole('button', { name: TRY_AGAIN_LABEL })).toBeNull()
@@ -268,14 +321,14 @@ describe('the announcer: speaks only when saving fails and when it recovers', ()
     await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
     await act(() => calls[0]?.answer({ kind: 'retry' }) ?? settleTimers())
     const notice = getAlert()
-    expect(screen.getByText(/^Could not save · /)).toBeTruthy()
+    expect(statePhrase()).toBe('Could not save')
 
     for (let retry = 1; retry <= 4; retry += 1) {
       await act(() => vi.advanceTimersByTimeAsync(RETRY_MAX_MS))
       expect(calls).toHaveLength(retry + 1)
       // The attempt is out: still failed, the same notice, the same label.
       expect(getAlert()).toBe(notice)
-      expect(screen.getByText(/^Could not save · /)).toBeTruthy()
+      expect(statePhrase()).toBe('Could not save')
       const attempt = calls.at(-1)
       if (!attempt) throw new Error('expected the retry')
       await act(() => attempt.answer({ kind: 'retry' }))
@@ -305,9 +358,9 @@ describe('a short post: a status only when its save failed, is offline or stoppe
     expect(screen.queryByText(/Saved|Saving/)).toBeNull()
 
     await act(() => calls[0]?.answer({ kind: 'retry' }) ?? settleTimers())
-    // The header (lg and up) says it; below lg the notice does.
+    // The header says it, and the notice, at every width.
     expect(screen.getByText('Could not save')).toBeTruthy()
-    expect(getAlert().className).toContain('lg:hidden')
+    expectAtEveryWidth(getAlert())
   })
 
   test('offline: the header says so too', async () => {
@@ -345,7 +398,7 @@ describe('after trouble that ends without a failure answered', () => {
     await act(() => goOnline())
     expect(calls).toHaveLength(0)
     expect(queryAlert()).toBeNull()
-    expect(screen.getByText(/^Saved · /)).toBeTruthy()
+    expect(statePhrase()).toBe('Saved')
     expect(announcer.spoken).toEqual([announcer.spoken[0], SAVED_AGAIN_ANNOUNCEMENT])
     announcer.stop()
   })
@@ -397,21 +450,22 @@ describe('"Saved on this device" (#73)', () => {
     return { ...view, announcer }
   }
 
-  test('failing with a copy written: the label and the narrow alert say so, no dot; said once', async () => {
+  test('failing with a copy written: the label and the alert say so, no dot; said once', async () => {
     const { session, announcer } = await failWithCopy('retry')
-    expect(screen.getByText(/^Could not save · /)).toBeTruthy()
+    expect(statePhrase()).toBe('Could not save')
     act(() => {
       session.setOnDevice(true)
     })
-    expect(screen.getByText(/^Saved on this device · /)).toBeTruthy()
+    expect(statePhrase()).toBe('Saved on this device')
     expect(document.querySelector('.bg-emerald-500')).toBeNull()
     expect(getAlert().textContent).toContain(FAILED_ON_DEVICE_COPY.message)
+    expectAtEveryWidth(getAlert())
 
     // A keystroke turns it off until the next write: not a new episode, nothing said again.
     act(() => {
       session.setOnDevice(false)
     })
-    expect(screen.getByText(/^Could not save · /)).toBeTruthy()
+    expect(statePhrase()).toBe('Could not save')
     act(() => {
       session.setOnDevice(true)
     })
@@ -427,6 +481,6 @@ describe('"Saved on this device" (#73)', () => {
       session.setOnDevice(true)
     })
     expect(screen.queryByText(/^Saved on this device/)).toBeNull()
-    expect(screen.getByText(/^Could not save · /)).toBeTruthy()
+    expect(statePhrase()).toBe('Could not save')
   })
 })
