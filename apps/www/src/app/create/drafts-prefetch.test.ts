@@ -43,7 +43,7 @@ vi.mock('@/lib/trpc/server', async (importActual) => {
 vi.mock('@/compositions/editor', () => ({
   TextEditorProvider: ({ children }: { children: unknown }) => children,
 }))
-vi.mock('./sign-in', () => ({ requireSignIn: () => Promise.resolve() }))
+vi.mock('./sign-in', () => ({ requireSignIn: () => Promise.resolve('user-1') }))
 vi.mock('./spaces-prefetch', () => ({ prefetchSpaces: () => Promise.resolve(null) }))
 
 beforeEach(() => {

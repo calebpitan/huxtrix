@@ -15,9 +15,14 @@ async function isSignedIn() {
   return (await getSession()) !== null
 }
 
-/** Shows the 401 page in place of the create routes when no one is signed in. */
-export async function requireSignIn() {
-  if (!(await isSignedIn())) unauthorized()
+/**
+ * Shows the 401 page in place of the create routes when no one is signed in; answers the signed-in
+ * account's id otherwise (the browser's recovery copies are kept per account).
+ */
+export async function requireSignIn(): Promise<string> {
+  const session = await getSession()
+  if (session === null) unauthorized()
+  return session.user.id
 }
 
 /**

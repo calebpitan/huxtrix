@@ -9,7 +9,7 @@
  * never makes one, so nothing ever saves it.
  */
 import { type DraftBody, draftBodiesEqual, draftBodyNodes } from './draft-body'
-import type { CopyRead, DraftCopies, RecoveryCopy } from './draft-copies'
+import { type CopyRead, type DraftCopies, type RecoveryCopy, copyHolds } from './draft-copies'
 import { type CopyGate, type CopyGates, DraftCopyWriter } from './draft-copy-writer'
 import {
   DraftSaveQueue,
@@ -350,7 +350,14 @@ export type CopyReadState =
   | { kind: 'late' }
   | { kind: 'read'; read: CopyRead }
 
-const NO_COPY: CopyReadState = Object.freeze({
+/** No bound on the body: the server's copy is compared as it is. */
+const NO_BODY_LIMITS = { maxBytes: Number.POSITIVE_INFINITY, maxDepth: Number.POSITIVE_INFINITY }
+
+/** See `DraftStore.takeCopy`. */
+export type CopyTaken = 'none' | 'removed' | 'restored'
+
+/** No copy: the read answered none, or there are no copies (the server, a browser without them). */
+export const NO_COPY: CopyReadState = Object.freeze({
   kind: 'read',
   read: Object.freeze({ kind: 'none' }),
 })
@@ -584,14 +591,15 @@ export class DraftSession {
 
   /**
    * Puts the recovery copy's text in the session, in place and without notifying, before any scope
-   * draws it (in render, like `loadSilently`): `draft` is the copy's text over the server's copy,
+   * draws it (in render, like `loadSilently`; a scope drawn before draws a new `DraftScope`, keyed by
+   * the restore): `draft` is the copy's text over the server's copy,
    * which stays what the server holds (`savedDraft`). The revision is the copy's base: its save
-   * meets the server's revision check (see `startRestore`). Only for a session no scope reads and
-   * with nothing of its own unsaved; once per copy.
+   * meets the server's revision check (see `startRestore`). Only for a session with no queue (nothing
+   * of its own changed); once per copy.
    */
   prepareRestore(copy: RecoveryCopy, draft: Draft) {
     if (this.restoring?.copy === copy) return
-    if (this.mounted > 0 || this.queue) return
+    if (this.queue) return
     this.restoring = { copy, started: false }
     this.snapshot = { ...this.snapshot, draft, revision: copy.baseRevision }
     this.draftRef.current = draft
@@ -677,6 +685,7 @@ export class DraftSession {
     const save = queue.getStatus()
     // Settled: what the editor holds is what the server holds, for every saved field.
     this.set(save.unsaved ? { save } : { save, savedDraft: snapshotDraft(this.draftRef.current) })
+    if (!save.unsaved && this.restoring?.started) this.restoring = null
     this.writer?.statusChanged()
   }
 
@@ -779,6 +788,7 @@ export class DraftStore {
   /** The signed-in account's recovery copies (#73), in the browser; `null` without them */
   readonly copies: DraftCopies | null
   private readonly copyReads = new Map<string, CopyReadState>()
+  private readonly copyTaken = new Map<string, { copy: RecoveryCopy; outcome: CopyTaken }>()
   private readonly copyReadListeners = new Set<() => void>()
   private readonly gates = new Map<string, CopyGate>()
   private readonly gateListeners = new Map<string, Set<() => void>>()
@@ -802,8 +812,10 @@ export class DraftStore {
   readCopy(id: string) {
     const copies = this.copies
     if (!copies || this.copyReads.has(id)) return
+    // A draft whose id this page minted has its gate open already: no copy of it was read.
+    if (this.gates.get(id) === 'free') return
     this.copyReads.set(id, { kind: 'reading' })
-    if (!this.gates.has(id)) this.gates.set(id, 'unread')
+    this.gates.set(id, 'unread')
     const bound = setTimeout(() => {
       if (this.copyReads.get(id)?.kind !== 'reading') return
       this.copyReads.set(id, { kind: 'late' })
@@ -816,8 +828,10 @@ export class DraftStore {
         this.copyReads.set(id, { kind: 'read', read })
         this.notifyCopyReads()
       }
-      // A copy found after the bound, or one a newer page wrote, is left for the next load.
-      const untouched = read.kind === 'unknown-version' || (late && read.kind === 'copy')
+      // A copy found after the bound, or one a newer page wrote, is left for the next load. One
+      // found in time waits for `takeCopy`, which opens the gate or keeps it shut.
+      if (read.kind === 'copy' && !late) return
+      const untouched = read.kind === 'unknown-version' || read.kind === 'copy'
       this.setGate(id, untouched ? 'blocked' : 'free')
     })
   }
@@ -960,18 +974,58 @@ export class DraftStore {
   }
 
   /**
-   * The session of `id` with `copy`'s text in it, before any scope draws it (see
-   * `DraftSession.prepareRestore`). In render: it notifies no one.
+   * What this page does with the recovery copy its read of `id` found, decided once by the first
+   * scope that asks (in render: it notifies no one; every later call answers the same). `source`
+   * is the server's copy, `undefined` when the server holds no row under `id`.
+   *
+   * - `none`: no copy to use. Also for a session that holds changes of its own (it wins and is
+   *   drawn as it is): the copy is then left untouched.
+   * - `removed`: the copy holds what the server holds, or is of a draft the server no longer holds
+   *   (it had been stored: deleted elsewhere). The server's copy loads.
+   * - `restored`: the session holds the copy's text over the server's, on the copy's base revision,
+   *   and saves it once saving is on (`DraftSession.startRestore`).
    */
-  prepareRestore(
+  takeCopy(id: string, source: DraftCopySource | undefined): CopyTaken {
+    const state = this.copyReadOf(id)
+    if (state.kind !== 'read' || state.read.kind !== 'copy') return 'none'
+    const { copy } = state.read
+    const decided = this.copyTaken.get(id)
+    if (decided?.copy === copy) return decided.outcome
+    const outcome = this.decideCopy(id, source, copy)
+    this.copyTaken.set(id, { copy, outcome })
+    return outcome
+  }
+
+  private decideCopy(
     id: string,
     source: DraftCopySource | undefined,
     copy: RecoveryCopy,
-    draft: Draft,
-  ) {
+  ): CopyTaken {
     const session = this.open(id, source)
-    session.prepareRestore(copy, draft)
-    return session
+    if (session.hasUnsavedChanges) {
+      this.setGate(id, 'blocked')
+      return 'none'
+    }
+    const server = session.readSaved()
+    const serverBody = toSavedBody(server.body ?? [], NO_BODY_LIMITS)
+    const same =
+      source !== undefined &&
+      serverBody.kind === 'body' &&
+      copyHolds(copy, { fields: server.fields, bodyJson: serverBody.json })
+    if (same || (source === undefined && copy.baseRevision > 0)) {
+      void this.copies?.remove(id).then(() => {
+        this.setGate(id, 'free')
+      })
+      return 'removed'
+    }
+    // Over `SAVED_FIELDS`: a field the copy does not hold keeps the server's value.
+    const fields = Object.fromEntries(
+      Object.entries(copy.fields).filter(([, value]) => value !== undefined),
+    ) as Partial<Draft>
+    const base = session.getSnapshot().draft
+    session.prepareRestore(copy, { ...base, ...fields, body: copy.bodyJson })
+    this.setGate(id, 'free')
+    return 'restored'
   }
 
   /**
@@ -1066,6 +1120,8 @@ export class DraftStore {
   /** Lets sessions save from now on. The browser calls it once the transport exists. */
   enableSaving(saving: DraftSaving) {
     this.saving = saving
+    // A copy restored before saving was on (the scope's render comes before the layout's effect).
+    for (const session of this.uniqueSessions()) session.startRestore()
   }
 
   /**

@@ -86,16 +86,31 @@ export function DraftAutosave() {
         // The entry the draft is being written on: Back to it shows this draft.
         if (activeRef.current === session) markNewDraftEntry(id, window)
       },
+      onFirstCopy: (session, id) => {
+        // The browser holds the new draft under its id now (#73): a reload of that address finds
+        // it, before its first save is answered or if it never is.
+        if (activeRef.current !== session) return
+        if (!addressCreatedDraft(id, window)) unaddressed = { session, id }
+      },
     }
     store.enableSaving(saving)
+    // A dropped draft (deleted) has no copy any more; copies older than 30 days go, every account's.
+    const unsubscribeDrop = store.onDrop((id) => {
+      void store.copies?.remove(id)
+    })
+    void store.copies?.prune()
 
     // The tab is closing or going to the background: send what is unsaved now. Every save goes
-    // with keepalive first, so it completes if the page goes away.
+    // with keepalive first, so it completes if the page goes away. The recovery copy is written
+    // first, in the same task, holding the request about to leave (never awaited).
     const handlePageHide = () => {
+      store.writeCopiesNow()
       void store.flushAll()
     }
     const handleVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') void store.flushAll()
+      if (document.visibilityState !== 'hidden') return
+      store.writeCopiesNow()
+      void store.flushAll()
     }
     window.addEventListener('pagehide', handlePageHide)
     document.addEventListener('visibilitychange', handleVisibilityChange)
@@ -103,6 +118,7 @@ export function DraftAutosave() {
     return () => {
       navigation?.removeEventListener('currententrychange', handleEntryChange)
       unsubscribeSaved()
+      unsubscribeDrop()
       clearTimeout(entryTimer)
       window.removeEventListener('pagehide', handlePageHide)
       document.removeEventListener('visibilitychange', handleVisibilityChange)

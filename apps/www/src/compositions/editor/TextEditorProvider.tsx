@@ -3,6 +3,7 @@
 import { type RefObject, createContext, use, useState, useSyncExternalStore } from 'react'
 
 import type { DraftBody } from './draft-body'
+import { browserCopyBackend, createDraftCopies } from './draft-copies'
 import { getTabHandover } from './draft-handover'
 import type { DraftSaveStatus } from './draft-save-queue'
 import {
@@ -170,6 +171,8 @@ export function useActiveSessionRef(): ActiveSessionRef {
 }
 
 interface TextEditorProviderProps {
+  /** The signed-in account: its recovery copies (#73) are the only ones read or written. */
+  userId?: string
   children: React.ReactNode
 }
 
@@ -177,12 +180,17 @@ interface TextEditorProviderProps {
  * Holds every draft the create routes open while the create layout stays mounted, and the
  * controller. A route reads a draft through `DraftScope`.
  */
-export function TextEditorProvider({ children }: TextEditorProviderProps) {
+export function TextEditorProvider({ userId, children }: TextEditorProviderProps) {
+  // Made once per account: whoever renders the provider keys it by `userId`.
   const [value] = useState<TextEditorProviderContextType>(() => {
     const activeRef: ActiveSessionRef = { current: null }
+    const copies =
+      userId === undefined || typeof window === 'undefined'
+        ? null
+        : createDraftCopies({ backend: browserCopyBackend(), userId })
     return {
       controller: new TextEditorController(),
-      store: new DraftStore({ handover: getTabHandover() }),
+      store: new DraftStore({ handover: getTabHandover(), copies }),
       activeRef,
       activeDraftRef: {
         get current() {
