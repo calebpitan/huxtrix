@@ -135,7 +135,7 @@ test('a pasted file uploads in place; removing its node cancels it; undo shows i
   act(() => editor().undo())
 
   const status = await screen.findByText('Upload canceled.', { selector: 'p:not([role])' })
-  expect(announcements()).toContain('Image: Upload canceled.')
+  expect(announcements()).toContain('Image 1: Upload canceled.')
   const frame = status.closest<HTMLElement>('[data-slate-node="element"]')!
   expect(within(frame).getByRole('button', { name: 'Retry image' })).toBeTruthy()
   // A canceled upload's preview is gone: the frame stays, empty.
@@ -254,6 +254,30 @@ describe('a ready image lets its preview go', () => {
     await waitFor(() => expect(bodyNow()).not.toMatch(/uploadId/))
     expect(previews.live()).toBe(0)
   })
+})
+
+test("a failure is said with the image's place among the body's images", async () => {
+  const uploads = renderArticle([
+    p('Hi'),
+    { type: 'img', assetId: 'A', children: [{ text: '' }] },
+    p('after'),
+  ] as Value)
+  await waitFor(() => expect(held.editor).not.toBeNull())
+  act(() => {
+    editor().tf.select({ path: [2, 0], offset: 5 })
+    editor().tf.insertData({
+      types: ['Files'],
+      files: [imageFile()] as unknown as FileList,
+      getData: () => '',
+    } as unknown as DataTransfer)
+  })
+  await waitFor(() => expect(uploads.calls.put).toHaveBeenCalledTimes(1))
+  act(() => uploads.finishPut(1))
+  act(() => uploads.refuse(1, refusal('storage-unavailable', 503)))
+
+  await screen.findByRole('button', { name: 'Retry image' })
+  expect(announcements()).toContainEqual(expect.stringMatching(/^Image 2: /))
+  expect(announcements().join('\n')).not.toMatch(/^Image 1: /m)
 })
 
 test('Retry keeps focus with the image, on its Remove', async () => {

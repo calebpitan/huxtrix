@@ -16,7 +16,12 @@ import { TrailingBlockPlugin, Value } from 'platejs'
 import { Plate, TPlateEditor, usePlateEditor } from 'platejs/react'
 
 import { ArticleImageNotes } from '@/components/editor/ArticleImageNotes'
-import { cancelUploadsLeft, uploadIdsIn } from '@/components/editor/image-uploads-in'
+import {
+  type PlacedUpload,
+  cancelUploadsLeft,
+  placedUploadsIn,
+  uploadIdsIn,
+} from '@/components/editor/image-uploads-in'
 import { AutoformatKit } from '@/components/editor/plugins/autoformat-classic-kit'
 import { BasicNodesKit } from '@/components/editor/plugins/basic-nodes-kit'
 import { BlockPlaceholderKit } from '@/components/editor/plugins/block-placeholder-kit'
@@ -106,8 +111,11 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
   // The uploads the document shows: one that leaves it, by any edit, is canceled.
   const shownUploadsRef = useRef<Set<string> | null>(null)
   shownUploadsRef.current ??= uploadIdsIn(value)
-  // The same, for the announcer: set only when the uploads shown change, not on every keystroke.
-  const [bodyUploads, setBodyUploads] = useState<readonly string[]>(() => [...uploadIdsIn(value)])
+  // The same with their places, for the announcer: set only when the uploads shown or their
+  // places change, not on every keystroke.
+  const [bodyUploads, setBodyUploads] = useState<readonly PlacedUpload[]>(() =>
+    placedUploadsIn(value),
+  )
 
   const handleChange = useCallback<NonNullable<ComponentProps<typeof Plate>['onChange']>>(
     ({ value }) => {
@@ -115,7 +123,8 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
       if (imageSession.images && shownUploadsRef.current) {
         cancelUploadsLeft(shownUploadsRef.current, shown, imageSession.images)
       }
-      if (!sameIds(shownUploadsRef.current, shown)) setBodyUploads([...shown])
+      const placed = placedUploadsIn(value)
+      setBodyUploads((before) => (samePlaces(before, placed) ? before : placed))
       shownUploadsRef.current = shown
       onChange?.(serializePlateBody(value))
     },
@@ -207,8 +216,11 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
   )
 }
 
-function sameIds(a: ReadonlySet<string> | null, b: ReadonlySet<string>): boolean {
-  if (a?.size !== b.size) return false
-  for (const id of a) if (!b.has(id)) return false
-  return true
+function samePlaces(a: readonly PlacedUpload[], b: readonly PlacedUpload[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every(
+      (upload, index) => upload.uploadId === b[index]?.uploadId && upload.place === b[index].place,
+    )
+  )
 }

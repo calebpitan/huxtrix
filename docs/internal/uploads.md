@@ -402,11 +402,16 @@ the preview made in this tab while it uploads; a node's or a pasted fragment's o
 pulses only when the reader allows motion (`motion-safe`). The lines are plain text. Each surface
 (the cover chip, the publish cover field, the gallery, the article) has one
 [`ImageAnnouncer`](../../apps/www/src/components/images/ImageAnnouncer.tsx): a polite live region
-mounted empty with the surface, which receives each message once, as it happens ("Cover: …", "Image
-2: …"): a failure, a wait the author can act on, a cancel, and the surface's own note (the gallery's
-overflow, a paste's note, the publish field's one-cover note). What an image showed when the surface
-mounted is not said again. Retry moves focus to that image's Remove (the chip's, the field's, the
-tile's, the article frame's) before its button goes.
+mounted empty with the surface, which receives each message as it happens ("Cover: …", "Image 2:
+…"): a failure, a wait the author can act on, a cancel, and the surface's own note (the gallery's
+overflow, a paste's note, the publish field's one-cover note). An image is named by its place: in
+the gallery among the gallery's images, in the article among the body's image nodes in document
+order (a stored image and one with only a `url` count). Images whose lines change in one render are
+said in one message, each by its name. Every occurrence is said: when what the message said stops
+showing (Retry starts the upload again, a note clears, the image leaves), the region empties, so the
+same failure after a new attempt, or the same note set anew, is said again. What an image or the
+note showed when the surface mounted is not said. Retry moves focus to that image's Remove (the
+chip's, the field's, the tile's, the article frame's) before its button goes.
 
 **Previews.** Every preview the session makes is released: when the stored image has drawn (`load`)
 or failed to (`error`); when nothing shows the upload any more (Remove, a replaced cover, a cut);

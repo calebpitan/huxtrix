@@ -143,7 +143,8 @@ Remove, cut, or any other edit, is canceled (a ready one keeps its asset and let
 The walk goes into every element, so an image inside a list or a quote counts. Undo brings the node
 back showing its upload's state then: a canceled upload shows "Upload canceled." with Retry, and a
 file refused for good shows why, with Remove and no Retry. `ArticleImageNotes` holds the article's
-one live region, fed the uploads the body shows. From `lg`, that writing is inset `px-28`.
+one live region, fed the uploads the body shows with their places among its images
+(`placedUploadsIn`), so a failure is said as "Image 2: …". From `lg`, that writing is inset `px-28`.
 [`SpaceChip`](../../apps/www/src/compositions/editor/SpaceChip.tsx) and
 [`CoverChip`](../../apps/www/src/compositions/editor/cover-chip.tsx) render while editing. Preview
 hides them and keeps the title, subtitle, and body on that same left edge. The body is

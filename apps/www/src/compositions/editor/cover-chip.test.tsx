@@ -138,6 +138,33 @@ test('Retry after a failure that can pass sends the image again', async () => {
   await waitFor(() => expect(uploads.calls.confirm).toHaveBeenCalledTimes(2))
 })
 
+test('the same failure after Retry is said again', async () => {
+  const uploads = renderChip()
+  choose()
+  await waitFor(() => expect(uploads.calls.put).toHaveBeenCalledTimes(1))
+  act(() => uploads.finishPut(1))
+  act(() => uploads.refuse(1, refused('storage-unavailable')))
+  const retry = await screen.findByRole('button', { name: 'Retry cover' })
+
+  // From here on, every text the region passes through.
+  const region = document.querySelector('p[role="status"]')!
+  const said = announcements()[0]
+  expect(said).toMatch(/^Cover: /)
+  const heard: string[] = []
+  const observer = new MutationObserver(() => heard.push(region.textContent ?? ''))
+  observer.observe(region, { childList: true, characterData: true, subtree: true })
+
+  fireEvent.click(retry)
+  await Promise.resolve()
+  // The confirm is asked again and refused the same way: the transport answers it as before.
+  await waitFor(() => expect(uploads.calls.confirm).toHaveBeenCalledTimes(2))
+  await screen.findByRole('button', { name: 'Retry cover' })
+  await Promise.resolve()
+  observer.disconnect()
+
+  expect(heard).toEqual(['', said])
+})
+
 describe('when the chip offers nothing', () => {
   test('a draft whose body could not be opened shows no add control', () => {
     renderChip({ bodyIssue: 'unreadable' })

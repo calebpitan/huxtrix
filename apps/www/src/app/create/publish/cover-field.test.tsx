@@ -96,5 +96,6 @@ test('Retry keeps focus with the cover, on its Remove', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Retry cover' }))
 
   expect(document.activeElement?.getAttribute('aria-label')).toBe('Remove cover')
-  expect(announcements()[0]).toMatch(/^Cover: /)
+  // The confirm is refused again the same way, and said again, by the cover's name.
+  await waitFor(() => expect(announcements()[0]).toMatch(/^Cover: /))
 })
