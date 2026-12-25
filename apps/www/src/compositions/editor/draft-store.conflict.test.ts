@@ -4,11 +4,17 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { COPY_UPDATED_AT, conflictWith, savedCopy, storedBody } from '../../../test/draft-conflict'
 import { bodyOf, createFakeSaving } from '../../../test/draft-saving'
 import { keepBothOffer } from './conflict-copy'
-import { SAVE_DELAY_MS } from './draft-save-queue'
+import {
+  REQUEST_TIMEOUT_MS,
+  RETRY_MAX_MS,
+  SAVE_DELAY_MS,
+  SAVE_MAX_WAIT_MS,
+} from './draft-save-queue'
 import {
   type Draft,
   type DraftCopy,
   type DraftSavedEvent,
+  DraftSession,
   DraftStore,
   initialDraft,
 } from './draft-store'
@@ -227,17 +233,18 @@ describe('Keep both', () => {
 
     await first?.answer(applied(first.request))
     expect(events.at(-1)).toMatchObject({ id: '01JFNEW0000000000000000001', created: true })
+    // Done once the copy is saved: this version is then saved as Keep this version saves it.
+    await expect(result).resolves.toEqual({ ok: true, copyId: '01JFNEW0000000000000000001' })
     const second = calls[2]
     expect(second?.request).toMatchObject({ id: ID, baseRevision: 5 })
     await second?.answer(applied(second.request))
 
-    await expect(result).resolves.toEqual({ ok: true, copyId: '01JFNEW0000000000000000001' })
     expect(session.getSnapshot()).toMatchObject({ revision: 6, draft: { title: 'Mine, edited' } })
     // Nothing of the copy is left in the store.
     expect(store.holds('01JFNEW0000000000000000001')).toBe(false)
   })
 
-  test('trying again after step 2 failed makes no second copy', async () => {
+  test('once step 1 is saved, this version saves on the ordinary queue: offline, it waits for online', async () => {
     const saved = withImage()
     const { store, session, calls, applied, online, goOnline } = await conflicted(saved)
 
@@ -245,21 +252,18 @@ describe('Keep both', () => {
     await vi.advanceTimersByTimeAsync(0)
     online.value = false
     await calls[1]?.answer(applied(calls[1].request))
-    await expect(first).resolves.toMatchObject({ ok: false, reason: 'offline' })
+    await expect(first).resolves.toMatchObject({ ok: true })
     expect(calls).toHaveLength(2)
+    expect(session.getSnapshot().save).toMatchObject({ phase: 'offline' })
 
-    // Back online, the queue sends this version on the copy's revision; trying again waits for it.
+    // Back online, the queue sends this version on the copy's revision, and never the copy again.
     await goOnline()
-    const again = store.keepBoth(session, saved, offerOf(saved))
-    await vi.advanceTimersByTimeAsync(0)
-    const firstSaves = calls.filter((call) => call.request.baseRevision === 0)
-    expect(firstSaves).toHaveLength(1)
     expect(calls).toHaveLength(3)
     const last = calls[2]
     expect(last?.request).toMatchObject({ id: ID, baseRevision: 5 })
     await last?.answer(applied(last.request))
-    await expect(again).resolves.toMatchObject({ ok: true })
-    expect(calls).toHaveLength(3)
+    expect(calls.filter((call) => call.request.baseRevision === 0)).toHaveLength(1)
+    expect(session.getSnapshot().save).toMatchObject({ phase: 'saved', revision: 6 })
   })
 
   test('a refused step 1 (the draft limit) answers its reason, and the original is not written', async () => {
@@ -301,10 +305,160 @@ describe('Keep both', () => {
     const retried = calls[2]
     expect(retried?.request).toEqual(calls[1]?.request)
     await retried?.answer(applied(retried.request))
+    await expect(again).resolves.toMatchObject({ ok: true })
     const second = calls[3]
     expect(second?.request).toMatchObject({ id: ID, baseRevision: 5 })
-    await second?.answer(applied(second.request))
-    await expect(again).resolves.toMatchObject({ ok: true })
+  })
+})
+
+describe('a pending Keep both copy is sent only by a press (#72 B2)', () => {
+  const withText = () => savedCopy(ID, { title: 'Saved title', body: storedBody('Saved text') })
+  function offerOf(saved: ReturnType<typeof savedCopy>) {
+    const offer = keepBothOffer(saved)
+    if (!offer.offered) throw new Error('Keep both is not offered')
+    return offer.fields
+  }
+  /** Far past every delay and backoff of the ordinary queue */
+  const longAfter = () => vi.advanceTimersByTimeAsync(SAVE_MAX_WAIT_MS + RETRY_MAX_MS * 4)
+  const copySaves = (calls: { request: { baseRevision: number } }[]) =>
+    calls.filter((call) => call.request.baseRevision === 0)
+
+  // The copies whose queue was disposed: the Keep both copies, by their minted ids. The spy calls
+  // through, and keeps each call's `this`.
+  let disposals: ReturnType<typeof spyOnDisposals>
+  const spyOnDisposals = () => vi.spyOn(DraftSession.prototype, 'disposeQueue')
+  beforeEach(() => {
+    disposals = spyOnDisposals()
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+  const disposedCopies = () => [
+    ...new Set(
+      disposals.mock.contexts
+        .map((session) => (session instanceof DraftSession ? session.key : null))
+        .filter((key): key is string => typeof key === 'string' && key.startsWith('01JFNEW')),
+    ),
+  ]
+
+  /** Keep both pressed once, and its step 1 failed with no answer */
+  async function failedStepOne() {
+    const saved = withText()
+    const conflict = await conflicted(saved)
+    const result = conflict.store.keepBoth(conflict.session, saved, offerOf(saved))
+    await vi.advanceTimersByTimeAsync(0)
+    await conflict.calls[1]?.answer({ kind: 'retry' })
+    await expect(result).resolves.toEqual({ ok: false, reason: 'failed' })
+    return conflict
+  }
+
+  test('P3: a failed step 1 is not sent again on its own; Keep this version then makes no copy', async () => {
+    const { session, calls, applied, events, saved } = await failedStepOne()
+    await longAfter()
+    expect(calls).toHaveLength(2)
+
+    const kept = session.keepThisVersion(saved)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(calls).toHaveLength(3)
+    expect(calls[2]?.request).toMatchObject({ id: ID, baseRevision: 5 })
+    await calls[2]?.answer(applied(calls[2].request))
+    await expect(kept).resolves.toEqual({ ok: true })
+
+    await longAfter()
+    expect(copySaves(calls)).toHaveLength(1)
+    expect(events.some((event) => event.created)).toBe(false)
+    expect(disposedCopies()).toEqual([calls[1]?.request.id])
+  })
+
+  test('P4: an offline step 1 is not sent when the browser is back online; Use the saved copy then makes no copy', async () => {
+    const saved = withText()
+    const { store, session, calls, online, goOnline, events } = await conflicted(saved)
+    online.value = false
+    await expect(store.keepBoth(session, saved, offerOf(saved))).resolves.toEqual({
+      ok: false,
+      reason: 'offline',
+    })
+    expect(calls).toHaveLength(1)
+
+    await goOnline()
+    await longAfter()
+    expect(calls).toHaveLength(1)
+
+    await expect(session.replaceWithCopy(copyFromLoaded(saved), COPY_UPDATED_AT)).resolves.toEqual({
+      ok: true,
+    })
+    await goOnline()
+    await longAfter()
+    expect(calls).toHaveLength(1)
+    expect(events.some((event) => event.created)).toBe(false)
+    expect(disposedCopies()).toHaveLength(1)
+  })
+
+  test('an offline step 1 pressed again once online sends it then', async () => {
+    const saved = withText()
+    const { store, session, calls, online } = await conflicted(saved)
+    online.value = false
+    await store.keepBoth(session, saved, offerOf(saved))
+    online.value = true
+
+    void store.keepBoth(session, saved, offerOf(saved))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(copySaves(calls)).toHaveLength(1)
+  })
+
+  test('C4: a step 1 that never answers ends at the request’s own timeout, and is not sent again', async () => {
+    const saved = withText()
+    const { store, session, calls } = await conflicted(saved)
+    const result = store.keepBoth(session, saved, offerOf(saved))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(calls).toHaveLength(2)
+
+    await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS)
+    await expect(result).resolves.toMatchObject({ ok: false })
+    await longAfter()
+    expect(calls).toHaveLength(2)
+
+    // The next press sends the same request.
+    void store.keepBoth(session, saved, offerOf(saved))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(calls[2]?.request).toEqual(calls[1]?.request)
+  })
+
+  test('C2: the store’s flush on pagehide, and its leave checks, do not reach the pending copy', async () => {
+    const { store, session, calls } = await failedStepOne()
+    const unsaved = store.hasUnsavedWork()
+
+    await store.flushAll({ timeoutMs: 1000 })
+    await longAfter()
+    expect(copySaves(calls)).toHaveLength(1)
+    // Only this draft's own conflict counts: its stopped change.
+    expect(store.hasUnsavedWork()).toBe(unsaved)
+    expect(store.leaveRisk('navigate')).toBe(session.leaveRisk('navigate'))
+    expect(store.leaveRisk('close')).toBe(session.leaveRisk('close'))
+  })
+
+  test('C2: leaving the create routes abandons the pending copy: nothing of it is sent, and no next store holds it', async () => {
+    const { store, calls, goOnline } = await failedStepOne()
+    const copyId = calls[1]?.request.id ?? ''
+
+    store.disableSaving(60_000)
+    expect(disposedCopies()).toEqual([copyId])
+    await goOnline()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(copySaves(calls)).toHaveLength(1)
+    expect(store.holds(copyId)).toBe(false)
+  })
+
+  test('a newer copy abandons the pending one: the next press is a new draft, and the old is never sent', async () => {
+    const { store, session, calls, applied } = await failedStepOne()
+    const newer = savedCopy(ID, { revision: 6, title: 'Newer title', body: storedBody('Newer') })
+
+    void store.keepBoth(session, newer, offerOf(newer))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(calls[2]?.request.id).not.toBe(calls[1]?.request.id)
+    await calls[2]?.answer(applied(calls[2].request))
+    await longAfter()
+    expect(copySaves(calls)).toHaveLength(2)
   })
 })
 

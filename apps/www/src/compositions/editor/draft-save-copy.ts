@@ -213,6 +213,7 @@ export const CONFLICT_COPY = {
     keep: 'Kept this version.',
     useSaved: 'Now showing the saved copy.',
     keepBoth: 'The saved copy is now a separate draft.',
+    keepBothSaved: 'The saved copy is now a separate draft, and this version is kept here.',
   },
 } as const
 

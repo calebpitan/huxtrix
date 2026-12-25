@@ -41,13 +41,21 @@ export interface DraftConflictDialogProps {
   copy: SavedCopy
   /** Set when the saved copy changed again while the dialog was open */
   changedAgain: boolean
-  /** Called once a choice is done, with the line that says what it did */
-  onDone: (message: string) => void
+  /** Called once a choice is decided, with what the line under the header says of it */
+  onDone: (done: ConflictDone) => void
   /** Called as the dialog closes, to move focus into the page (it has no trigger) */
   onCloseAutoFocus: (event: Event) => void
 }
 
 type Choice = 'keep' | 'use-saved' | 'keep-both'
+
+/** What the polite line says of a choice: only what is true when it is said. */
+export interface ConflictDone {
+  /** Said as the dialog closes; empty for nothing */
+  now: string
+  /** Said once this draft's next save is confirmed, in place of `now` */
+  afterSave?: string
+}
 
 const TITLE_SELECTOR = '[data-component="conflict-title"]'
 
@@ -116,7 +124,11 @@ export function DraftConflictDialog({
   }, [changedAgain, copy])
   const shownFailure = failedFor === copy ? failure : null
 
-  const run = async (choice: Choice, act: () => Promise<ConflictChoiceResult>, done: string) => {
+  const run = async (
+    choice: Choice,
+    act: () => Promise<ConflictChoiceResult>,
+    done: ConflictDone,
+  ) => {
     setRunning(choice)
     setFailure(null)
     const result = await act()
@@ -131,23 +143,25 @@ export function DraftConflictDialog({
     setFailedFor(copy)
   }
 
+  // Decided at the press: the dialog closes, and this draft's queue saves it as any save, with
+  // the save alert's states. Only a newer saved copy opens the dialog again.
   const handleKeepThisVersion = () => {
-    void run('keep', () => session.keepThisVersion(copy), CONFLICT_COPY.done.keep)
+    void session.keepThisVersion(copy)
+    onDone({ now: '', afterSave: CONFLICT_COPY.done.keep })
   }
   const handleUseSavedCopy = () => {
-    void run(
-      'use-saved',
-      () => session.replaceWithCopy(copyFromLoaded(copy), copy.updatedAt),
-      CONFLICT_COPY.done.useSaved,
-    )
+    void run('use-saved', () => session.replaceWithCopy(copyFromLoaded(copy), copy.updatedAt), {
+      now: CONFLICT_COPY.done.useSaved,
+    })
   }
+  // Step 1 (the copy's first save) is sent by this press alone; once it is saved, this version
+  // goes on as Keep this version does.
   const handleKeepBoth = () => {
     if (!offer.offered) return
-    void run(
-      'keep-both',
-      () => store.keepBoth(session, copy, offer.fields),
-      CONFLICT_COPY.done.keepBoth,
-    )
+    void run('keep-both', () => store.keepBoth(session, copy, offer.fields), {
+      now: CONFLICT_COPY.done.keepBoth,
+      afterSave: CONFLICT_COPY.done.keepBothSaved,
+    })
   }
   const handleOpenAutoFocus = (event: Event) => {
     event.preventDefault()

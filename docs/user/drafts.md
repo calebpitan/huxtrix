@@ -47,15 +47,20 @@ last changed, each detail that differs (this device's and the saved copy's), and
 document: text only on this device is underlined, text only in the saved copy is struck through, and
 a screen reader hears which side each is on. Nothing is lost until you choose:
 
-- **Keep this version** saves what this device has over the saved copy.
+- **Keep this version** saves what this device has over the saved copy. The dialog closes at once,
+  and the draft saves as it always does; the line under the header says "Kept this version." once it
+  is saved.
 - **Use the saved copy** shows the saved copy here; what only this device had is discarded.
 - **Keep both as two drafts** keeps this version here and saves the saved copy as a separate draft,
   titled "Copy of …". Its images, cover and gallery are not copied.
 
 The dialog can't be dismissed without a choice, and its choices wait while the draft is being
-published. If its choice can't be saved (you're offline, say), it stays open and says why; choose
-again to retry. If the dialog can't load, a notice says to copy what you need; Try again loads it.
-If the saved copy is identical to what you have, there is nothing to choose and no dialog shows.
+published. Nothing is sent while it is open until you press a choice. If Keep both can't save the
+copy (you're offline, say), the dialog stays open and says why; press it again to retry, or choose
+another way. If you were signed out, choose Keep this version: the notice under the header then
+offers Sign in. A copy that was already on its way when you chose another way may still appear in
+your drafts. If the dialog can't load, a notice says to copy what you need; Try again loads it. If
+the saved copy is identical to what you have, there is nothing to choose and no dialog shows.
 
 If publishing finds that the draft changed elsewhere and nothing here was unsaved, the page shows
 the latest version in place and asks you to review it, then publish.

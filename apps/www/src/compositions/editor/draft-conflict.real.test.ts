@@ -206,6 +206,8 @@ test('Keep both: this draft holds B’s content, a new draft the saved copy’s 
   const result = await store.keepBoth(b, copy, fields)
   expect(result).toMatchObject({ ok: true })
   if (!result.ok || !result.copyId) throw new Error('No copy')
+  // Keep both is done once the copy is saved; this version's save is the ordinary one after it.
+  await expect(b.flush()).resolves.toMatchObject({ ok: true })
 
   expect(await stored(client, draft.id)).toMatchObject({
     revision: 3,
@@ -223,7 +225,9 @@ test('Keep both: this draft holds B’s content, a new draft the saved copy’s 
   expect(listed.map((row) => row.title).sort()).toEqual(['Copy of Notes', 'Notes, from B'])
 })
 
-test('Keep both: trying again after step 2 failed makes no second copy', async ({ db }) => {
+test('Keep both: a failed save of this version after the copy is the queue’s to retry, and makes no second copy', async ({
+  db,
+}) => {
   const { client, draft, store, b, copy, fields, transport } = await savedWithImages(db)
   // The next save of the original gets no answer once: step 2 fails, after step 1 landed.
   const send = transport.send.bind(transport)
@@ -236,11 +240,10 @@ test('Keep both: trying again after step 2 failed makes no second copy', async (
     return send(request, options)
   }
 
-  await expect(store.keepBoth(b, copy, fields)).resolves.toMatchObject({
-    ok: false,
-    reason: 'failed',
-  })
   await expect(store.keepBoth(b, copy, fields)).resolves.toMatchObject({ ok: true })
+  // The first try of this version got no answer: the queue sends it again, as any save.
+  await expect(b.flush()).resolves.toMatchObject({ ok: true })
+  expect(failOnce).toBe(false)
 
   const listed = await client.draft.list.query()
   expect(listed.filter((row) => row.title === 'Copy of Notes')).toHaveLength(1)

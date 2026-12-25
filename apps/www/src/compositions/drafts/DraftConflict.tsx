@@ -7,7 +7,7 @@ import { useSaveStatus, useTextEditor } from '@/compositions/editor/TextEditorPr
 import { type SavedCopy, readSavedCopy } from '@/compositions/editor/conflict-copy'
 import { STOP_REASON_COPY, TRY_AGAIN_LABEL } from '@/compositions/editor/draft-save-copy'
 
-import type { DraftConflictDialogProps } from './DraftConflictDialog'
+import type { ConflictDone, DraftConflictDialogProps } from './DraftConflictDialog'
 import { loadConflictDialog } from './conflict-dialog-loader'
 
 type DialogModule = ComponentType<DraftConflictDialogProps>
@@ -41,7 +41,17 @@ export function DraftConflict({ focusPage }: DraftConflictProps) {
   const [done, setDone] = useState('')
   // The revision the draft was at when the line was set: a later save, or an edit, clears it.
   const [doneAt, setDoneAt] = useState(0)
-  if (done && status && (status.unsaved || status.revision > doneAt)) setDone('')
+  // What the line says once the save a choice started is confirmed (Keep this version, Keep both)
+  const [afterSave, setAfterSave] = useState<string | null>(null)
+  if (afterSave !== null) {
+    if (status?.phase === 'saved' && !status.unsaved) {
+      setAfterSave(null)
+      setDone(afterSave)
+      setDoneAt(status.revision)
+    }
+  } else if (done && status && (status.unsaved || status.revision > doneAt)) {
+    setDone('')
+  }
   // A new conflict copy, read once: it opens the dialog, or replaces the one it shows.
   if (raw !== seen) {
     setSeen(raw)
@@ -49,10 +59,12 @@ export function DraftConflict({ focusPage }: DraftConflictProps) {
       const copy = readSavedCopy(raw)
       setUnreadable(copy === null)
       if (copy) {
-        setChangedAgain(active !== null)
+        // Met while the dialog was open, or by the save a choice started
+        setChangedAgain(active !== null || afterSave !== null)
         setActive(copy)
         setShown(copy)
         setDone('')
+        setAfterSave(null)
       }
     }
   }
@@ -75,10 +87,11 @@ export function DraftConflict({ focusPage }: DraftConflictProps) {
     if (wanted) void load()
   }, [load, wanted])
 
-  const handleDone = (message: string) => {
+  const handleDone = (outcome: ConflictDone) => {
     setActive(null)
     setChangedAgain(false)
-    setDone(message)
+    setDone(outcome.now)
+    setAfterSave(outcome.afterSave ?? null)
     // Read from the session, not this render's status: the choice's save may have landed since.
     const snapshot = session.getSnapshot()
     setDoneAt(snapshot.save?.revision ?? snapshot.revision)

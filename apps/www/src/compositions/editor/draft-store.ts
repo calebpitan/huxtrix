@@ -333,6 +333,8 @@ interface SessionHost {
   replaced(event: DraftSavedEvent): void
   /** This tab is publishing the session's draft: nothing of a conflict's choices may write */
   isLocked(session: DraftSession): boolean
+  /** Another way out of the conflict was taken: the Keep both copy not stored yet goes */
+  abandonKeptCopy(session: DraftSession): void
 }
 
 const NO_HOST: SessionHost = {
@@ -341,6 +343,7 @@ const NO_HOST: SessionHost = {
   saved: () => undefined,
   replaced: () => undefined,
   isLocked: () => false,
+  abandonKeptCopy: () => undefined,
 }
 
 /** What a choice in the conflict dialog answers: done, or why not, as a flush answers. */
@@ -382,9 +385,18 @@ export class DraftSession {
     abort: () => void
   } | null = null
 
-  constructor(key: DraftKey, copy: DraftCopy | undefined, host: SessionHost = NO_HOST) {
+  /** Saves only when asked (`DraftSaveQueueOptions.manual`): the Keep both copy's session */
+  private readonly manual: boolean
+
+  constructor(
+    key: DraftKey,
+    copy: DraftCopy | undefined,
+    host: SessionHost = NO_HOST,
+    options: { manual?: boolean } = {},
+  ) {
     this.key = key
     this.host = host
+    this.manual = options.manual ?? false
     this.snapshot = snapshotFrom(key, copy)
     this.draftRef = { current: this.snapshot.draft }
   }
@@ -587,6 +599,7 @@ export class DraftSession {
       ...saving.limits,
       record: saving.record,
       onSaved: this.handleSaved,
+      manual: this.manual,
     })
     if (this.paused) queue.pause()
     this.queue = queue
@@ -650,6 +663,7 @@ export class DraftSession {
    */
   async keepThisVersion(copy: SavedCopy): Promise<ConflictChoiceResult> {
     if (this.host.isLocked(this)) return { ok: false, reason: 'publishing' }
+    this.host.abandonKeptCopy(this)
     const queue = this.saveQueue
     const saving = this.host.saving()
     if (!queue || !saving) return { ok: false, reason: 'disposed' }
@@ -764,6 +778,8 @@ export class DraftSession {
 
   /** The one way a session's draft is replaced by a copy: `contentEpoch` is raised. Notifies no one. */
   private takeCopy(copy: DraftCopy) {
+    // Use the saved copy, or a newer load: a Keep both copy pending for the old one goes.
+    this.host.abandonKeptCopy(this)
     this.storing?.abort()
     this.unsubscribeQueue?.()
     this.unsubscribeQueue = undefined
@@ -885,25 +901,43 @@ export class DraftStore {
       this.announceSaved(event)
     },
     isLocked: (session) => this.isLocked(session),
+    abandonKeptCopy: (session) => {
+      this.abandonKeptCopy(session)
+    },
   }
 
   private announceSaved(event: DraftSavedEvent) {
     for (const listener of [...this.savedListeners]) listener(event)
   }
 
-  /** The copies "Keep both" made, by the session whose conflict they answer */
-  private readonly keptCopies = new WeakMap<
-    DraftSession,
-    { revision: number; copy: DraftSession; stored: boolean }
-  >()
+  /**
+   * The copies "Keep both" has not stored yet, by the session whose conflict they answer. None is
+   * in `sessions`, so no flush of the store (`flushAll`, `disableSaving`), no leave check and no
+   * handover reaches one, and its queue is manual: only a press sends.
+   */
+  private readonly keptCopies = new Map<DraftSession, { revision: number; copy: DraftSession }>()
+
+  /**
+   * Drops the Keep both copy pending for `session`, if there is one: its queue is disposed, so
+   * nothing of it is sent again. A first save of it already sent may still land (and the copy then
+   * shows in the draft lists): its answer is not waited for.
+   */
+  abandonKeptCopy(session: DraftSession) {
+    const kept = this.keptCopies.get(session)
+    if (!kept) return
+    kept.copy.disposeQueue()
+    this.keptCopies.delete(session)
+  }
 
   /**
    * "Keep both" (#72): this draft keeps what this device holds, and the saved copy becomes a new
    * draft. Step 1 is one first save of `fields` at a new id, through a session no scope shows and
-   * the store does not hold (its save id is the same across retries, and its first save is the
-   * store's `created` event); step 2 is `keepThisVersion`. The copy made for a revision is
-   * remembered until both steps are done, so trying again after step 2 failed makes no second copy.
-   * A refusal of step 1 leaves nothing behind, and nothing of the original was written.
+   * the store does not hold, with a manual queue: it is sent at the press and never again but by a
+   * press. A failed, offline or unanswered step 1 answers so; the next press sends the same request
+   * (the same save id). A refusal drops the copy: the next press is a new draft. Another choice, a
+   * newer copy (a call with another revision) or the session leaving the store abandons it
+   * (`abandonKeptCopy`). Once step 1 is saved, step 2 is `keepThisVersion`, started and not waited
+   * for: this draft's ordinary queue saves it, with its ordinary states and retries.
    */
   async keepBoth(
     session: DraftSession,
@@ -917,7 +951,7 @@ export class DraftStore {
 
     let kept = this.keptCopies.get(session)
     if (kept && kept.revision !== copy.revision) {
-      if (!kept.stored) kept.copy.disposeQueue()
+      this.abandonKeptCopy(session)
       kept = undefined
     }
     if (!kept) {
@@ -927,29 +961,26 @@ export class DraftStore {
         id,
         { draft, revision: 0, stored: NO_STORED_ASSETS, bodyIssue: null },
         this.host,
+        { manual: true },
       )
-      kept = { revision: copy.revision, copy: copySession, stored: false }
+      kept = { revision: copy.revision, copy: copySession }
       this.keptCopies.set(session, kept)
     }
 
     const copyId = kept.copy.key ?? undefined
-    if (!kept.stored) {
-      const first = await storeOrReport(kept.copy, options.timeoutMs ?? REQUEST_TIMEOUT_MS)
-      if (!first.ok) {
-        // Refused: nothing was applied, so the next try starts again with a new save.
-        if (first.reason === 'stopped') {
-          kept.copy.disposeQueue()
-          this.keptCopies.delete(session)
-        }
-        return first
-      }
-      kept.stored = true
-      kept.copy.disposeQueue()
+    const first = await storeOrReport(kept.copy, options.timeoutMs ?? REQUEST_TIMEOUT_MS)
+    // Abandoned while it was sent: the author is past this conflict, so nothing more of it.
+    if (this.keptCopies.get(session) !== kept) return { ok: false, reason: 'disposed' }
+    if (!first.ok) {
+      // Refused: nothing was applied, so the next press starts again with a new draft.
+      if (first.reason === 'stopped') this.abandonKeptCopy(session)
+      return first
     }
+    this.keptCopies.delete(session)
+    kept.copy.disposeQueue()
 
-    const second = await session.keepThisVersion(copy)
-    if (second.ok) this.keptCopies.delete(session)
-    return { ...second, copyId }
+    void session.keepThisVersion(copy)
+    return { ok: true, copyId }
   }
 
   /**
@@ -1030,6 +1061,7 @@ export class DraftStore {
   }
 
   private dropSession(session: DraftSession) {
+    this.abandonKeptCopy(session)
     session.disposeQueue()
     for (const [key, held] of [...this.sessions]) {
       if (held === session) this.sessions.delete(key)
@@ -1053,6 +1085,8 @@ export class DraftStore {
    */
   disableSaving(retryForMs: number) {
     this.saving = null
+    // A Keep both copy is sent only by a press, and the author has left: none goes now.
+    for (const session of [...this.keptCopies.keys()]) this.abandonKeptCopy(session)
     for (const session of this.uniqueSessions()) {
       const queue = session.saveQueue
       if (!queue || queue.isSettled()) {

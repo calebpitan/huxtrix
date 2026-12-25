@@ -152,6 +152,12 @@ export interface DraftSaveQueueOptions {
   /** The tab's record of saved revisions; updated as requests go and are answered */
   record?: SavedRevisions
   onSaved?: (answer: SavedAnswer) => void
+  /**
+   * Sends only when asked: on `flush`, `retry` and `requestStored`. No timer sends a change, a
+   * request that got no answer waits for the next `flush` instead of its backoff, and `online`
+   * sends nothing. For a save only a press may send (#72's Keep both copy).
+   */
+  manual?: boolean
 }
 
 export type DraftSavePhase =
@@ -453,6 +459,8 @@ export class DraftSaveQueue {
     if (this.disposed || this.paused) {
       return Promise.resolve(this.flushResultNow() ?? { ok: false, reason: 'paused' })
     }
+    // No `online` event reaches a manual queue: whether it is online is read as it sends.
+    if (this.options.manual) this.offline = false
     if (this.hasUnsaved() && !this.stop && !this.inFlight) {
       if (this.retryRequest) {
         this.clearRetryTimer()
@@ -635,7 +643,7 @@ export class DraftSaveQueue {
 
   private armSendTimer() {
     clearTimeout(this.sendTimer)
-    if (this.disposed || this.paused) return
+    if (this.disposed || this.paused || this.options.manual) return
     const dueAt = Math.min(
       this.lastChangeAt + SAVE_DELAY_MS,
       (this.firstDirtyAt ?? this.lastChangeAt) + SAVE_MAX_WAIT_MS,
@@ -773,7 +781,10 @@ export class DraftSaveQueue {
     this.offline = true
     this.lastTrouble = 'offline'
     if (this.disposed) return
-    this.unsubscribeOnline ??= this.options.env.onOnline(this.handleOnline)
+    // A manual queue learns it is back online at the next flush, which looks again.
+    if (!this.options.manual) {
+      this.unsubscribeOnline ??= this.options.env.onOnline(this.handleOnline)
+    }
     this.update()
   }
 
@@ -870,7 +881,7 @@ export class DraftSaveQueue {
 
   private scheduleRetry() {
     this.clearRetryTimer()
-    if (this.disposed || this.paused) return
+    if (this.disposed || this.paused || this.options.manual) return
     const base = Math.min(RETRY_BASE_MS * 2 ** (this.attempts - 1), RETRY_MAX_MS)
     const jitter = 1 + (this.options.env.random() * 2 - 1) * RETRY_JITTER
     this.retryTimer = setTimeout(() => {

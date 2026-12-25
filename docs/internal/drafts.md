@@ -1041,42 +1041,66 @@ scrolls in a region named "What differs" (`tabIndex` 0), so the keyboard can scr
 Each button has one visible line under it saying what it does, tied with `aria-describedby`. While
 this tab publishes the draft (`useDraftPublishing()`), every button is disabled with a line saying
 why, and the session methods refuse too (`{ ok: false, reason: 'publishing' }`): the choices call
-the session and the store directly, past the scope's lock check. A choice that fails keeps the
-dialog open with a role `alert` line (offline, could not save, publishing, other); a refusal says
-what the save alert would, `STOP_REASON_COPY[stop].message`, so no line offers a "Try again" that
-cannot work. Pressing it again sends the same request. A choice that meets a newer copy replaces the
-one shown, says "The saved copy changed again", and moves focus to the title.
+the session and the store directly, past the scope's lock check.
 
-After a choice the dialog closes, one polite `status` line says what was done ("Kept this version."
-/ "Now showing the saved copy." / "The saved copy is now a separate draft."; it clears at the next
-edit or the next save), and focus goes into the editor's editable on the editor page, or to the
-"Ready to publish?" heading on the publish step. In the short post the caret goes after the text:
-the page sends `focusComposerEnd()` (`post-composer/focus-end.ts`, a window event), and the
-composer's field answers it with `editor.tf.focus({ edge: 'end' })`. The article's editor starts at
-its top.
+**A choice is decided at the press.** While the dialog is open, nothing is sent but by a press: no
+timer, no backoff and no `online` event sends anything.
+
+- Keep this version closes the dialog at the press. This draft's ordinary queue then saves it, with
+  the save alert's ordinary states: a failure retries with the backoff, offline waits for `online`,
+  and a stop shows in the save alert with its action (signed out offers Sign in). Only a newer saved
+  copy opens the dialog again, saying "The saved copy changed again", with focus on the title.
+- Keep both's step 1 (the copy's first save) is sent by the press alone. When it fails, is offline
+  or gets no answer, nothing sends it again: the dialog stays open with a role `alert` line saying
+  why (offline has its own words), and the next press sends the same request, with the same save id.
+  The buttons are disabled while it is in flight, never past the request's own timeout
+  (`REQUEST_TIMEOUT_MS`): then they come back with the failed line. A refusal says what the save
+  alert would, `STOP_REASON_COPY[stop].message`, so no line offers a "Try again" that cannot work.
+  Signed out is reached through Keep this version: the dialog closes, and the save alert offers Sign
+  in. Once step 1 is saved, the dialog closes and this version goes on as Keep this version does.
+- A failure line belongs to the copy it was met with: a newer copy does not show it.
+
+After a choice one polite `status` line says only what is true when it says it: nothing at the press
+of Keep this version, then "Kept this version." once this draft's save is confirmed; "Now showing
+the saved copy."; and for Keep both "The saved copy is now a separate draft." at once, then "The
+saved copy is now a separate draft, and this version is kept here." once this draft's save is
+confirmed. A line clears at the next edit or the next save. Focus goes into the editor's editable on
+the editor page, or to the "Ready to publish?" heading on the publish step. In the short post the
+caret goes after the text: the page sends `focusComposerEnd()` (`post-composer/focus-end.ts`, a
+window event), and the composer's field answers it with `editor.tf.focus({ edge: 'end' })`. The
+article's editor starts at its top.
 
 **The choices**, in `draft-store.ts`:
 
-- **Keep this version**, `session.keepThisVersion(copy)`: waits for the queue to be idle, rebases it
-  on the copy (`queue.rebase({ revision, confirmed })`, once: not again when it is already there),
-  resets the revision record, and flushes. The save sends what differs from the copy, at its
-  revision. It answers `ConflictChoiceResult`: `{ ok: true }`, a `FlushResult` failure, or
-  `publishing`.
+- **Keep this version**, `session.keepThisVersion(copy)`: abandons a pending Keep both copy, waits
+  for the queue to be idle, rebases it on the copy (`queue.rebase({ revision, confirmed })`, once:
+  not again when it is already there), resets the revision record, and flushes. The save sends what
+  differs from the copy, at its revision, as an ordinary save. It answers `ConflictChoiceResult`:
+  `{ ok: true }`, a `FlushResult` failure, or `publishing`; the dialog does not wait for it.
 - **Use the saved copy**, `session.replaceWithCopy(copy, savedAt)`: drops the queue, takes the copy
   as a fresh load would (`takeCopy`, which `loadSilently` uses too), resets the record, and
-  announces a saved event (`host.replaced`). Nothing is sent. A copy the editor cannot open ends
-  like a fresh load of it: the #70 notice, and no queue.
+  announces a saved event (`host.replaced`). Nothing is sent. `takeCopy` abandons a pending Keep
+  both copy (so does a newer load taken the same way). A copy the editor cannot open ends like a
+  fresh load of it: the #70 notice, and no queue.
 - **Keep both as two drafts**, `store.keepBoth(session, copy, fields)`: this version stays in this
   draft and the saved copy becomes a new draft. Step 1 is one first save at a minted id with the
   copy's type, title, subtitle, body with its image nodes dropped, space, tags, visibility and
   rewards; no cover and no gallery (`keepBothOffer`, `withoutImages`). An article with a title is
-  titled "Copy of …", cut to the title limit. It uses one save id across retries, fires the store's
-  `created` event on success (so the draft lists show it), and leaves nothing in the store. Step 2
-  is `keepThisVersion`. `{ revision, copy }` is kept per session until both steps are done, so a
-  retry after step 2 failed makes no second copy. A refusal of step 1 (the draft limit, say) keeps
-  the dialog open with its text, and nothing of the original was written. Keep both is not offered,
-  with a reason line, when the copy cannot be opened or holds no text once its images are dropped;
-  when the copy holds an image, its line says the copy is saved without its images.
+  titled "Copy of …", cut to the title limit. The copy's session has a manual queue
+  (`DraftSaveQueueOptions.manual`: it sends on `flush`, `retry` and `requestStored` only; no send
+  timer, no backoff, no `online` listener) and is held in `keptCopies`, never in `sessions`: no
+  store-wide path reaches it (`flushAll` on pagehide and on the tab going to the background,
+  `leaveRisk`, `hasUnsavedWork`, the handover). It keeps one save id across presses, fires the
+  store's `created` event on success (so the draft lists show it), and leaves nothing in the store.
+  `abandonKeptCopy(session)` disposes a pending copy's queue: called by Keep this version, by
+  `takeCopy`, by a press of Keep both for a newer copy (another revision), by `dropSession`, and by
+  `disableSaving` (leaving the create routes sends nothing of it). Once step 1 is saved, `keepBoth`
+  answers `{ ok: true, copyId }` and starts step 2, `keepThisVersion`, without waiting for it: this
+  draft's ordinary queue saves and retries it. A refusal of step 1 (the draft limit, say) keeps the
+  dialog open with its text, drops the copy (the next press is a new draft), and nothing of the
+  original was written. Keep both is not offered, with a reason line, when the copy cannot be opened
+  or holds no text once its images are dropped; when the copy holds an image, its line says the copy
+  is saved without its images.
 
 **`contentEpoch`.** The session's snapshot carries `contentEpoch`, which changes exactly when the
 draft is replaced by a copy (`takeCopy`: Use the saved copy, or an idle session taking a newer
@@ -1105,11 +1129,13 @@ Publish does not open it while the save is stopped by a conflict (`request.tsx`,
 
 **Tests.** `draft-store.conflict.test.ts` (the stop, nothing to choose, each choice, the lock),
 `conflict-copy.test.ts`, `draft-compare.test.ts` (the word widening, with a property test over
-seeded samples), `DraftConflict.test.tsx` (the dialog on a real store: what it shows, each choice, a
-failure, the lock, a second conflict, the chunk failing), `creator.conflict.test.tsx` (focus after
-the remount, on both pages), `publish.test.tsx` (a publish conflict shown in place, and the lock
-released first), and `draft-conflict.real.test.ts`, which runs two stores (two tabs) against the
-route handler and Postgres for each choice, a retry of Keep both, and Keep both at the draft limit.
+seeded samples), `draft-save-queue.test.ts` (the manual queue: only `flush` sends),
+`DraftConflict.test.tsx` (the dialog on a real store: what it shows, each choice, a failure, only a
+press sending, the lock, a second conflict, the chunk failing, the sheet below `sm`),
+`creator.conflict.test.tsx` (focus after the remount, on both pages), `publish.test.tsx` (a publish
+conflict shown in place, and the lock released first), and `draft-conflict.real.test.ts`, which runs
+two stores (two tabs) against the route handler and Postgres for each choice, a retry of Keep both,
+and Keep both at the draft limit.
 
 ### What may leave the server
 
@@ -1256,6 +1282,9 @@ constraint's name.
   sends one request at a time, so the flush has nothing new to send and the ordinary request would
   be cancelled. The refusal over the budget comes from the link before anything is sent, so the
   fallback costs no round trip.
+- Keep both's step 1 sent, with no answer yet, and then another choice: the request may still land,
+  and leave a "Copy of …" draft beside this one. Nothing of it is sent again, and the draft lists
+  show it if it lands.
 - Choosing Post on an article and typing in the composer replaces the article's body; it is not kept
   aside.
 - A draft whose body could not be opened is never saved, and the page offers no control that edits

@@ -14,8 +14,16 @@ import {
   useTextEditorProvider,
 } from '@/compositions/editor/TextEditorProvider'
 import type { SavedCopy } from '@/compositions/editor/conflict-copy'
-import { CONFLICT_COPY, STOP_REASON_COPY } from '@/compositions/editor/draft-save-copy'
-import { SAVE_DELAY_MS } from '@/compositions/editor/draft-save-queue'
+import {
+  CONFLICT_COPY,
+  SIGN_IN_LABEL,
+  STOP_REASON_COPY,
+} from '@/compositions/editor/draft-save-copy'
+import {
+  REQUEST_TIMEOUT_MS,
+  RETRY_MAX_MS,
+  SAVE_DELAY_MS,
+} from '@/compositions/editor/draft-save-queue'
 import type { DraftSession } from '@/compositions/editor/draft-store'
 import type { PublishLocks } from '@/compositions/editor/publish-lock'
 
@@ -223,20 +231,40 @@ describe('the dialog', () => {
 })
 
 describe('the choices', () => {
-  test('Keep this version saves this device’s draft over the copy, then closes and says so', async () => {
+  test('Keep this version closes at the press, saves as any save, and says so once it is saved', async () => {
     const { fake, meet } = renderConflict()
     const dialog = await meet(savedCopy(ID))
 
     fireEvent.click(button(dialog, CONFLICT_COPY.keep.label))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'The editor' }))
     await waitFor(() => expect(fake.calls).toHaveLength(2))
+    // Nothing is claimed before the save is confirmed.
+    expect(status()).toBe('')
     const save = fake.calls[1]
     expect(save?.request).toMatchObject({ id: ID, baseRevision: 5 })
     expect(save?.request.changes).toMatchObject({ title: 'Mine, edited' })
     await act(() => save?.answer(fake.applied(save.request)))
 
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
     expect(status()).toBe(CONFLICT_COPY.done.keep)
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'The editor' }))
+  })
+
+  test('P1/P2: a Keep this version that fails is the save alert’s: the queue retries it, and the line waits', async () => {
+    const { fake, meet } = renderConflict()
+    const dialog = await meet(savedCopy(ID))
+
+    fireEvent.click(button(dialog, CONFLICT_COPY.keep.label))
+    await waitFor(() => expect(fake.calls).toHaveLength(2))
+    await act(() => fake.calls[1]?.answer({ kind: 'retry' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(status()).toBe('')
+
+    // The ordinary backoff sends the same request; once it is saved, the line says so.
+    await act(() => vi.advanceTimersByTimeAsync(RETRY_MAX_MS))
+    expect(fake.calls[2]?.request).toEqual(fake.calls[1]?.request)
+    await act(() => fake.calls[2]?.answer(fake.applied(fake.calls[2].request)))
+    expect(status()).toBe(CONFLICT_COPY.done.keep)
+    expect(screen.queryByRole('alertdialog')).toBeNull()
   })
 
   test('the line a choice leaves clears at the next edit', async () => {
@@ -248,6 +276,24 @@ describe('the choices', () => {
     act(() => session().updateDraft({ title: 'Saved title, edited' }))
 
     expect(status()).toBe('')
+  })
+
+  test('a failure met with one copy is not shown with the newer one', async () => {
+    const { fake, meet } = renderConflict()
+    const first = await meet(savedCopy(ID, { title: 'Saved title' }))
+    fireEvent.click(button(first, CONFLICT_COPY.keepBoth.label))
+    await waitFor(() => expect(fake.calls).toHaveLength(2))
+    await act(() => fake.calls[1]?.answer({ kind: 'retry' }))
+    await within(first).findByRole('alert')
+
+    fireEvent.click(button(first, CONFLICT_COPY.keep.label))
+    await waitFor(() => expect(fake.calls).toHaveLength(3))
+    const newer = savedCopy(ID, { revision: 6, title: 'Saved again' })
+    await act(() => fake.calls[2]?.answer(conflictWith(newer)))
+
+    const dialog = await screen.findByRole('alertdialog')
+    await waitFor(() => expect(dialog.textContent).toContain('Saved again'))
+    expect(within(dialog).queryByRole('alert')).toBeNull()
   })
 
   test('Use the saved copy shows it here, with no request', async () => {
@@ -275,13 +321,15 @@ describe('the choices', () => {
     expect(first?.request).toMatchObject({ baseRevision: 0 })
     expect(first?.request.changes).toMatchObject({ title: 'Copy of Saved title' })
     await act(() => first?.answer(fake.applied(first.request)))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    // C1: before this draft's save lands, only the true part.
+    expect(status()).toBe(CONFLICT_COPY.done.keepBoth)
     await waitFor(() => expect(fake.calls).toHaveLength(3))
     const second = fake.calls[2]
     expect(second?.request).toMatchObject({ id: ID, baseRevision: 5 })
     await act(() => second?.answer(fake.applied(second.request)))
 
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
-    expect(status()).toBe(CONFLICT_COPY.done.keepBoth)
+    expect(status()).toBe(CONFLICT_COPY.done.keepBothSaved)
     expect(readDraft(screen.getByTestId('draft')).title).toBe('Mine, edited')
   })
 
@@ -298,20 +346,97 @@ describe('the choices', () => {
     )
   })
 
-  test('a save that fails keeps the dialog open, says why, and can be tried again', async () => {
+  test('a Keep both that fails keeps the dialog open, says why, and only a press sends it again', async () => {
     const { fake, meet } = renderConflict()
-    const dialog = await meet(savedCopy(ID))
+    const dialog = await meet(savedCopy(ID, { title: 'Saved title' }))
 
-    fireEvent.click(button(dialog, CONFLICT_COPY.keep.label))
+    fireEvent.click(button(dialog, CONFLICT_COPY.keepBoth.label))
     await waitFor(() => expect(fake.calls).toHaveLength(2))
     await act(() => fake.calls[1]?.answer({ kind: 'retry' }))
 
     expect((await within(dialog).findByRole('alert')).textContent).toBe(CONFLICT_COPY.failed.failed)
     expect(screen.getByRole('alertdialog')).toBe(dialog)
+    // Nothing is sent but by a press: not by a timer past the backoff, not by `online`.
+    await act(() => vi.advanceTimersByTimeAsync(RETRY_MAX_MS * 4))
+    await act(() => fake.goOnline())
+    expect(fake.calls).toHaveLength(2)
+
+    fireEvent.click(button(dialog, CONFLICT_COPY.keepBoth.label))
+    await waitFor(() => expect(fake.calls).toHaveLength(3))
+    expect(fake.calls[2]?.request).toEqual(fake.calls[1]?.request)
+  })
+
+  test('an offline Keep both says so in its own words, and sends nothing once back online', async () => {
+    const { fake, meet } = renderConflict()
+    const dialog = await meet(savedCopy(ID, { title: 'Saved title' }))
+    fake.online.value = false
+
+    fireEvent.click(button(dialog, CONFLICT_COPY.keepBoth.label))
+
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(
+      CONFLICT_COPY.failed.offline,
+    )
+    await act(() => fake.goOnline())
+    await act(() => vi.advanceTimersByTimeAsync(RETRY_MAX_MS * 4))
+    expect(fake.calls).toHaveLength(1)
+  })
+
+  test('C4: a Keep both with no answer gives the buttons back at the request’s own timeout', async () => {
+    const { fake, meet } = renderConflict()
+    const dialog = await meet(savedCopy(ID, { title: 'Saved title' }))
+
+    fireEvent.click(button(dialog, CONFLICT_COPY.keepBoth.label))
+    await waitFor(() => expect(fake.calls).toHaveLength(2))
+    expect(button(dialog, CONFLICT_COPY.keep.label).matches(':disabled')).toBe(true)
+
+    await act(() => vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS))
+    for (const label of [
+      CONFLICT_COPY.keep.label,
+      CONFLICT_COPY.useSaved.label,
+      CONFLICT_COPY.keepBoth.label,
+    ]) {
+      expect(button(dialog, label).matches(':disabled')).toBe(false)
+    }
+    expect(within(dialog).getByRole('alert').textContent).toBe(CONFLICT_COPY.failed.failed)
+    await act(() => vi.advanceTimersByTimeAsync(RETRY_MAX_MS * 4))
+    expect(fake.calls).toHaveLength(2)
+  })
+
+  test('P3: after a failed Keep both, Keep this version abandons the copy: no “Copy of” draft is made', async () => {
+    const { fake, meet } = renderConflict()
+    const dialog = await meet(savedCopy(ID, { title: 'Saved title' }))
+    fireEvent.click(button(dialog, CONFLICT_COPY.keepBoth.label))
+    await waitFor(() => expect(fake.calls).toHaveLength(2))
+    await act(() => fake.calls[1]?.answer({ kind: 'retry' }))
+    await within(dialog).findByRole('alert')
 
     fireEvent.click(button(dialog, CONFLICT_COPY.keep.label))
     await waitFor(() => expect(fake.calls).toHaveLength(3))
-    expect(fake.calls[2]?.request).toEqual(fake.calls[1]?.request)
+    expect(fake.calls[2]?.request).toMatchObject({ id: ID, baseRevision: 5 })
+    await act(() => fake.calls[2]?.answer(fake.applied(fake.calls[2].request)))
+    await act(() => fake.goOnline())
+    await act(() => vi.advanceTimersByTimeAsync(RETRY_MAX_MS * 4))
+    expect(fake.calls.filter((call) => call.request.baseRevision === 0)).toHaveLength(1)
+  })
+
+  test('C5: Keep both refused as signed out says so; Keep this version then leads to the save alert’s sign in', async () => {
+    const { fake, meet } = renderConflict()
+    const dialog = await meet(savedCopy(ID, { title: 'Saved title' }))
+    fireEvent.click(button(dialog, CONFLICT_COPY.keepBoth.label))
+    await waitFor(() => expect(fake.calls).toHaveLength(2))
+    await act(() => fake.calls[1]?.answer({ kind: 'refused', reason: 'signed-out' }))
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(
+      STOP_REASON_COPY['signed-out'].message,
+    )
+
+    fireEvent.click(button(dialog, CONFLICT_COPY.keep.label))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    await waitFor(() => expect(fake.calls).toHaveLength(3))
+    await act(() => fake.calls[2]?.answer({ kind: 'refused', reason: 'signed-out' }))
+
+    expect(await screen.findByRole('link', { name: SIGN_IN_LABEL })).toBeTruthy()
+    expect(document.body.textContent).toContain(STOP_REASON_COPY['signed-out'].message)
+    expect(screen.queryByRole('alertdialog')).toBeNull()
   })
 
   test('the provider hands the store its lock: under it, the session refuses a choice', async () => {
@@ -345,15 +470,16 @@ describe('the choices', () => {
     expect(dialog.textContent).toContain(CONFLICT_COPY.publishing)
   })
 
-  test('a newer copy met by Keep this version replaces the one shown, says so, and takes focus', async () => {
+  test('a newer copy met by Keep this version opens the dialog again, says so, and takes focus', async () => {
     const { fake, meet } = renderConflict()
-    const dialog = await meet(savedCopy(ID, { title: 'Saved title' }))
+    const first = await meet(savedCopy(ID, { title: 'Saved title' }))
 
-    fireEvent.click(button(dialog, CONFLICT_COPY.keep.label))
+    fireEvent.click(button(first, CONFLICT_COPY.keep.label))
     await waitFor(() => expect(fake.calls).toHaveLength(2))
     const newer = savedCopy(ID, { revision: 6, title: 'Saved again' })
     await act(() => fake.calls[1]?.answer(conflictWith(newer)))
 
+    const dialog = await screen.findByRole('alertdialog')
     await waitFor(() => expect(dialog.textContent).toContain(CONFLICT_COPY.changedAgain))
     expect(dialog.querySelector('[data-field="title"]')?.textContent).toContain('Saved again')
     expect(document.activeElement?.getAttribute('data-component')).toBe('conflict-title')
