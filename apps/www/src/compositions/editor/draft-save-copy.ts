@@ -92,7 +92,7 @@ export const STOP_REASON_COPY: Readonly<Record<StopReason, SaveAlertCopy>> = {
     action: null,
   },
   'draft-image-not-usable': {
-    message: "This image can't be used. Add it again.",
+    message: "An image in the cover or gallery can't be used. Remove it to keep saving.",
     action: null,
   },
   'draft-limit-reached': {

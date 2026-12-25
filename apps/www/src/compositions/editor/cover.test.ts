@@ -1,10 +1,11 @@
-// The cover's rules: what a choice replaces, what Remove brings back, what a save keeps.
+// The cover's rules: what a choice replaces and what Remove brings back. What a save writes is
+// savedCoverOf's, in saved-images.ts.
 import { describe, expect, test, vi } from 'vitest'
 
 import type { ImageRef, ImageView, SessionImages } from '@/lib/uploads/images'
 import type { UploadState } from '@/lib/uploads/session'
 
-import { coverAfterChoosing, coverAfterRemoving, savedCoverId } from './cover'
+import { coverAfterChoosing, coverAfterRemoving } from './cover'
 
 const ready = (assetId: string): UploadState => ({
   phase: 'ready',
@@ -118,22 +119,5 @@ describe('removing the cover', () => {
     expect(cancel).not.toHaveBeenCalled()
     expect(coverAfterRemoving({ uploadId: 'up-1', replaces: 'OLD' }, images)).toBeNull()
     expect(cancel.mock.calls).toEqual([['up-1']])
-  })
-})
-
-describe('what a save writes as the cover', () => {
-  test('the stored cover, until its replacement is ready; then the new one', () => {
-    const cover = { uploadId: 'up-1', replaces: 'OLD' }
-    expect(savedCoverId(cover, imagesWith({ 'up-1': uploading }).images)).toBe('OLD')
-    expect(savedCoverId(cover, imagesWith({ 'up-1': failed }).images)).toBe('OLD')
-    expect(savedCoverId(cover, imagesWith({ 'up-1': ready('NEW') }).images)).toBe('NEW')
-  })
-
-  test('nothing for no cover, a first upload not ready, or a stored cover gone', () => {
-    expect(savedCoverId(null, imagesWith({}).images)).toBeNull()
-    expect(
-      savedCoverId({ uploadId: 'up-1', replaces: null }, imagesWith({ 'up-1': uploading }).images),
-    ).toBeNull()
-    expect(savedCoverId({ assetId: 'GONE' }, imagesWith({}).images)).toBeNull()
   })
 })
