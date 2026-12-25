@@ -1,0 +1,323 @@
+// The conflict dialog (#72) on a real store and queue, with the fake transport and the float form.
+import { useEffect } from 'react'
+
+import { BODY_FORMAT } from '@hux/content'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+
+import { SaveAlert } from '@/app/create/SaveAlert'
+import { DraftScope } from '@/compositions/editor/DraftScope'
+import {
+  TextEditorProvider,
+  useTextEditor,
+  useTextEditorProvider,
+} from '@/compositions/editor/TextEditorProvider'
+import type { SavedCopy } from '@/compositions/editor/conflict-copy'
+import { CONFLICT_COPY, STOP_REASON_COPY } from '@/compositions/editor/draft-save-copy'
+import { SAVE_DELAY_MS } from '@/compositions/editor/draft-save-queue'
+import type { DraftSession } from '@/compositions/editor/draft-store'
+import type { PublishLocks } from '@/compositions/editor/publish-lock'
+
+import { conflictWith, savedCopy, storedBody } from '../../../test/draft-conflict'
+import { createFakeSaving } from '../../../test/draft-saving'
+import { DraftProbe, createStoreProbe, draftCopy, readDraft } from '../../../test/editor'
+import { mockNextNavigation } from '../../../test/next-navigation'
+import { SERVER_SPACES, TECH_ID } from '../../../test/spaces'
+import { createTestTRPC } from '../../../test/trpc'
+import { DraftConflict } from './DraftConflict'
+
+vi.mock('next/navigation', () => mockNextNavigation())
+vi.mock('@/hooks/use-breakpoint', () => ({ useCurrentBreakpoint: () => 'md' }))
+vi.mock('@/hooks/use-mounted', () => ({ useMounted: () => true }))
+const chunk = vi.hoisted(() => ({ failures: 0 }))
+vi.mock('./conflict-dialog-loader', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./conflict-dialog-loader')>()
+  return {
+    loadConflictDialog: () => {
+      if (chunk.failures === 0) return actual.loadConflictDialog()
+      chunk.failures -= 1
+      return Promise.reject(new Error('Loading chunk failed'))
+    },
+  }
+})
+
+const ID = '01JF0000000000000000000000'
+const words = (...texts: string[]) => storedBody(...texts)
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  chunk.failures = 0
+})
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+interface Held {
+  session?: DraftSession
+  locks?: PublishLocks
+}
+
+function SessionProbe({ onRender }: { onRender: (held: Held) => void }) {
+  const { session } = useTextEditor()
+  const { locks } = useTextEditorProvider()
+  useEffect(() => {
+    onRender({ session, locks })
+  })
+  return null
+}
+
+function renderConflict() {
+  const trpc = createTestTRPC()
+  const fake = createFakeSaving()
+  const { StoreProbe, heldStore } = createStoreProbe()
+  const held: Held = {}
+  const initial = draftCopy({ type: 'article', title: 'Mine', body: words('My text') }, 4)
+  render(
+    <TextEditorProvider>
+      <StoreProbe />
+      <DraftScope draftId={ID} initial={initial} page>
+        <SaveAlert />
+        <DraftConflict focusTarget={() => screen.queryByRole('button', { name: 'The editor' })} />
+        <button type="button">The editor</button>
+        <DraftProbe />
+        <SessionProbe onRender={(next) => Object.assign(held, next)} />
+      </DraftScope>
+    </TextEditorProvider>,
+    { wrapper: trpc.wrapper },
+  )
+  heldStore().enableSaving(fake.saving)
+  const session = () => {
+    if (!held.session) throw new Error('No session')
+    return held.session
+  }
+
+  /** This device edits the title, and its save meets `saved` */
+  const meet = async (saved: SavedCopy) => {
+    act(() => session().updateDraft({ title: 'Mine, edited' }))
+    await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
+    const call = fake.calls.at(-1)
+    if (!call) throw new Error('No save was sent')
+    await act(() => call.answer(conflictWith(saved)))
+    return screen.findByRole('alertdialog')
+  }
+
+  return { trpc, fake, held, session, meet }
+}
+
+const button = (dialog: HTMLElement, name: string) => within(dialog).getByRole('button', { name })
+const status = () => document.querySelector('[data-component="conflict-status"]')?.textContent
+const describedBy = (element: HTMLElement) =>
+  element
+    .getAttribute('aria-describedby')
+    ?.split(' ')
+    .map((id) => document.getElementById(id)?.textContent)
+    .join(' ')
+
+describe('the dialog', () => {
+  test('shows what differs, side by side, and only it says so: the save alert says nothing', async () => {
+    const { trpc, meet } = renderConflict()
+    const dialog = await meet(
+      savedCopy(ID, { title: 'Saved title', body: words('Saved text'), spaceId: TECH_ID }),
+    )
+    act(() => trpc.callsTo('space.list')[0]?.resolve(SERVER_SPACES))
+
+    expect(dialog.getAttribute('aria-labelledby')).toBeTruthy()
+    expect(within(dialog).getByRole('heading', { name: CONFLICT_COPY.title })).toBeTruthy()
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute('data-component')).toBe('conflict-title'),
+    )
+    expect(dialog.querySelector('time')?.getAttribute('dateTime')).toBe('2026-12-18T09:30:00.000Z')
+
+    const title = dialog.querySelector('[data-field="title"]')
+    expect(title?.textContent).toBe('TitleThis deviceMine, editedSaved copySaved title')
+    await waitFor(() =>
+      expect(dialog.querySelector('[data-field="spaceId"]')?.textContent).toContain('Tech'),
+    )
+    expect(dialog.querySelector('[data-field="tags"]')).toBeNull()
+
+    const body = await waitFor(() => {
+      const found = dialog.querySelector('[data-component="body-diff"]')
+      if (!found) throw new Error('Not compared yet')
+      return found
+    })
+    expect(body.querySelector('ins')?.textContent).toBe(`${CONFLICT_COPY.onlyDevice}: My`)
+    expect(body.querySelector('del')?.textContent).toBe(`${CONFLICT_COPY.onlySaved}: Saved`)
+
+    expect(describedBy(button(dialog, CONFLICT_COPY.keep.label))).toBe(CONFLICT_COPY.keep.line)
+    expect(describedBy(button(dialog, CONFLICT_COPY.keepBoth.label))).toBe(
+      CONFLICT_COPY.keepBoth.line,
+    )
+    expect(document.body.textContent).not.toContain(STOP_REASON_COPY.conflict.message)
+    expect(document.querySelector('[data-component="save-alert"]')).toBeNull()
+  })
+
+  test('Escape and a press outside do not close it, and it has no close button', async () => {
+    const { meet } = renderConflict()
+    const dialog = await meet(savedCopy(ID))
+
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    fireEvent.pointerDown(document.body)
+
+    expect(screen.getByRole('alertdialog')).toBe(dialog)
+    expect(within(dialog).queryByRole('button', { name: 'Close' })).toBeNull()
+  })
+
+  test('a link whose address differs shows both addresses, and is not followed', async () => {
+    const { meet, session } = renderConflict()
+    const link = (url: string) => [
+      { type: 'p', children: [{ text: 'See ' }, { type: 'a', url, children: [{ text: 'this' }] }] },
+    ]
+    act(() => session().setContent(link('https://a.example/')))
+    const dialog = await meet(savedCopy(ID, { body: link('https://b.example/') }))
+
+    const body = await waitFor(() => {
+      const found = dialog.querySelector('[data-component="body-diff"]')
+      if (!found) throw new Error('Not compared yet')
+      return found
+    })
+    expect(body.querySelector('a')).toBeNull()
+    expect(body.textContent).toContain('(https://a.example/)')
+    expect(body.textContent).toContain('(https://b.example/)')
+  })
+
+  test('a copy written by a newer editor says so, and Keep both is not offered', async () => {
+    const { meet } = renderConflict()
+    const dialog = await meet(savedCopy(ID, { bodyFormat: BODY_FORMAT + 1 }))
+
+    expect(dialog.textContent).toContain(CONFLICT_COPY.newerEditor)
+    const keepBoth = button(dialog, CONFLICT_COPY.keepBoth.label)
+    expect(keepBoth.matches(':disabled')).toBe(true)
+    expect(describedBy(keepBoth)).toBe(CONFLICT_COPY.keepBoth.unopenable)
+    expect(button(dialog, CONFLICT_COPY.keep.label).matches(':disabled')).toBe(false)
+  })
+
+  test('a copy with images says Keep both saves it without them', async () => {
+    const { meet } = renderConflict()
+    const image = { type: 'img', assetId: 'A1', children: [{ text: '' }] }
+    const dialog = await meet(savedCopy(ID, { body: [...words('Saved text'), image] }))
+
+    expect(describedBy(button(dialog, CONFLICT_COPY.keepBoth.label))).toBe(
+      CONFLICT_COPY.keepBoth.withoutImages,
+    )
+  })
+})
+
+describe('the choices', () => {
+  test('Keep this version saves this device’s draft over the copy, then closes and says so', async () => {
+    const { fake, meet } = renderConflict()
+    const dialog = await meet(savedCopy(ID))
+
+    fireEvent.click(button(dialog, CONFLICT_COPY.keep.label))
+    await waitFor(() => expect(fake.calls).toHaveLength(2))
+    const save = fake.calls[1]
+    expect(save?.request).toMatchObject({ id: ID, baseRevision: 5 })
+    expect(save?.request.changes).toMatchObject({ title: 'Mine, edited' })
+    await act(() => save?.answer(fake.applied(save.request)))
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(status()).toBe(CONFLICT_COPY.done.keep)
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'The editor' }))
+  })
+
+  test('Use the saved copy shows it here, with no request', async () => {
+    const { fake, meet } = renderConflict()
+    const dialog = await meet(savedCopy(ID, { title: 'Saved title', body: words('Saved text') }))
+
+    fireEvent.click(button(dialog, CONFLICT_COPY.useSaved.label))
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    const shown = readDraft(screen.getByTestId('draft'))
+    expect(shown.title).toBe('Saved title')
+    expect(JSON.parse(String(shown.body))).toEqual(words('Saved text'))
+    expect(fake.calls).toHaveLength(1)
+    expect(status()).toBe(CONFLICT_COPY.done.useSaved)
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'The editor' }))
+  })
+
+  test('Keep both saves the copy as a new draft, then this version here', async () => {
+    const { fake, meet } = renderConflict()
+    const dialog = await meet(savedCopy(ID, { title: 'Saved title' }))
+
+    fireEvent.click(button(dialog, CONFLICT_COPY.keepBoth.label))
+    await waitFor(() => expect(fake.calls).toHaveLength(2))
+    const first = fake.calls[1]
+    expect(first?.request).toMatchObject({ baseRevision: 0 })
+    expect(first?.request.changes).toMatchObject({ title: 'Copy of Saved title' })
+    await act(() => first?.answer(fake.applied(first.request)))
+    await waitFor(() => expect(fake.calls).toHaveLength(3))
+    const second = fake.calls[2]
+    expect(second?.request).toMatchObject({ id: ID, baseRevision: 5 })
+    await act(() => second?.answer(fake.applied(second.request)))
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(status()).toBe(CONFLICT_COPY.done.keepBoth)
+    expect(readDraft(screen.getByTestId('draft')).title).toBe('Mine, edited')
+  })
+
+  test('a save that fails keeps the dialog open, says why, and can be tried again', async () => {
+    const { fake, meet } = renderConflict()
+    const dialog = await meet(savedCopy(ID))
+
+    fireEvent.click(button(dialog, CONFLICT_COPY.keep.label))
+    await waitFor(() => expect(fake.calls).toHaveLength(2))
+    await act(() => fake.calls[1]?.answer({ kind: 'retry' }))
+
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(CONFLICT_COPY.failed.failed)
+    expect(screen.getByRole('alertdialog')).toBe(dialog)
+
+    fireEvent.click(button(dialog, CONFLICT_COPY.keep.label))
+    await waitFor(() => expect(fake.calls).toHaveLength(3))
+    expect(fake.calls[2]?.request).toEqual(fake.calls[1]?.request)
+  })
+
+  test('while this tab publishes the draft, every choice is disabled and says why', async () => {
+    const { held, session, meet } = renderConflict()
+    const dialog = await meet(savedCopy(ID))
+
+    act(() => {
+      held.locks?.lock(session())
+    })
+
+    for (const label of [CONFLICT_COPY.keep.label, CONFLICT_COPY.useSaved.label]) {
+      expect(button(dialog, label).matches(':disabled')).toBe(true)
+    }
+    expect(button(dialog, CONFLICT_COPY.keepBoth.label).matches(':disabled')).toBe(true)
+    expect(dialog.textContent).toContain(CONFLICT_COPY.publishing)
+  })
+
+  test('a newer copy met by Keep this version replaces the one shown, says so, and takes focus', async () => {
+    const { fake, meet } = renderConflict()
+    const dialog = await meet(savedCopy(ID, { title: 'Saved title' }))
+
+    fireEvent.click(button(dialog, CONFLICT_COPY.keep.label))
+    await waitFor(() => expect(fake.calls).toHaveLength(2))
+    const newer = savedCopy(ID, { revision: 6, title: 'Saved again' })
+    await act(() => fake.calls[1]?.answer(conflictWith(newer)))
+
+    await waitFor(() => expect(dialog.textContent).toContain(CONFLICT_COPY.changedAgain))
+    expect(dialog.querySelector('[data-field="title"]')?.textContent).toContain('Saved again')
+    expect(document.activeElement?.getAttribute('data-component')).toBe('conflict-title')
+    expect(within(dialog).queryByRole('alert')).toBeNull()
+  })
+})
+
+test('when the dialog’s code cannot load, the warning of before shows, and Try again loads it', async () => {
+  chunk.failures = 1
+  const { meet } = renderConflict()
+  const dialog = meet(savedCopy(ID))
+  await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
+
+  const fallback = await waitFor(() => {
+    const found = document.querySelector<HTMLElement>('[data-component="conflict-fallback"]')
+    if (!found) throw new Error('No fallback')
+    return found
+  })
+  expect(fallback.textContent).toContain(STOP_REASON_COPY.conflict.message)
+  expect(within(fallback).queryByRole('button', { name: 'Reload' })).toBeNull()
+
+  fireEvent.click(within(fallback).getByRole('button', { name: 'Try again' }))
+
+  expect(await dialog).toBeTruthy()
+  expect(document.querySelector('[data-component="conflict-fallback"]')).toBeNull()
+})

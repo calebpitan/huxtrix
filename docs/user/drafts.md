@@ -37,7 +37,28 @@ and each retry, say nothing.
 
 When a save finds the draft deleted, or already published, the editor becomes read-only: the text
 stays, and you can still select and copy it, but nothing you type changes it. The notice says what
-happened. A draft changed in another tab stays editable; the notice says so.
+happened.
+
+## A draft changed somewhere else
+
+When this draft was saved in another tab or on another device after this page last saved, saving
+here stops so nothing is overwritten, and a dialog asks what to keep. It shows when the saved copy
+last changed, each detail that differs (this device's and the saved copy's), and the text as one
+document: text only on this device is underlined, text only in the saved copy is struck through, and
+a screen reader hears which side each is on. Nothing is lost until you choose:
+
+- **Keep this version** saves what this device has over the saved copy.
+- **Use the saved copy** shows the saved copy here; what only this device had is discarded.
+- **Keep both as two drafts** keeps this version here and saves the saved copy as a separate draft,
+  titled "Copy of …". Its images, cover and gallery are not copied.
+
+The dialog can't be dismissed without a choice, and its choices wait while the draft is being
+published. If its choice can't be saved (you're offline, say), it stays open and says why; choose
+again to retry. If the dialog can't load, a notice says to copy what you need; Try again loads it.
+If the saved copy is identical to what you have, there is nothing to choose and no dialog shows.
+
+If publishing finds that the draft changed elsewhere and nothing here was unsaved, the page shows
+the latest version in place and asks you to review it, then publish.
 
 ## Leaving
 

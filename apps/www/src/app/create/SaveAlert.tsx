@@ -28,6 +28,8 @@ export function SaveAlert() {
   // The narrow copy, hidden from `lg` up by CSS unless saving stopped: a failed or offline save has
   // the header's word there. No width is read in script, so the server renders the same.
   if (!status.trouble) return null
+  // A conflict is the conflict dialog's (`DraftConflict`): one place says it, not two.
+  if (status.trouble === 'stopped' && status.reason === 'conflict') return null
   const copy = saveAlertCopy(status.trouble, status.reason, { narrow: true })
   if (!copy) return null
   const narrowOnly = saveAlertCopy(status.trouble, status.reason, { narrow: false }) === null

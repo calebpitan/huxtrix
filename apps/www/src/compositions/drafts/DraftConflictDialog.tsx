@@ -1,0 +1,280 @@
+'use client'
+
+import { useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react'
+
+import { formatExactTime } from '@hux/content'
+
+import * as AppDialog from '@/components/dialog/app-dialog'
+import { Button } from '@/components/ui/button'
+import { DialogFooter } from '@/components/ui/dialog'
+import {
+  useDraftPublishing,
+  useDraftStore,
+  useTextEditor,
+} from '@/compositions/editor/TextEditorProvider'
+import {
+  type SavedCopy,
+  fieldsOfCopy,
+  isCopyOpenable,
+  keepBothOffer,
+} from '@/compositions/editor/conflict-copy'
+import { draftBodyNodes } from '@/compositions/editor/draft-body'
+import { CONFLICT_COPY, CONFLICT_FIELD_LABELS } from '@/compositions/editor/draft-save-copy'
+import { type ConflictChoiceResult, savedFieldsOf } from '@/compositions/editor/draft-store'
+import { copyFromLoaded } from '@/compositions/editor/loaded-draft'
+import { useCurrentBreakpoint } from '@/hooks/use-breakpoint'
+import { useMounted } from '@/hooks/use-mounted'
+
+import { ConflictField } from './ConflictField'
+import { DraftBodyDiff } from './DraftBodyDiff'
+import { useEditedClock } from './RenderClock'
+import { differingFields } from './draft-compare'
+
+export interface DraftConflictDialogProps {
+  /** `false` once a choice is done: the dialog closes, still showing the copy */
+  open: boolean
+  /** The saved copy the last save met */
+  copy: SavedCopy
+  /** Set when the saved copy changed again while the dialog was open */
+  changedAgain: boolean
+  /** Called once a choice is done, with the line that says what it did */
+  onDone: (message: string) => void
+  /** Called as the dialog closes, to move focus into the page (it has no trigger) */
+  onCloseAutoFocus: (event: Event) => void
+}
+
+type Choice = 'keep' | 'use-saved' | 'keep-both'
+
+const TITLE_SELECTOR = '[data-component="conflict-title"]'
+
+function failureText(result: Exclude<ConflictChoiceResult, { ok: true }>): string {
+  if (result.reason === 'offline') return CONFLICT_COPY.failed.offline
+  if (result.reason === 'failed' || result.reason === 'timeout') return CONFLICT_COPY.failed.failed
+  if (result.reason === 'publishing') return CONFLICT_COPY.failed.publishing
+  return CONFLICT_COPY.failed.other
+}
+
+function focusTitle() {
+  document.querySelector<HTMLElement>(TITLE_SELECTOR)?.focus()
+}
+
+const sameList = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((item, index) => item === b[index])
+
+const imagesText = (count: number) =>
+  count === 0 ? 'No images' : count === 1 ? '1 image' : `${count} images`
+
+/**
+ * The conflict dialog (#72): what differs between this device's draft and the saved copy a save
+ * met, and the three ways out. It must be answered: Escape, a press outside and a swipe do not close
+ * it. Nothing here writes while this tab publishes the draft.
+ */
+export function DraftConflictDialog({
+  open,
+  copy,
+  changedAgain,
+  onDone,
+  onCloseAutoFocus,
+}: DraftConflictDialogProps) {
+  const breakpoint = useCurrentBreakpoint()
+  const ready = useMounted()
+  const type = ready && breakpoint !== 'base' ? 'float' : 'swipe'
+  const { session, draft } = useTextEditor()
+  const store = useDraftStore()
+  const publishing = useDraftPublishing()
+  const { stored } = useSyncExternalStore(
+    session.subscribe,
+    session.getSnapshot,
+    session.getSnapshot,
+  )
+  const { timeZone } = useEditedClock()
+  const [running, setRunning] = useState<Choice | null>(null)
+  const [failure, setFailure] = useState<string | null>(null)
+  const keepId = useId()
+  const useSavedId = useId()
+  const keepBothId = useId()
+  // A failure belongs to the copy it was met with: a newer copy clears it.
+  const [failedFor, setFailedFor] = useState<SavedCopy | null>(null)
+
+  const openable = isCopyOpenable(copy)
+  const offer = useMemo(() => keepBothOffer(copy), [copy])
+  const deviceFields = savedFieldsOf(draft)
+  const savedFields = useMemo(() => fieldsOfCopy(copy), [copy])
+  const fields = differingFields(deviceFields, savedFields)
+  const deviceBody = useMemo(() => draftBodyNodes(draft.body), [draft.body])
+  const coverChanged = stored.coverAssetId !== copy.coverAssetId
+  const galleryChanged = !sameList(stored.media, copy.media)
+
+  useEffect(() => {
+    if (changedAgain) focusTitle()
+  }, [changedAgain, copy])
+  const shownFailure = failedFor === copy ? failure : null
+
+  const run = async (choice: Choice, act: () => Promise<ConflictChoiceResult>, done: string) => {
+    setRunning(choice)
+    setFailure(null)
+    const result = await act()
+    setRunning(null)
+    if (result.ok) {
+      onDone(done)
+      return
+    }
+    // A newer saved copy came back: the dialog shows it, and says so.
+    if (result.reason === 'stopped' && result.stop === 'conflict') return
+    setFailure(failureText(result))
+    setFailedFor(copy)
+  }
+
+  const handleKeepThisVersion = () => {
+    void run('keep', () => session.keepThisVersion(copy), CONFLICT_COPY.done.keep)
+  }
+  const handleUseSavedCopy = () => {
+    void run(
+      'use-saved',
+      () => session.replaceWithCopy(copyFromLoaded(copy), copy.updatedAt),
+      CONFLICT_COPY.done.useSaved,
+    )
+  }
+  const handleKeepBoth = () => {
+    if (!offer.offered) return
+    void run(
+      'keep-both',
+      () => store.keepBoth(session, copy, offer.fields),
+      CONFLICT_COPY.done.keepBoth,
+    )
+  }
+  const handleOpenAutoFocus = (event: Event) => {
+    event.preventDefault()
+    focusTitle()
+  }
+
+  const disabled = publishing || running !== null
+  const keepBothLine = offer.offered
+    ? offer.withoutImages
+      ? CONFLICT_COPY.keepBoth.withoutImages
+      : CONFLICT_COPY.keepBoth.line
+    : offer.reason === 'unopenable'
+      ? CONFLICT_COPY.keepBoth.unopenable
+      : CONFLICT_COPY.keepBoth.noText
+
+  const footer = (
+    <DialogFooter className="flex flex-col gap-3 sm:flex-col">
+      {publishing ? <p className="text-sm">{CONFLICT_COPY.publishing}</p> : null}
+      {shownFailure ? (
+        <p role="alert" className="text-destructive text-sm">
+          {shownFailure}
+        </p>
+      ) : null}
+      <div className="flex flex-col gap-1">
+        <Button
+          size="lg"
+          disabled={disabled}
+          aria-describedby={keepId}
+          onClick={handleKeepThisVersion}
+        >
+          {CONFLICT_COPY.keep.label}
+        </Button>
+        <p id={keepId} className="text-muted-foreground text-xs">
+          {CONFLICT_COPY.keep.line}
+        </p>
+      </div>
+      <div className="flex flex-col gap-1">
+        <Button
+          size="lg"
+          variant="secondary"
+          disabled={disabled}
+          aria-describedby={useSavedId}
+          onClick={handleUseSavedCopy}
+        >
+          {CONFLICT_COPY.useSaved.label}
+        </Button>
+        <p id={useSavedId} className="text-muted-foreground text-xs">
+          {openable ? CONFLICT_COPY.useSaved.line : CONFLICT_COPY.useSaved.unopenable}
+        </p>
+      </div>
+      <div className="flex flex-col gap-1">
+        <Button
+          size="lg"
+          variant="secondary"
+          disabled={disabled || !offer.offered}
+          aria-describedby={keepBothId}
+          onClick={handleKeepBoth}
+        >
+          {CONFLICT_COPY.keepBoth.label}
+        </Button>
+        <p id={keepBothId} className="text-muted-foreground text-xs">
+          {keepBothLine}
+        </p>
+      </div>
+    </DialogFooter>
+  )
+
+  return (
+    <AppDialog.Root
+      type={type}
+      alert
+      open={open}
+      title={
+        <AppDialog.Title type={type} data-component="conflict-title" tabIndex={-1}>
+          {CONFLICT_COPY.title}
+        </AppDialog.Title>
+      }
+      description={CONFLICT_COPY.description}
+      onOpenAutoFocus={handleOpenAutoFocus}
+      onCloseAutoFocus={onCloseAutoFocus}
+      Footer={footer}
+      FloatContentProps={{ className: 'flex max-h-[90dvh] flex-col sm:max-w-2xl' }}
+      SwipeContentProps={{ className: 'rounded-t-4xl' }}
+    >
+      <div className="flex min-h-0 flex-col gap-4 overflow-y-auto" data-component="conflict-body">
+        {changedAgain ? <p className="text-sm font-medium">{CONFLICT_COPY.changedAgain}</p> : null}
+        <p className="text-muted-foreground text-sm">
+          {CONFLICT_COPY.savedAt}{' '}
+          <time dateTime={copy.updatedAt.toISOString()}>
+            {formatExactTime(copy.updatedAt, timeZone)}
+          </time>
+        </p>
+        {fields.length > 0 || coverChanged || galleryChanged ? (
+          <dl className="flex flex-col gap-3">
+            {fields.map((name) => (
+              <ConflictField key={name} name={name} device={deviceFields} saved={savedFields} />
+            ))}
+            {coverChanged ? (
+              <div
+                className="flex flex-col gap-1"
+                data-component="conflict-field"
+                data-field="cover"
+              >
+                <dt className="text-sm font-medium">{CONFLICT_FIELD_LABELS.coverAssetId}</dt>
+                <dd className="text-sm">Cover changed</dd>
+              </div>
+            ) : null}
+            {galleryChanged ? (
+              <div
+                className="flex flex-col gap-1"
+                data-component="conflict-field"
+                data-field="media"
+              >
+                <dt className="text-sm font-medium">{CONFLICT_FIELD_LABELS.media}</dt>
+                <dd className="grid grid-cols-[auto_1fr] gap-x-3 text-sm">
+                  <span className="text-muted-foreground">{CONFLICT_COPY.device}</span>
+                  <span>{imagesText(stored.media.length)}</span>
+                  <span className="text-muted-foreground">{CONFLICT_COPY.saved}</span>
+                  <span>{imagesText(copy.media.length)}</span>
+                </dd>
+              </div>
+            ) : null}
+          </dl>
+        ) : null}
+        <section className="flex flex-col gap-2" aria-label={CONFLICT_COPY.body}>
+          <h3 className="text-sm font-medium">{CONFLICT_COPY.body}</h3>
+          {openable ? (
+            <DraftBodyDiff saved={copy.body} device={deviceBody} />
+          ) : (
+            <p className="text-sm">{CONFLICT_COPY.newerEditor}</p>
+          )}
+        </section>
+      </div>
+    </AppDialog.Root>
+  )
+}

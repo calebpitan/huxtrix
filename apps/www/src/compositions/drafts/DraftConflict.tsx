@@ -1,0 +1,122 @@
+'use client'
+
+import { type ComponentType, useCallback, useEffect, useState } from 'react'
+
+import { Button } from '@/components/ui/button'
+import { useSaveStatus } from '@/compositions/editor/TextEditorProvider'
+import { type SavedCopy, readSavedCopy } from '@/compositions/editor/conflict-copy'
+import { STOP_REASON_COPY, TRY_AGAIN_LABEL } from '@/compositions/editor/draft-save-copy'
+
+import type { DraftConflictDialogProps } from './DraftConflictDialog'
+import { loadConflictDialog } from './conflict-dialog-loader'
+
+type DialogModule = ComponentType<DraftConflictDialogProps>
+
+export interface DraftConflictProps {
+  /**
+   * Where focus goes once the dialog closes: the editor's editable on the editor page, the
+   * heading on the publish step. Read at that moment, after a replaced draft has remounted.
+   */
+  focusTarget: () => HTMLElement | null
+}
+
+/**
+ * Shows the conflict dialog while saving is stopped by a newer saved copy, beside the save alert
+ * (which says nothing about a conflict). The dialog holds through a choice, and a polite line says
+ * what the choice did. When the dialog's code cannot load, the warning of before #72 shows in its
+ * place, with a way to load it again.
+ */
+export function DraftConflict({ focusTarget }: DraftConflictProps) {
+  const status = useSaveStatus()
+  const raw =
+    status?.phase === 'stopped' && status.reason === 'conflict' ? status.conflict : undefined
+
+  const [seen, setSeen] = useState<unknown>(undefined)
+  const [active, setActive] = useState<SavedCopy | null>(null)
+  // The copy the dialog last showed, kept while it closes
+  const [shown, setShown] = useState<SavedCopy | null>(null)
+  const [changedAgain, setChangedAgain] = useState(false)
+  const [unreadable, setUnreadable] = useState(false)
+  const [done, setDone] = useState('')
+  // A new conflict copy, read once: it opens the dialog, or replaces the one it shows.
+  if (raw !== seen) {
+    setSeen(raw)
+    if (raw !== undefined) {
+      const copy = readSavedCopy(raw)
+      setUnreadable(copy === null)
+      if (copy) {
+        setChangedAgain(active !== null)
+        setActive(copy)
+        setShown(copy)
+        setDone('')
+      }
+    }
+  }
+
+  const [Dialog, setDialog] = useState<DialogModule | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const load = useCallback(
+    () =>
+      loadConflictDialog().then(
+        (component) => {
+          setLoadFailed(false)
+          setDialog(() => component)
+        },
+        () => setLoadFailed(true),
+      ),
+    [],
+  )
+  const wanted = active !== null && Dialog === null
+  useEffect(() => {
+    if (wanted) void load()
+  }, [load, wanted])
+
+  const handleDone = (message: string) => {
+    setActive(null)
+    setChangedAgain(false)
+    setDone(message)
+  }
+  const handleCloseAutoFocus = (event: Event) => {
+    event.preventDefault()
+    focusTarget()?.focus()
+  }
+  const handleTryAgain = () => {
+    void load()
+  }
+
+  const fallback = (unreadable && raw !== undefined) || (active !== null && loadFailed)
+
+  return (
+    <>
+      <p
+        role="status"
+        data-component="conflict-status"
+        className={done ? 'text-muted-foreground mx-2 my-2 text-sm' : 'sr-only'}
+      >
+        {done}
+      </p>
+      {fallback ? (
+        <div
+          data-component="conflict-fallback"
+          className="text-foreground mx-2 my-2 flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3 text-sm"
+        >
+          <p className="min-w-0 flex-1">{STOP_REASON_COPY.conflict.message}</p>
+          {loadFailed && !unreadable ? (
+            <Button size="sm" variant="secondary" onClick={handleTryAgain}>
+              {TRY_AGAIN_LABEL}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {shown && Dialog ? (
+        <Dialog
+          open={active !== null}
+          copy={shown}
+          changedAgain={changedAgain}
+          onDone={handleDone}
+          onCloseAutoFocus={handleCloseAutoFocus}
+        />
+      ) : null}
+    </>
+  )
+}
