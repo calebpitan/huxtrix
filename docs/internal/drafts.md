@@ -1052,6 +1052,23 @@ fit the save's limits, and the request is checked the same way, for this draft. 
 any check is removed. A copy with a `v` higher than this code knows is not used, not removed and not
 replaced.
 
+**The images.** A copy holds what a save writes, read through #76's projection (`saved-images.ts`,
+the same `readSaved` a save uses): `coverAssetId` and `media` are asset ids of ready images only,
+and the body's image nodes are `{ type, id, assetId, children }`. An upload still on its way, failed
+or canceled is left out as a save leaves it out: the cover keeps the one it replaces (or none), the
+gallery goes without it, and the body drops its node. So no upload id is in a copy, in its fields,
+its body or its request: an upload id names a file in this page's memory, which the next page load
+does not have, and only the server's asset can be drawn and saved there. Both fields are checked as
+the server's raw input is (`ID`s, at most `MEDIA_LIMIT` pictures). A restore brings them back as
+stored references (`{ assetId }`), as `copyFromLoaded` makes them, and the session's `stored` stays
+the server's, so the save sends what differs. Drawing them is #76's (`SessionImages.resolve` against
+the listing that came with the draft): `stored` is drawn, `unknown` (a cut listing, or none) is kept
+and saved. An id the complete listing lacks (`missing`: deleted, or never this draft's) is left out
+at the restore (`restoredDraft`): a save writes any `{ assetId }` as the server's own, so writing it
+would be refused (`draft-image-not-usable`) and stop the restore's save. Row 5 holds for the images
+too: the restore saves on the copy's base, so a newer cover from another device meets the conflict,
+never a blind write.
+
 **When it is written.** At most once a second while the author types, and about a second after the
 last change. At once when the queue has a new request to send: the status change that announces it
 runs before the request leaves, in the same task, so the copy holds that request. In the hide
@@ -1152,6 +1169,9 @@ copy. The announcer says it once per trouble episode. After a final stop (`draft
 Tests: `draft-copies.test.ts` (the module, on fake-indexeddb), `draft-copy-writer.test.ts` (when it
 writes and removes, the gates, two tabs, the drop on both paths, a published-elsewhere stop),
 `DraftRouteScope.copy.test.tsx` (rows 1 to 8 and 11, the account, the new draft's address),
+`draft-copy-images.test.ts` (no upload id in a copy; a restored cover and gallery drawn, a missing
+id left out, an unknown one kept, the copy's base kept over a newer cover),
+`navigation-guard.images.test.tsx` (an image at risk keeps its words when the text is copied),
 `DraftAutosave.test.tsx` (the address at the first copy), `run-publish.test.ts` (the removal before
 the page leaves), `draft-save-queue.test.ts` (`resend`) and `save-status.test.tsx` (the label).
 
@@ -1332,7 +1352,8 @@ constraint's name.
 - A draft deleted on another device is gone here too, with anything typed here that had not been
   saved: its copy is removed when the server holds no row.
 - The copy is per browser and per account. It holds no uploads: an image added and not yet uploaded
-  is not in it.
+  (or failed) is not in it, and after a restore the author adds it again. The leave prompt names
+  such an image with #76's words, also when the text is copied.
 - The handover and the Back rule depend on the create layout unmounting when the author leaves the
   create routes: `disableSaving` runs in its cleanup. With `cacheComponents` (React Activity keeping
   the layout hidden instead of unmounting it) the layout would stay mounted and saving would not be

@@ -35,8 +35,9 @@ the page retries.
 When a save cannot get through but this browser has kept your latest changes, the header says Saved
 on this device instead of Could not save, and the notice says so too. The next time you open the
 draft in this browser, signed in to the same account, it comes back as you left it and is saved. The
-copy is kept only in this browser, for this account, for up to 30 days, and it does not hold images
-that had not finished uploading. After a draft is published or deleted, nothing is kept.
+copy is kept only in this browser, for this account, for up to 30 days. A picture that had not
+finished uploading is not in it, and you have to add it again. After a draft is published or
+deleted, nothing is kept.
 
 A screen reader hears about saving only when something goes wrong (a save failed, you went offline,
 or saving stopped, worded as the notice is) and once more when saving works again ("Saved"). Typing,

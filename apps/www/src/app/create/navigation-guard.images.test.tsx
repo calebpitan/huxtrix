@@ -5,7 +5,11 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { useNavigationGuard } from 'next-navigation-guard'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
-import { LEAVE_IMAGES_DIALOG_COPY, leaveImagesCopy } from '@/compositions/editor/draft-save-copy'
+import {
+  LEAVE_IMAGES_DIALOG_COPY,
+  LEAVE_ON_DEVICE_DIALOG_COPY,
+  leaveImagesCopy,
+} from '@/compositions/editor/draft-save-copy'
 import { SAVE_DELAY_MS } from '@/compositions/editor/draft-save-queue'
 
 import { createFakeSaving, settleTimers } from '../../../test/draft-saving'
@@ -232,4 +236,31 @@ test('the words for several images, and for each mix', () => {
   expect(leaveImagesCopy({ uploading: 1, failed: 1, saves: true }).description).toBe(
     "Your latest changes and some image uploads aren't saved yet.",
   )
+})
+
+test('an image at risk while every text is copied on this device (#73): the image words, not "Saved on this device only"', async () => {
+  const context = renderGuard()
+  const uploadId = context.images.add(imageFile())
+  act(() => {
+    context.session.updateDraft({ title: 'Changed', cover: { uploadId, replaces: null } })
+  })
+  await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
+  await act(() => context.calls[0]?.answer({ kind: 'retry' }) ?? Promise.resolve())
+  act(() => {
+    context.session.setOnDevice(true)
+  })
+  // The text alone would get the on-device words; the image is not in any copy.
+  expect(context.store.leaveRiskOnDevice()).toBe(true)
+  expect(context.store.imageLeaveRisk().uploading).toBe(1)
+  context.openDialog()
+
+  const words = leaveImagesCopy({ uploading: 1, failed: 0, saves: true })
+  expect(screen.getByText(words.title)).toBeTruthy()
+  expect(screen.getByText(words.description)).toBeTruthy()
+  expect(screen.queryByText(LEAVE_ON_DEVICE_DIALOG_COPY.title)).toBeNull()
+  expect(screen.queryByText(LEAVE_ON_DEVICE_DIALOG_COPY.description)).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  expect(screen.getByRole('button', { name: LEAVE_IMAGES_DIALOG_COPY.keepEditing })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: LEAVE_IMAGES_DIALOG_COPY.leave }))
+  expect(guardState.accept).toHaveBeenCalled()
 })
