@@ -57,5 +57,9 @@ uploading, and is published with the post; one that is still uploading, or faile
 that was never saved is saved first, then its pictures upload. A post holds at most 10. The post
 cannot hold a heading or a code block until you turn it into an article. Switching an article back
 to Post shows its first paragraph; changing it keeps the rest of the article, pictures included, but
-they stay in the article rather than moving into the gallery. On a narrow window there is no feed
-preview and no Preview button.
+they stay in the article rather than moving into the gallery. Nothing is dropped, so such a draft
+cannot be posted as a post while it holds more than that one paragraph: Post says the post has more
+than a short post can hold. Switch back to Article to publish all of it, or to remove the rest
+there. This is also true of a post you turned into an article and back: its pictures are now in the
+writing, not in the gallery, so it cannot be posted as a post until you remove them in the article.
+On a narrow window there is no feed preview and no Preview button.

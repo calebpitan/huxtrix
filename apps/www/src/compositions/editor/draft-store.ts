@@ -22,7 +22,7 @@ import {
   type SavedAnswer,
   type StopReason,
 } from './draft-save-queue'
-import { type LiveImages, liveImages } from './live-images'
+import { type LiveImages, type SettledImages, type ShownUpload, liveImages } from './live-images'
 import { toSavedBody } from './saved-body'
 import {
   NEW_DRAFT_FIELDS,
@@ -215,13 +215,22 @@ function listingOf(copy: DraftCopy | undefined): ImageListing | null {
   return copy.images ?? null
 }
 
-/** Every upload the draft shows: the cover's, the gallery's, and the body's, once each */
-function shownUploadIds(draft: Draft): string[] {
-  const ids = bodyUploadIds(draftBodyNodes(draft.body))
-  if (draft.cover && 'uploadId' in draft.cover) ids.add(draft.cover.uploadId)
-  for (const ref of draft.media) if ('uploadId' in ref) ids.add(ref.uploadId)
-  return [...ids]
+/** Every upload the draft shows, by where: the cover's, each of the gallery's, the body's once each */
+function shownUploads(draft: Draft): ShownUpload[] {
+  const shown: ShownUpload[] = []
+  if (draft.cover && 'uploadId' in draft.cover) {
+    shown.push({ uploadId: draft.cover.uploadId, field: 'cover' })
+  }
+  for (const ref of draft.media)
+    if ('uploadId' in ref) shown.push({ uploadId: ref.uploadId, field: 'media' })
+  for (const uploadId of bodyUploadIds(draftBodyNodes(draft.body))) {
+    shown.push({ uploadId, field: 'body' })
+  }
+  return shown
 }
+
+/** Nothing shown was in flight or failed */
+const NONE_FAILED: SettledImages = { failed: 0, fields: [] }
 
 /** The draft's field a saved field is read from: the same name, but `cover` for the cover. */
 function draftFieldOf(name: SavedFieldName): keyof Draft {
@@ -482,12 +491,12 @@ export class DraftSession {
    * Rejects with an `AbortError` when `signal` aborts: an upload that waits on the network or on a
    * stopped draft does not end by itself. At once with none failed when the session has no images.
    */
-  settleImages(options: { signal?: AbortSignal } = {}): Promise<{ failed: number }> {
+  settleImages(signal?: AbortSignal): Promise<SettledImages> {
     const images = this.liveImages
     if (!images) {
-      return options.signal?.aborted ? Promise.reject(abortError()) : Promise.resolve({ failed: 0 })
+      return signal?.aborted ? Promise.reject(abortError()) : Promise.resolve(NONE_FAILED)
     }
-    return images.settle(() => shownUploadIds(this.draftRef.current), options)
+    return images.settle(() => shownUploads(this.draftRef.current), signal)
   }
 
   /**
@@ -997,17 +1006,18 @@ export class DraftStore {
    * (see {@link DraftSession.settleImages}). Publish (#78) calls it before its last save. At once
    * with none failed when nothing is held. Rejects with an `AbortError` when `signal` aborts.
    */
-  async settleImages(
-    draftId: string | null,
-    options: { signal?: AbortSignal } = {},
-  ): Promise<{ failed: number }> {
-    if (options.signal?.aborted) throw abortError()
+  async settleImages(draftId: string | null, signal?: AbortSignal): Promise<SettledImages> {
+    if (signal?.aborted) throw abortError()
     const sessions =
       draftId === null
         ? [this.sessions.get(null)].filter((session) => session !== undefined)
         : this.sessionsOf(draftId)
-    const settled = await Promise.all(sessions.map((session) => session.settleImages(options)))
-    return { failed: settled.reduce((sum, { failed }) => sum + failed, 0) }
+    const settled = await Promise.all(sessions.map((session) => session.settleImages(signal)))
+    const fields = new Set(settled.flatMap((each) => each.fields))
+    return {
+      failed: settled.reduce((sum, { failed }) => sum + failed, 0),
+      fields: (['cover', 'media', 'body'] as const).filter((field) => fields.has(field)),
+    }
   }
 
   private dropSession(session: DraftSession) {

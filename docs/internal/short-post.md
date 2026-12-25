@@ -127,7 +127,10 @@ replaces to the post.
 - **Turning a post into an article puts the gallery in the body.** The body's nodes stay as they are
   and first. Each reference becomes an image node after them, and those adjacent nodes render as one
   grid. `media` is cleared. `cover` is unchanged. Switching back to Post shows the paragraph, and
-  editing it keeps every other node: an article toggled to Post and back loses nothing.
+  editing it keeps every other node: an article toggled to Post and back loses nothing. Publish
+  writes nothing to the body either, so a post whose body is more than the one paragraph is refused
+  (`post-body-not-short`, by the local check and by the server) until the author switches back to
+  Article.
 - **Post and Article are one-way.** Turning an article back into a post moves nothing from the body
   into the gallery: an article's images sit between its paragraphs, and a round trip would move them
   to the end.

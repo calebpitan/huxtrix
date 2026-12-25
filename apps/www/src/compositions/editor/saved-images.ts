@@ -11,25 +11,50 @@ import type { ImageRef, SessionImages } from '@/lib/uploads/images'
 
 import type { DraftCover } from './draft-store'
 
+/** What the projection asks of the images: what a save writes for a reference */
+export type ImageSaver = Pick<SessionImages, 'savedRef'>
+
+/**
+ * The images as the last save of a publish will see them once the uploads settle: a ready upload
+ * is its asset, and one still on its way (checking, waiting for the draft, queued, uploading,
+ * processing) stands for the asset it will be, by its upload id. A failed or canceled upload, one
+ * from another page, and one waiting on a first save that stopped stay out. The publish check reads
+ * the draft through it (`local-check.ts`); no save does.
+ */
+export function afterUploadsSettle(
+  images: Pick<SessionImages, 'resolve' | 'savedRef'> | null,
+): ImageSaver | null {
+  if (!images) return null
+  return {
+    savedRef: (ref) => {
+      const saved = images.savedRef(ref)
+      if (saved || !('uploadId' in ref)) return saved
+      const view = images.resolve(ref)
+      if (view.phase !== 'upload') return null
+      const { upload } = view
+      if (upload.phase === 'failed' || upload.phase === 'canceled') return null
+      if (upload.phase === 'waiting-for-draft' && upload.wait.kind === 'stopped') return null
+      return { assetId: ref.uploadId }
+    },
+  }
+}
+
 /** The asset a save writes for `ref`, or `null` to leave it out */
-function savedAssetOf(ref: ImageRef, images: SessionImages | null): string | null {
+function savedAssetOf(ref: ImageRef, images: ImageSaver | null): string | null {
   // A stored asset is the server's own: written as it is, whatever the listing says of it.
   if ('assetId' in ref) return ref.assetId
   return images?.savedRef(ref)?.assetId ?? null
 }
 
 /** The cover a save writes: the upload's asset once ready, else the cover it replaces, or none */
-export function savedCoverOf(
-  cover: DraftCover | null,
-  images: SessionImages | null,
-): string | null {
+export function savedCoverOf(cover: DraftCover | null, images: ImageSaver | null): string | null {
   if (!cover) return null
   if ('assetId' in cover) return cover.assetId
   return savedAssetOf({ uploadId: cover.uploadId }, images) ?? cover.replaces
 }
 
 /** The gallery a save writes: stored assets and ready uploads, in order */
-export function savedMediaOf(media: readonly ImageRef[], images: SessionImages | null): string[] {
+export function savedMediaOf(media: readonly ImageRef[], images: ImageSaver | null): string[] {
   return media.flatMap((ref) => {
     const assetId = savedAssetOf(ref, images)
     return assetId === null ? [] : [assetId]
@@ -46,7 +71,7 @@ const IMAGE_TYPE = 'img'
  * The image node a save writes for `node`, or `null` to leave it out. It holds exactly `type`,
  * `id`, `assetId` and `children`: the body table refuses any other key on an image.
  */
-function savedImageNode(node: Record<string, unknown>, images: SessionImages | null) {
+function savedImageNode(node: Record<string, unknown>, images: ImageSaver | null) {
   let assetId: string | null = null
   if (typeof node.assetId === 'string' && node.assetId) {
     // A stored asset is the server's own: written as it is, as the cover's and the gallery's are.
@@ -70,7 +95,7 @@ function savedImageNode(node: Record<string, unknown>, images: SessionImages | n
  * below them are the editor's own (by reference); the editor's value is never changed. `null` when
  * the list itself was emptied that way.
  */
-function projectNodes(nodes: readonly unknown[], images: SessionImages | null): unknown[] | null {
+function projectNodes(nodes: readonly unknown[], images: ImageSaver | null): unknown[] | null {
   const kept: unknown[] = []
   let changed = false
 
@@ -108,7 +133,7 @@ function projectNodes(nodes: readonly unknown[], images: SessionImages | null): 
  */
 export function savedBodyNodes(
   nodes: readonly unknown[] | undefined,
-  images: SessionImages | null,
+  images: ImageSaver | null,
 ): unknown[] | undefined {
   if (nodes === undefined) return undefined
   return projectNodes(nodes, images) ?? []

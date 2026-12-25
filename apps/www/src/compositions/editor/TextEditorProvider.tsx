@@ -25,6 +25,7 @@ import {
   isDraftOpenable,
 } from './draft-store'
 import { PublishLocks } from './publish-lock'
+import { type PublishUploads, PublishUploadsContext } from './publish-uploads'
 import { type ImageUploadDeps, browserUploadDeps, sessionImagesFactory } from './session-images'
 
 export type { Draft, DraftKey, DraftType, DraftVisibility, EditorMode } from './draft-store'
@@ -229,5 +230,14 @@ export function TextEditorProvider({
   // scope handed out stay usable: their next use (strict mode mounts twice) builds new ones.
   useEffect(() => () => value.store.dispose(), [value])
 
-  return <TextEditorProviderContext value={value}>{children}</TextEditorProviderContext>
+  // Publish waits for the draft's uploads through the store (`settleImages`).
+  const [uploadsForPublish] = useState<PublishUploads>(() => ({
+    settle: (draftId, signal) => value.store.settleImages(draftId, signal),
+  }))
+
+  return (
+    <TextEditorProviderContext value={value}>
+      <PublishUploadsContext value={uploadsForPublish}>{children}</PublishUploadsContext>
+    </TextEditorProviderContext>
+  )
 }

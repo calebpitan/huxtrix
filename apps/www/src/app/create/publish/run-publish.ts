@@ -9,7 +9,7 @@ import {
   type StopReason,
 } from '@/compositions/editor/draft-save-queue'
 import type { PausedDraft, SessionFlushResult } from '@/compositions/editor/draft-store'
-import type { PublishUploads } from '@/compositions/editor/publish-uploads'
+import type { ImageField, PublishUploads } from '@/compositions/editor/publish-uploads'
 
 /** How long publish waits for the last save (`session.flush`): one save request's timeout. */
 export const PUBLISH_FLUSH_TIMEOUT_MS = REQUEST_TIMEOUT_MS
@@ -36,7 +36,8 @@ export type PublishOutcome =
   | { kind: 'published'; draftId: string; answer: PublishAnswer }
   /** The local check or the server refused; nothing was published */
   | { kind: 'refused'; problems: PublishProblem[]; local: boolean }
-  | { kind: 'upload-failed'; failed: number }
+  /** Shown uploads that will not be saved, and the fields they are in */
+  | { kind: 'upload-failed'; failed: number; fields: ImageField[] }
   | ({ kind: 'not-saved' } & NotSaved)
   /** A new draft with nothing saved: there is nothing to publish */
   | { kind: 'nothing' }
@@ -157,8 +158,8 @@ export async function runPublish(deps: PublishDeps): Promise<PublishOutcome> {
     const problems = deps.localProblems(session.draftRef.current)
     if (problems.length > 0) return release({ kind: 'refused', problems, local: true })
 
-    const { failed } = await deps.uploads.settle(session.getSnapshot().draftId)
-    if (failed > 0) return release({ kind: 'upload-failed', failed })
+    const { failed, fields } = await deps.uploads.settle(session.getSnapshot().draftId)
+    if (failed > 0) return release({ kind: 'upload-failed', failed, fields })
 
     const flushed = await session.flush({ timeoutMs: PUBLISH_FLUSH_TIMEOUT_MS })
     if (!flushed.ok) return release({ kind: 'not-saved', ...notSaved(flushed) })

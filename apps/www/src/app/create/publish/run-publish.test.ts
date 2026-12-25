@@ -71,7 +71,7 @@ function setup(overrides: Partial<PublishDeps> = {}, draft: Partial<Draft> = {})
     uploads: {
       settle: vi.fn(() => {
         log.push('settle')
-        return Promise.resolve({ failed: 0 })
+        return Promise.resolve({ failed: 0, fields: [] })
       }),
     },
     pauseSaving: vi.fn(() => {
@@ -167,8 +167,10 @@ test('the local check refuses with no save and no request, and lets go', async (
 })
 
 test('a failed upload stops before the save', async () => {
-  const { deps, log } = setup({ uploads: { settle: () => Promise.resolve({ failed: 2 }) } })
-  expect(await runPublish(deps)).toEqual({ kind: 'upload-failed', failed: 2 })
+  const { deps, log } = setup({
+    uploads: { settle: () => Promise.resolve({ failed: 2, fields: ['body'] }) },
+  })
+  expect(await runPublish(deps)).toEqual({ kind: 'upload-failed', failed: 2, fields: ['body'] })
   expect(log).toEqual(['lock', 'unlock'])
 })
 

@@ -384,19 +384,25 @@ field that shows it changed, so the next save writes its asset. When the create 
 for delete and publish alike) the store ends its sessions' uploads itself: each in-flight request is
 aborted, previews are released, and nothing of the draft saves again.
 
-**Waiting for the uploads (#78).** `DraftStore.settleImages(draftId, { signal })` waits until no
-upload the draft shows (its cover, gallery, or body) is in flight, then answers `{ failed }`: how
-many of those it shows will never be saved. An image removed while it waits stops counting. It
-rejects with an `AbortError` when `signal` aborts.
+**Waiting for the uploads (#78).** `DraftStore.settleImages(draftId, signal?)` waits until no upload
+the draft shows (its cover, gallery, or body) is in flight, then answers `{ failed, fields }`: how
+many shown uploads will not be saved, and in which fields (`cover`, `media`, `body`, each once). An
+image removed while it waits stops counting. An aborted `signal` ends the wait, never the uploads,
+and the call rejects with an `AbortError`. `TextEditorProvider` provides it to publish as
+`PublishUploadsContext`
+([`publish-uploads.ts`](../../apps/www/src/compositions/editor/publish-uploads.ts)). Publish's local
+check counts what the last save will carry once the uploads settle (`afterUploadsSettle` in
+`saved-images.ts`): a stored asset, or an upload on its way or ready.
 
 | What the draft shows                                                       | `settleImages`               |
 | -------------------------------------------------------------------------- | ---------------------------- |
 | no upload (stored images only, or none)                                    | at once, `{ failed: 0 }`     |
 | an upload checking, waiting for the draft, queued, uploading or processing | waits                        |
 | ready uploads only                                                         | `{ failed: 0 }`              |
-| a failed upload                                                            | counts 1                     |
+| a failed upload                                                            | counts 1, its field named    |
 | a canceled upload (undo brought its node back)                             | counts 1                     |
 | an upload of another page (`foreign`)                                      | counts 1                     |
+| an upload waiting for a first save that stopped (it does not go on alone)  | counts 1                     |
 | a failed upload nothing shows any more                                     | not counted                  |
 | `signal` aborted, before or during the wait                                | rejects with an `AbortError` |
 

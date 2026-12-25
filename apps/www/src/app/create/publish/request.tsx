@@ -223,7 +223,8 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
         return
       }
       if (outcome.kind === 'upload-failed') {
-        const field = draft.type === 'post' ? 'media' : 'cover'
+        // Where the settle found the failure; the first field the page shows it in.
+        const field = outcome.fields[0] ?? (draft.type === 'post' ? 'media' : 'cover')
         setView(session, { problems: [], uploadFailed: field, notice: null })
         setFocusRequest({ session })
         return
@@ -241,7 +242,8 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
         lock: () => locks.lock(session),
         unlock: () => locks.unlock(session),
         composerValue: () => locks.composerValue(session),
-        localProblems: (draft) => localPublishProblems(draft, { spaces, spacesState: state }),
+        localProblems: (draft) =>
+          localPublishProblems(draft, { spaces, spacesState: state, images: session.images }),
         uploads,
         pauseSaving: (id) => store.pauseSaving(id),
         send: (input, signal) => client.post.publish.mutate(input, { signal }),
@@ -266,7 +268,11 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
     const held = session.draftRef.current
     const shown = held.type === 'post' ? locks.composerValue(session) : undefined
     const draft = shown === undefined ? held : { ...held, body: shown }
-    const problems = localPublishProblems(draft, { spaces, spacesState: state })
+    const problems = localPublishProblems(draft, {
+      spaces,
+      spacesState: state,
+      images: session.images,
+    })
     if (problems.length > 0) {
       show(session, { kind: 'refused', problems, local: true })
       return

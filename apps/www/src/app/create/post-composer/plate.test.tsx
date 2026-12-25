@@ -10,6 +10,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import { draftBodyNodes } from '@/compositions/editor/draft-body'
 
 import { EditorTestProvider, readDraft } from '../../../../test/editor'
+import { localPublishProblems } from '../publish/local-check'
 import { PostComposerPlate } from './plate'
 
 // @platejs/math imports KaTeX's stylesheet, which Node cannot load; nothing here uses math.
@@ -67,4 +68,40 @@ test('a body of images only gets one paragraph first, and the next keys go into 
     { type: 'p', children: [{ text: 'abc' }] },
     img,
   ])
+})
+
+test('an article with a heading, switched to Post and typed in, keeps the heading and is refused as a post', async () => {
+  const heading = { type: 'h1', children: [{ text: 'Heading' }] }
+  render(
+    <EditorTestProvider
+      draft={{
+        type: 'post',
+        body: JSON.stringify([heading, { type: 'p', children: [{ text: 'Words' }] }]),
+      }}
+    >
+      <PostComposerPlate>
+        <PlateContent />
+        <EditorHandle />
+      </PostComposerPlate>
+    </EditorTestProvider>,
+  )
+  const editor = held.editor!
+
+  await act(async () => {
+    editor.tf.select({ path: [0, 0], offset: 5 })
+    editor.tf.insertText('!')
+    await Promise.resolve()
+  })
+
+  const draft = readDraft(screen.getByTestId('draft'))
+  // The edit went to the paragraph the composer shows; nothing else of the body was dropped.
+  expect(draftBodyNodes(draft.body)).toEqual([
+    heading,
+    { type: 'p', children: [{ text: 'Words!' }] },
+  ])
+  expect(
+    localPublishProblems(draft, { spaces: [], spacesState: 'loading' }).map(
+      (problem) => `${problem.field} ${problem.reason}`,
+    ),
+  ).toEqual(['body post-body-not-short'])
 })

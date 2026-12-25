@@ -2,6 +2,7 @@
 // is sent while uploads are in flight, once they are ready, and when they fail.
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
+import { localPublishProblems } from '@/app/create/publish/local-check'
 import { UploadCallError } from '@/lib/uploads/session'
 
 import { bodyOf, createFakeSaving, settleTimers } from '../../../test/draft-saving'
@@ -238,6 +239,8 @@ describe('the draft gate', () => {
         wait: { kind: 'stopped', reason: 'draft-limit-reached' },
       },
     })
+    // It does not go on by itself: publish is not held waiting for it, it counts as failed.
+    await expect(store.settleImages(null)).resolves.toEqual({ failed: 1, fields: ['media'] })
 
     images.retry(uploadId)
     await settleTimers()
@@ -250,8 +253,11 @@ describe('settleImages', () => {
   test('answers at once with none failed when the draft shows no upload', async () => {
     const { store } = setup()
     store.open(ID, copy({}, 3))
-    await expect(store.settleImages(ID)).resolves.toEqual({ failed: 0 })
-    await expect(store.settleImages('01JF0000000000000000000009')).resolves.toEqual({ failed: 0 })
+    await expect(store.settleImages(ID)).resolves.toEqual({ failed: 0, fields: [] })
+    await expect(store.settleImages('01JF0000000000000000000009')).resolves.toEqual({
+      failed: 0,
+      fields: [],
+    })
   })
 
   test('waits while an upload the draft shows is in flight, then answers none failed', async () => {
@@ -275,7 +281,7 @@ describe('settleImages', () => {
     expect(answer).toBeNull()
     uploads.confirm(1)
     await settleTimers()
-    expect(answer).toEqual({ failed: 0 })
+    expect(answer).toEqual({ failed: 0, fields: [] })
   })
 
   test('counts what the draft shows that failed, was canceled or is from another page', async () => {
@@ -296,7 +302,10 @@ describe('settleImages', () => {
 
     // The removed upload failed too, but nothing shows it: it does not count.
     expect(images.resolve({ uploadId: removed })).toMatchObject({ upload: { phase: 'failed' } })
-    await expect(store.settleImages(ID)).resolves.toEqual({ failed: 3 })
+    await expect(store.settleImages(ID)).resolves.toEqual({
+      failed: 3,
+      fields: ['cover', 'media', 'body'],
+    })
   })
 
   test('an image removed while it waits no longer holds the wait', async () => {
@@ -311,7 +320,7 @@ describe('settleImages', () => {
     await settleTimers()
     session.updateDraft({ media: [] })
     images.cancel(uploadId)
-    await expect(settled).resolves.toEqual({ failed: 0 })
+    await expect(settled).resolves.toEqual({ failed: 0, fields: [] })
   })
 
   test('rejects with an AbortError when its signal aborts, or was aborted', async () => {
@@ -324,11 +333,11 @@ describe('settleImages', () => {
     session.updateDraft({ media: [{ uploadId }] })
 
     const controller = new AbortController()
-    const settled = store.settleImages(null, { signal: controller.signal })
+    const settled = store.settleImages(null, controller.signal)
     await settleTimers()
     controller.abort()
     await expect(settled).rejects.toMatchObject({ name: 'AbortError' })
-    await expect(store.settleImages(null, { signal: AbortSignal.abort() })).rejects.toMatchObject({
+    await expect(store.settleImages(null, AbortSignal.abort())).rejects.toMatchObject({
       name: 'AbortError',
     })
   })
@@ -357,4 +366,27 @@ describe('a dropped draft', () => {
     await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS * 4)
     expect(calls).toHaveLength(0)
   })
+})
+
+test('a post of pictures only: the local check passes, the uploads settle, the last save carries them', async () => {
+  const { store, uploads, calls, applied } = setup()
+  const session = store.open(ID, copy({ type: 'post', body: bodyOf('') }, 3))
+  const images = session.images
+  if (!images) throw new Error('expected images')
+  const uploadId = images.add(imageFile())
+  session.updateDraft({ media: [{ uploadId }] })
+
+  // In publish's order: the local check, then the wait for the uploads, then the last save.
+  const draft = session.draftRef.current
+  expect(localPublishProblems(draft, { spaces: [], spacesState: 'loading', images })).toEqual([])
+  const settled = store.settleImages(ID)
+  await finishUpload(uploads, 1)
+  await expect(settled).resolves.toEqual({ failed: 0, fields: [] })
+
+  const flushed = session.flush()
+  await settleTimers()
+  const last = calls.at(-1)
+  expect(last?.request.changes.media).toEqual(['asset-1'])
+  await last?.answer(applied(last.request))
+  await expect(flushed).resolves.toMatchObject({ ok: true, id: ID })
 })

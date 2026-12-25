@@ -109,3 +109,46 @@ test('a note shown again after it cleared is said again', async () => {
   expect(region.heard).toEqual([note, '', note])
   region.stop()
 })
+
+test('an image that had failed at mount is not said when another fails later', async () => {
+  set('a', failed('The first upload failed.'))
+  set('b', uploading)
+  const region = renderRegion(images('a', 'b'))
+
+  set('b', failed('The second upload failed.'))
+  await region.update()
+
+  expect(region.heard).toEqual(['Image 2: The second upload failed.'])
+  region.stop()
+})
+
+test('only the lines that changed are said: five failures stay quiet when a sixth comes', async () => {
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f']
+  for (const id of ids) set(id, uploading)
+  const region = renderRegion(images(...ids))
+  for (const id of ids.slice(0, 5)) {
+    set(id, failed(`Upload ${id} failed.`))
+    await region.update()
+  }
+
+  set('f', failed('Upload f failed.'))
+  await region.update()
+
+  expect(region.region.textContent).toBe('Image 6: Upload f failed.')
+  region.stop()
+})
+
+test('two nodes of one image keep their own lines: a copy that appears is said by its name', async () => {
+  // A copied image node: the same upload, shown twice on the surface.
+  set('a', failed('The upload failed.'))
+  const once: AnnouncedImage[] = [{ ref: { uploadId: 'a' }, name: 'Image 1' }]
+  const twice: AnnouncedImage[] = [...once, { ref: { uploadId: 'a' }, name: 'Image 2' }]
+  const view = render(<ImageAnnouncer images={once} />)
+  const region = document.querySelector('p[role="status"]')!
+
+  view.rerender(<ImageAnnouncer images={twice} />)
+  await Promise.resolve()
+
+  // The first node's line was there at mount; the second node's is its own, and new.
+  expect(region.textContent).toBe('Image 2: The upload failed.')
+})

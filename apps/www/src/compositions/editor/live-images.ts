@@ -7,25 +7,55 @@ export interface LiveImages extends SessionImages {
   /**
    * Resolves once none of the uploads `shown()` names is in flight (checking, waiting for the
    * draft, queued, uploading, processing), with how many of them cannot be saved: failed,
-   * canceled, or unknown to this page. `shown` is read again on every change, so an image removed
+   * canceled, unknown to this page, or waiting for a first save that stopped (that one does not
+   * go on by itself). `shown` is read again on every change, so an image removed
    * meanwhile no longer counts. Rejects with an `AbortError` when `signal` aborts.
    */
-  settle(
-    shown: () => readonly string[],
-    options?: { signal?: AbortSignal },
-  ): Promise<{ failed: number }>
+  settle(shown: () => readonly ShownUpload[], signal?: AbortSignal): Promise<SettledImages>
+}
+
+/** Where a draft shows an image: its cover, a post's gallery, or the body */
+export type ImageField = 'cover' | 'media' | 'body'
+
+/** An upload the draft shows, and where */
+export interface ShownUpload {
+  uploadId: string
+  field: ImageField
+}
+
+/**
+ * What the uploads came to once none is in flight: how many shown places hold an upload that will
+ * not be saved, and which fields those are in (each once, in the order cover, media, body).
+ */
+export interface SettledImages {
+  failed: number
+  fields: ImageField[]
+}
+
+const FIELD_ORDER: readonly ImageField[] = ['cover', 'media', 'body']
+
+/**
+ * Whether an upload waits for a first save that stopped: it does not go on by itself, only once
+ * the author acts (Retry, or a change that lifts the stop).
+ */
+function waitsOnStop(view: ImageView): boolean {
+  return (
+    view.phase === 'upload' &&
+    view.upload.phase === 'waiting-for-draft' &&
+    view.upload.wait.kind === 'stopped'
+  )
 }
 
 /** Whether an upload is on its way to ready or failed by itself */
 function inFlight(view: ImageView): boolean {
-  if (view.phase !== 'upload') return false
+  if (view.phase !== 'upload' || waitsOnStop(view)) return false
   const phase = view.upload.phase
   return phase !== 'ready' && phase !== 'failed' && phase !== 'canceled'
 }
 
-/** Whether an upload the draft shows will never be saved */
+/** Whether an upload the draft shows will not be saved without the author */
 function unsaveable(view: ImageView): boolean {
-  if (view.phase === 'foreign') return true
+  if (view.phase === 'foreign' || waitsOnStop(view)) return true
   return (
     view.phase === 'upload' && (view.upload.phase === 'failed' || view.upload.phase === 'canceled')
   )
@@ -79,12 +109,11 @@ export function liveImages(build: () => SessionImages): LiveImages {
     }
   }
 
-  const settle: LiveImages['settle'] = (shown, options = {}) => {
-    const { signal } = options
+  const settle: LiveImages['settle'] = (shown, signal) => {
     if (signal?.aborted) return Promise.reject(abortError())
     return new Promise((resolve, reject) => {
       let unsubscribe: () => void = () => undefined
-      const finish = (outcome: { failed: number } | DOMException) => {
+      const finish = (outcome: SettledImages | DOMException) => {
         unsubscribe()
         signal?.removeEventListener('abort', handleAbort)
         if (outcome instanceof DOMException) reject(outcome)
@@ -92,9 +121,17 @@ export function liveImages(build: () => SessionImages): LiveImages {
       }
       const handleAbort = () => finish(abortError())
       const check = () => {
-        const views = shown().map((uploadId) => live().resolve({ uploadId }))
-        if (views.some(inFlight)) return false
-        finish({ failed: views.filter(unsaveable).length })
+        const views = shown().map(({ uploadId, field }) => ({
+          field,
+          view: live().resolve({ uploadId }),
+        }))
+        if (views.some(({ view }) => inFlight(view))) return false
+        const failed = views.filter(({ view }) => unsaveable(view))
+        const fields = new Set(failed.map(({ field }) => field))
+        finish({
+          failed: failed.length,
+          fields: FIELD_ORDER.filter((field) => fields.has(field)),
+        })
         return true
       }
       if (check()) return
