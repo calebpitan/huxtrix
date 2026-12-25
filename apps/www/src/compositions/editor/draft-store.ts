@@ -917,6 +917,9 @@ export class DraftStore {
    */
   private readonly keptCopies = new Map<DraftSession, { revision: number; copy: DraftSession }>()
 
+  /** The copy Keep both made for a session's conflict, by the saved copy's revision: one only */
+  private readonly madeCopies = new WeakMap<DraftSession, { revision: number; copyId: string }>()
+
   /**
    * Drops the Keep both copy pending for `session`, if there is one: its queue is disposed, so
    * nothing of it is sent again. A first save of it already sent may still land (and the copy then
@@ -948,6 +951,9 @@ export class DraftStore {
     const saving = this.saving
     if (!saving) return { ok: false, reason: 'disposed' }
     if (this.isLocked(session)) return { ok: false, reason: 'publishing' }
+    // This conflict's copy is made already: a second call creates nothing.
+    const made = this.madeCopies.get(session)
+    if (made?.revision === copy.revision) return { ok: true, copyId: made.copyId }
 
     let kept = this.keptCopies.get(session)
     if (kept && kept.revision !== copy.revision) {
@@ -969,6 +975,11 @@ export class DraftStore {
 
     const copyId = kept.copy.key ?? undefined
     const first = await storeOrReport(kept.copy, options.timeoutMs ?? REQUEST_TIMEOUT_MS)
+    // A call made meanwhile shared this one's save, and the first to be answered took it in.
+    const madeMeanwhile = this.madeCopies.get(session)
+    if (madeMeanwhile?.revision === copy.revision) {
+      return { ok: true, copyId: madeMeanwhile.copyId }
+    }
     // Abandoned while it was sent: the author is past this conflict, so nothing more of it.
     if (this.keptCopies.get(session) !== kept) return { ok: false, reason: 'disposed' }
     if (!first.ok) {
@@ -978,6 +989,7 @@ export class DraftStore {
     }
     this.keptCopies.delete(session)
     kept.copy.disposeQueue()
+    if (copyId !== undefined) this.madeCopies.set(session, { revision: copy.revision, copyId })
 
     void session.keepThisVersion(copy)
     return { ok: true, copyId }

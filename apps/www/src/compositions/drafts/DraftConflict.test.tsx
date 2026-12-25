@@ -387,7 +387,7 @@ describe('the choices', () => {
 
     fireEvent.click(button(dialog, CONFLICT_COPY.keepBoth.label))
     await waitFor(() => expect(fake.calls).toHaveLength(2))
-    expect(button(dialog, CONFLICT_COPY.keep.label).matches(':disabled')).toBe(true)
+    expect(button(dialog, CONFLICT_COPY.keep.label).getAttribute('aria-disabled')).toBe('true')
 
     await act(() => vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS))
     for (const label of [
@@ -396,6 +396,7 @@ describe('the choices', () => {
       CONFLICT_COPY.keepBoth.label,
     ]) {
       expect(button(dialog, label).matches(':disabled')).toBe(false)
+      expect(button(dialog, label).hasAttribute('aria-disabled')).toBe(false)
     }
     expect(within(dialog).getByRole('alert').textContent).toBe(CONFLICT_COPY.failed.failed)
     await act(() => vi.advanceTimersByTimeAsync(RETRY_MAX_MS * 4))
@@ -519,4 +520,62 @@ test('below `sm` the dialog is a sheet that opens, is an alertdialog, and cannot
 
   expect(screen.getByRole('alertdialog')).toBe(dialog)
   expect(within(dialog).getByRole('button', { name: CONFLICT_COPY.keep.label })).toBeTruthy()
+})
+
+describe('D1: once a choice is decided, nothing in the dialog acts again', () => {
+  test.for(['md', 'base'] as const)(
+    'at %s, a second press of Keep both as the dialog closes makes no second copy',
+    async (breakpoint) => {
+      width.breakpoint = breakpoint
+      try {
+        const { fake, meet } = renderConflict()
+        const dialog = await meet(savedCopy(ID, { title: 'Saved title' }))
+        const keepBoth = button(dialog, CONFLICT_COPY.keepBoth.label)
+        fireEvent.click(keepBoth)
+        await waitFor(() => expect(fake.calls).toHaveLength(2))
+        const first = fake.calls[1]
+        // The answer and the next presses in one act: the presses meet the dialog as it was drawn
+        // before it closed, as a press does while the dialog travels closed.
+        await act(async () => {
+          await first?.answer(fake.applied(first.request))
+          keepBoth.click()
+          button(dialog, CONFLICT_COPY.keep.label).click()
+          button(dialog, CONFLICT_COPY.useSaved.label).click()
+        })
+        await act(() => vi.advanceTimersByTimeAsync(0))
+
+        expect(fake.calls.filter((call) => call.request.baseRevision === 0)).toHaveLength(1)
+        expect(readDraft(screen.getByTestId('draft')).title).toBe('Mine, edited')
+      } finally {
+        width.breakpoint = 'md'
+      }
+    },
+  )
+
+  test('a second press after Keep this version runs nothing: no Keep both, no saved copy', async () => {
+    const { fake, meet } = renderConflict()
+    const dialog = await meet(savedCopy(ID, { title: 'Saved title' }))
+
+    act(() => {
+      button(dialog, CONFLICT_COPY.keep.label).click()
+      button(dialog, CONFLICT_COPY.keepBoth.label).click()
+      button(dialog, CONFLICT_COPY.useSaved.label).click()
+    })
+    await act(() => vi.advanceTimersByTimeAsync(0))
+
+    expect(fake.calls.filter((call) => call.request.baseRevision === 0)).toHaveLength(0)
+    expect(readDraft(screen.getByTestId('draft')).title).toBe('Mine, edited')
+  })
+
+  test('while a choice runs, the pressed button keeps focus: it is unavailable, not disabled', async () => {
+    const { fake, meet } = renderConflict()
+    const dialog = await meet(savedCopy(ID, { title: 'Saved title' }))
+    const keepBoth = button(dialog, CONFLICT_COPY.keepBoth.label)
+    keepBoth.focus()
+    fireEvent.click(keepBoth)
+    await waitFor(() => expect(fake.calls).toHaveLength(2))
+
+    expect(keepBoth.getAttribute('aria-disabled')).toBe('true')
+    expect(document.activeElement).toBe(keepBoth)
+  })
 })

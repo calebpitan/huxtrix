@@ -1067,6 +1067,13 @@ timer, no backoff and no `online` event sends anything.
   Signed out is reached through Keep this version: the dialog closes, and the save alert offers Sign
   in. Once step 1 is saved, the dialog closes and this version goes on as Keep this version does.
 - A failure line belongs to the copy it was met with: a newer copy does not show it.
+- From the deciding press until the dialog is gone (it travels closed; the sheet stays in the page
+  about 3.5 s), no button acts again, the same one or another: the copy a choice was taken for is
+  held in a ref, so a second press before the next render is refused too. While a choice runs and
+  once one is decided, the buttons are `aria-disabled`, not `disabled`, so focus stays on the
+  pressed button instead of falling to the page's body. The store makes one copy per conflict:
+  `keepBoth` for a revision whose copy was made answers that copy's id and creates nothing
+  (`madeCopies`), and calls made at once share one save.
 
 After a choice one polite `status` line says only what is true when it says it: nothing at the press
 of Keep this version, then "Kept this version." once this draft's save is confirmed; "Now showing

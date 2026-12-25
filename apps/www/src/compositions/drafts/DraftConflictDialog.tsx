@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 
 import { formatExactTime } from '@hux/content'
 
@@ -124,19 +124,36 @@ export function DraftConflictDialog({
   }, [changedAgain, copy])
   const shownFailure = failedFor === copy ? failure : null
 
+  // The copy a choice is running or was decided for. From the deciding press until the dialog is
+  // gone (it travels closed, and the sheet stays in the page a while), no button acts again: read
+  // from a ref, so a second press before the next render is refused too. A newer copy is a new
+  // conflict, and its choices act.
+  const takenRef = useRef<SavedCopy | null>(null)
+  const [decidedFor, setDecidedFor] = useState<SavedCopy | null>(null)
+  const decided = decidedFor === copy
+  const take = () => {
+    if (takenRef.current === copy) return false
+    takenRef.current = copy
+    return true
+  }
+
   const run = async (
     choice: Choice,
     act: () => Promise<ConflictChoiceResult>,
     done: ConflictDone,
   ) => {
+    if (!take()) return
     setRunning(choice)
     setFailure(null)
     const result = await act()
-    setRunning(null)
     if (result.ok) {
+      setDecidedFor(copy)
+      setRunning(null)
       onDone(done)
       return
     }
+    takenRef.current = null
+    setRunning(null)
     // A newer saved copy came back: the dialog shows it, and says so.
     if (result.reason === 'stopped' && result.stop === 'conflict') return
     setFailure(failureText(result))
@@ -146,6 +163,8 @@ export function DraftConflictDialog({
   // Decided at the press: the dialog closes, and this draft's queue saves it as any save, with
   // the save alert's states. Only a newer saved copy opens the dialog again.
   const handleKeepThisVersion = () => {
+    if (!take()) return
+    setDecidedFor(copy)
     void session.keepThisVersion(copy)
     onDone({ now: '', afterSave: CONFLICT_COPY.done.keep })
   }
@@ -168,7 +187,10 @@ export function DraftConflictDialog({
     focusTitle()
   }
 
-  const disabled = publishing || running !== null
+  // While a choice runs, and once one is decided, the buttons are marked unavailable but keep
+  // focus where it is (a disabled button would drop it to the page's body inside the modal).
+  const busy = running !== null || decided
+  const disabled = publishing
   const keepBothLine = offer.offered
     ? offer.withoutImages
       ? CONFLICT_COPY.keepBoth.withoutImages
@@ -189,6 +211,8 @@ export function DraftConflictDialog({
         <Button
           size="lg"
           disabled={disabled}
+          aria-disabled={busy || undefined}
+          className="aria-disabled:opacity-50"
           aria-describedby={keepId}
           onClick={handleKeepThisVersion}
         >
@@ -203,6 +227,8 @@ export function DraftConflictDialog({
           size="lg"
           variant="secondary"
           disabled={disabled}
+          aria-disabled={busy || undefined}
+          className="aria-disabled:opacity-50"
           aria-describedby={useSavedId}
           onClick={handleUseSavedCopy}
         >
@@ -217,6 +243,8 @@ export function DraftConflictDialog({
           size="lg"
           variant="secondary"
           disabled={disabled || !offer.offered}
+          aria-disabled={busy || undefined}
+          className="aria-disabled:opacity-50"
           aria-describedby={keepBothId}
           onClick={handleKeepBoth}
         >

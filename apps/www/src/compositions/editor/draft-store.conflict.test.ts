@@ -311,6 +311,25 @@ describe('Keep both', () => {
   })
 })
 
+test('D1: two Keep both calls for one conflict make one copy, one after another or at once', async () => {
+  const saved = savedCopy(ID, { title: 'Saved title', body: storedBody('Saved text') })
+  const offer = keepBothOffer(saved)
+  if (!offer.offered) throw new Error('Keep both is not offered')
+  const { store, session, calls, applied } = await conflicted(saved)
+
+  const first = store.keepBoth(session, saved, offer.fields)
+  const together = store.keepBoth(session, saved, offer.fields)
+  await vi.advanceTimersByTimeAsync(0)
+  await calls[1]?.answer(applied(calls[1].request))
+  const copyId = calls[1]?.request.id
+  await expect(first).resolves.toEqual({ ok: true, copyId })
+  await expect(together).resolves.toEqual({ ok: true, copyId })
+
+  await expect(store.keepBoth(session, saved, offer.fields)).resolves.toEqual({ ok: true, copyId })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(calls.filter((call) => call.request.baseRevision === 0)).toHaveLength(1)
+})
+
 describe('a pending Keep both copy is sent only by a press (#72 B2)', () => {
   const withText = () => savedCopy(ID, { title: 'Saved title', body: storedBody('Saved text') })
   function offerOf(saved: ReturnType<typeof savedCopy>) {
