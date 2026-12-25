@@ -151,6 +151,12 @@ export interface DraftSaveQueueOptions {
   keepaliveMaxBytes: number
   /** The tab's record of saved revisions; updated as requests go and are answered */
   record?: SavedRevisions
+  /**
+   * A request an earlier page sent and may not have seen answered (its recovery copy's, #73): the
+   * queue holds it as a request to send again, the same object with the same save id, and sends it
+   * first. The server applies a save id once, so it answers `saved` whether or not it landed.
+   */
+  resend?: SaveRequest
   onSaved?: (answer: SavedAnswer) => void
 }
 
@@ -232,6 +238,19 @@ interface Built {
   bytes: number
 }
 
+/** A request as the queue holds it, its body measured as `toSavedBody` would. */
+function measured(request: SaveRequest): Built {
+  const body = request.changes.body
+  if (body === undefined)
+    return { request, bodyJson: undefined, bytes: encodedRequestBytes(request, undefined) }
+  const json = JSON.stringify(body)
+  return {
+    request,
+    bodyJson: json,
+    bytes: encodedRequestBytes(request, { json, bytes: utf8Length(json) }),
+  }
+}
+
 export class DraftSaveQueue {
   private draftId: string | null
   private confirmed: SavedFields
@@ -275,7 +294,13 @@ export class DraftSaveQueue {
     this.currentRevision = options.revision
     this.confirmed = options.confirmed
     this.confirmedBodyJson = JSON.stringify(options.confirmed.body)
+    if (options.resend) this.retryRequest = measured(options.resend)
     this.status = this.computeStatus()
+  }
+
+  /** The request in flight or waiting to be sent again, frozen; `null` when there is none. */
+  get pendingRequest(): SaveRequest | null {
+    return (this.inFlight?.built ?? this.retryRequest)?.request ?? null
   }
 
   get revision(): number {
