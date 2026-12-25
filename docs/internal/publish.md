@@ -5,6 +5,9 @@
 An article draft opens a page that sets space, cover, tags, visibility, rewards, and an optional
 time, then confirms before the existing post handler. A short post does not stay on this page.
 
+`post.publish` (#78) is the server side: it checks a draft against every publish rule and, in one
+transaction, writes it as a post and deletes the draft. The page does not call it yet.
+
 ## Implementation
 
 [`publish/page.tsx`](../../apps/www/src/app/create/publish/page.tsx) renders
@@ -103,6 +106,109 @@ dashed circle. A row is done only when its value is present. Title and subtitle 
 Space names the chosen space (`useChosenSpace()`). Tags show the count once there is at least one.
 Cover is done only when `coverUrl` is set, and an empty cover is not an error.
 
+### The server: `post.publish` (#78)
+
+`post.publish({ draftId, revision })` is a protected mutation
+([`routers/post/publish.ts`](../../packages/trpc/src/server/routers/post/publish.ts)) over
+[`publishPostUseCase`](../../packages/trpc/src/usecases/post/publish.ts). The input is strict: an
+`ID` and an integer revision of at least 1. The page does not call it yet; that is part C.
+
+It runs in the mutation's one transaction, so it is all of it or none:
+
+1. `DraftRepository.lockForPublish(draftId, authorId, revision)`, `SELECT ... FOR UPDATE`. With no
+   row: the author's draft at another revision is `CONFLICT publish-conflict`; a post the author
+   published from that draft id (`PostRepository.findByDraftId`) is the answer; anything else is
+   `NOT_FOUND draft-not-found`. A retry, a second press and the loser of a race all take this path
+   and answer the same post. A post found but soft-deleted is `draft-not-found`.
+2. Every problem, collected in one pass (below). Image statuses come from
+   `AssetRepository.statusesForDraft(ids, ownerId, draftId)`, which locks the owner's rows of that
+   draft, on no post, `FOR SHARE` in id order.
+3. The values: an article's title and subtitle trimmed (`String.prototype.trim`, which covers
+   Unicode whitespace); the body exactly as the draft holds it; `body_text` from
+   `publishedBodyText`; `excerptOf`; `publishedWordCount`; for an article, `articleSlug(title)`. A
+   short post stores no title, subtitle, cover or tags. With no space it is stored as `everyone`
+   whatever the draft said; in a space it keeps the draft's visibility.
+4. `PostRepository.createUnlessSlugTaken`: a new ULID, the draft's id in `draft_id`. On a taken slug
+   (`on conflict (author_id, slug) where slug IS NOT NULL do nothing`) one new suffix is drawn; a
+   second loss (odds 2^-80) is a defect.
+5. `TagRepository.ensure(slugs)`: the missing tags inserted in UTF-8 byte order, a soft-deleted tag
+   reused as it is; then `PostTagRepository.replaceForPost` in the author's order.
+6. `AssetRepository.attachToPost`: the marked ids must equal the asked ones; they were locked in
+   step 2, so a difference is a defect.
+7. `DraftRepository.deleteOwned`. The foreign key sets `draft_id` to null on the draft's other
+   assets, which the image cleanup then removes.
+
+It answers `{ status: 'published', post: { id, type, slug }, username }`. The username is read in
+the same transaction, so the address the app routes to is the current one. A short post's slug is
+`null`.
+
+**Locks, in order:** the draft row; the images; the tags in byte order; the post insert. Two authors
+making the same new tags in the opposite order wait on the first, not on each other
+(`tag.race.test.ts`, `publish.race.test.ts`). A save that arrives during publish waits on the draft
+row and then answers `draft-published`; a first save on the id waits on the deleted row and creates
+nothing (the retired id).
+
+**Refusals.** A problem is `{ field, reason, block? }`, all from closed lists in
+[`errors/reasons.ts`](../../packages/trpc/src/server/errors/reasons.ts): `PUBLISH_FIELDS`,
+`PUBLISH_PROBLEMS` and `PUBLISH_BLOCKS` (equal to `UNSUPPORTED_BLOCKS` in `@hux/content`, a test
+keeps them so). Every problem is one `PostNotPublishableError`,
+`UNPROCESSABLE_CONTENT post-not-publishable` (422). The error formatter adds `data.problems` through
+`publishProblemsOf`, which reads only that error, drops anything not on the lists, keeps each
+`field reason block` once in the order found, and stops at 50 (`PUBLISH_PROBLEM_LIMIT`). Every other
+answer has `problems: null`. The body check returns node paths; the answer sends codes only.
+
+| Field              | Reason                                 | When                                                                                                                                  |
+| ------------------ | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| author             | `author-no-username`                   | The author has no username yet                                                                                                        |
+| title              | `title-missing`                        | An article's title is empty once trimmed                                                                                              |
+| space              | `space-missing`                        | An article with no space                                                                                                              |
+| space              | `space-not-found`                      | The space is unknown or soft-deleted                                                                                                  |
+| tags               | `tags-too-many`                        | More than 5 once normalized and without repeats                                                                                       |
+| cover, media, body | `image-not-usable`                     | Another author's, missing, refused, on a post, of another draft, or an `img` with no asset                                            |
+| cover, media, body | `image-uploading`                      | The author's own image of this draft, still `pending`                                                                                 |
+| media              | `media-too-many`                       | A short post with more than 10 gallery images                                                                                         |
+| media              | `article-has-gallery`                  | An article still holding gallery images                                                                                               |
+| body               | `body-too-many-images`                 | More than 200 images in all (`POST_IMAGE_LIMIT`, the reader's read limit)                                                             |
+| body               | `body-empty`                           | No text and no image; only when nothing else is wrong with the body                                                                   |
+| body               | `body-unreadable`                      | Unknown format, or a body the editor cannot open                                                                                      |
+| body               | `body-unsupported-block`, with `block` | A node the reader cannot draw: `toggle`, `callout`, `toc`, `columns`, `date`, `list`, `table`, `embed`, `heading` (h4 to h6), `other` |
+| body               | `body-has-suggestions`                 | The body holds suggestion marks or nodes                                                                                              |
+| body               | `body-link-invalid`                    | A link that is not http, https or mailto, has credentials, or is over 2,048 characters                                                |
+| body               | `body-too-deep`                        | Nesting past `PUBLISH_MAX_DEPTH` (30), or a list indent over 8                                                                        |
+| body               | `body-too-long`                        | More than 5,000 nodes                                                                                                                 |
+| body               | `body-equation-too-long`               | One equation over 4,000 characters                                                                                                    |
+| body               | `body-too-many-equations`              | More than 200 equations, or 10,000 characters of them                                                                                 |
+| body               | `post-too-long`                        | A short post over 280 graphemes                                                                                                       |
+| body               | `post-body-not-short`                  | A short post whose body is not the composer's one paragraph                                                                           |
+
+The order is author, title, space, tags, media, the cover's and the gallery's image problems, the
+body's, the body's image problems, then the image budget.
+
+**The log.** One `info` line, `post publish`, with `draftId`, `postId` when there is one, `outcome`
+(`published`, `repeated`, `refused`, `conflict`, `not-found`), `problems` as counts by reason for a
+refusal, and `durationMs`. Never a title, a tag, a body or an input value.
+
+**Tests**, on the Postgres container ([Testing](testing.md)):
+
+- `publish.test.ts` (rollback mode): every rule above, the stored values, retries and conflicts.
+- `publish.race.test.ts` (commit mode): two publishes of one draft, the opposite-order tag race, and
+  the retired id.
+- `publish.atomic.test.ts` (rollback mode): a failure at each write leaves no post, no new tag, and
+  the draft and its images as they were; and the image cleanup after publish.
+- `publish.logging.test.ts`: a marker in the title, a tag and the body is in no log line or answer,
+  over the caller and over HTTP.
+- `errors/problems.test.ts`: the lists, the validator, repeats, the cap and the client type.
+- `@hux/content`: `body/publishable.test.ts`, its property test, `slug.test.ts` and
+  `excerpt.test.ts`; the editor walk in
+  `apps/www/src/compositions/editor/editor-publish-walk.test.tsx` runs every item the editor offers
+  through the check.
+
+**Test triggers.** The all-or-nothing tests make a raising trigger inside the test's own
+transaction, which is rolled back when the test ends, whatever its outcome: no other test sees it.
+The retired-id test runs in commit mode, so its `AFTER DELETE ON drafts` trigger fires only
+`WHEN (OLD.id = '<that draft>')`, holds an advisory lock key no other test uses, and is dropped in
+`onTestFinished`.
+
 ## Decisions
 
 - **Publish confirms, and the button stays enabled.** The missing title or space is an inline
@@ -137,12 +243,54 @@ Cover is done only when `coverUrl` is set, and an empty cover is not an error.
   does not hold is created on the draft and stays suggestable for the session; the catalog only
   gains it when the article is published (#78). A sixth tag is an inline limit, not a silent drop.
   See [Spaces and tags](spaces-and-tags.md).
+- **Publish never rewrites the body.** The post stores the draft's nodes byte for byte, ids and all.
+  What the reader cannot draw is refused, never removed. Suggestions are refused with
+  `body-has-suggestions` rather than accepted or rejected for the author; revisit when suggesting
+  ships.
+- **Every way an image is wrong is `image-not-usable`.** Another author's id and an id that does not
+  exist answer the same, so the answer tells nothing about someone else's assets. Only the author's
+  own image, still uploading, is `image-uploading`.
+- **A link may carry `target`.** The link plugin writes `target: '_blank'` on every pasted link. It
+  is stored and not drawn. A key set to `undefined`, which the editor leaves on links, is ignored.
+- **h4 to h6 are refused as `heading`.** The reader draws h1 to h3; a deeper heading would be shown
+  as something it is not.
+- **The depth limit is below the reader's.** `PUBLISH_MAX_DEPTH` is `READABLE_MAX_DEPTH - 2`, so an
+  accepted body is never flattened to text on the page.
+- **`body_text` is collapsed.** Whitespace runs are one space: it is for search and the excerpt, not
+  for display.
+- **Tags and gallery limits are checked again.** The database caps them on drafts, but a check that
+  is dropped or changed would then publish past the limit; the publish rules do not lean on it.
+- **An article with a gallery is refused.** The gallery is not shown on an article. The app's text:
+  "This article has images that were added as a post and aren't shown here. Switch to Post and
+  choose Turn this into an article to bring them along, or remove them there."
+- **A user with no username cannot publish.** Auth.js's `DrizzleAdapter` creates the user with none;
+  [`Root.tsx`](../../apps/www/src/compositions/layout/Root.tsx) opens the non-dismissible
+  [`ProfileSetup`](../../apps/www/src/compositions/profile/ProfileSetup.tsx) dialog while `username`
+  is null, and `user.update` sets it. The app has a way out, but an API caller can reach publish
+  without one, and a post needs a username for its address.
+- **A post deleted after publish is `draft-not-found` on retry.** The draft is gone and so is the
+  post; answering `published` would route to a page that is not there.
+- **A slug is the title folded, then eight random characters.** `slugBase` folds Latin letters (ß to
+  ss, æ to ae, marks dropped) and keeps `[a-z0-9-]`, at most 111 characters, cut at a word; a title
+  with none of those is `post`. The suffix is 8 characters of `0123456789abcdefghjkmnpqrstvwxyz`. A
+  slug always has a hyphen, so it never equals an id or `edit`. Patterns that run on a title or a
+  link are checked against backtracking in `node:vm` with a timeout.
 - **A short post leaves before paint.** The step replaces to `/create` and returns null.
   `requestPublish()` also ignores a non-article, so the phone bar cannot post one from this URL.
 
 ## Limits
 
-Nothing is uploaded, stored, or scheduled. Publish logs through `controller.post()`. There is no
-highlights control and no membership check. The inline errors are the title, the space, and a sixth
-tag. The phone bar is Back and Publish. Save draft, the saved marker, and the feed card are on the
-wide layout only. Below `xl` the aside is hidden and the checklist sits under the form.
+The page uploads, stores and schedules nothing: Publish still logs through `controller.post()`, and
+`post.publish` is not called until part C. There is no highlights control and no membership check.
+The inline errors are the title, the space, and a sixth tag. The phone bar is Back and Publish. Save
+draft, the saved marker, and the feed card are on the wide layout only. Below `xl` the aside is
+hidden and the checklist sits under the form.
+
+- A soft-deleted tag is reused as it is when an author publishes with its slug, and
+  `PostTagRepository.tagNamesOf` has no `deleted_at` filter, so a reader is shown that tag on the
+  post.
+- The `---` shortcut leaves `--` inside the `hr` it makes, so that body is refused as
+  `body-unsupported-block` `other`. An `hr` typed through the menu publishes.
+- A pasted image arrives as an address, not an upload, and is refused as `image-not-usable`. A
+  pasted table is flattened into a paragraph.
+- A retry costs three indexed reads: the lock, the own-draft check and the post.
