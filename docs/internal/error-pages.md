@@ -141,7 +141,10 @@ root layout itself. Each one says what happened in plain words and offers a way 
   it isn't caused by these pages; unmatched URLs render on the server normally. The post page's 404
   and 403 arrive the same way, as an empty document the browser then draws. Rendering in the browser
   also makes React log a dev-only warning about the inline `<script>` that `next-themes` renders in
-  `ThemeProvider`; the theme is still applied.
+  `ThemeProvider`; the theme is still applied. Drawing a thrown 404, 401 or 403 page on the server
+  is deferred: only an address that matches no route is drawn there, which is how Next sends an
+  error a page throws while it renders (follow-up: “bug: a page that throws a 404, 401 or 403 is
+  drawn in the browser, not on the server”).
 - There is no maintenance (503) page. One served from the app would only work while the app is
   healthy, so it is planned at the edge instead (#60).
 - `error.tsx` can't fill the bottom bar itself: the items come from `PageAppBar`, which an error

@@ -25,7 +25,7 @@ import {
   useTextEditor,
 } from '@/compositions/editor/TextEditorProvider'
 import type { DraftSession } from '@/compositions/editor/draft-store'
-import { usePublishUploads } from '@/compositions/editor/publish-uploads'
+import { type ImageField, usePublishUploads } from '@/compositions/editor/publish-uploads'
 import { useSpaces } from '@/compositions/editor/use-spaces'
 import { Links } from '@/lib/links'
 
@@ -38,13 +38,20 @@ import { type PublishOutcome, runPublish } from './run-publish'
 /** What one draft's last publish left for the page to show. */
 export interface PublishView {
   problems: PublishProblem[]
-  /** The field an upload that failed belongs to: the gallery of a post, the cover of an article */
-  uploadFailed: PublishField | null
+  /** The fields that hold an upload that will not be saved (`PublishUploads.settle`) */
+  uploadFailed: readonly ImageField[]
   /** A message that belongs to no field: why nothing was published */
   notice: string | null
+  /** The notice is about a save that failed: it goes once the draft is saved again */
+  clearOnSave: boolean
 }
 
-const EMPTY_VIEW: PublishView = { problems: [], uploadFailed: null, notice: null }
+const EMPTY_VIEW: PublishView = { problems: [], uploadFailed: [], notice: null, clearOnSave: false }
+
+/** What the confirmation says, by whether the draft holds a time set in Schedule. */
+export const CONFIRM_TEXT = 'Cancel leaves the draft as it is.'
+export const CONFIRM_SCHEDULED_TEXT =
+  'Scheduling isn’t available yet. This publishes now, not at the time you set. Cancel leaves the draft as it is.'
 
 /** What a page focuses after a refusal when no field with a problem is on it. */
 export type PublishFocusTarget = PublishField | 'summary'
@@ -137,7 +144,7 @@ export function publishProblemId(field: PublishField) {
 export function usePublishField(field: PublishFocusTarget, focus: (() => void) | null) {
   const view = usePublishView()
   const problems = view.problems.filter((problem) => problem.field === field)
-  const uploadFailed = view.uploadFailed !== null && view.uploadFailed === field
+  const uploadFailed = view.uploadFailed.some((failed) => failed === field)
   usePublishFocus(field, focus)
 
   const invalid = problems.length > 0 || uploadFailed
@@ -172,7 +179,29 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
   const [confirm, setConfirm] = useState<DraftSession | null>(null)
   const [announcement, setAnnouncement] = useState('')
   const [focusRequest, setFocusRequest] = useState<{ session: DraftSession } | null>(null)
-  const fieldsRef = useRef(new Map<DraftSession, Map<PublishFocusTarget, Set<() => void>>>())
+  // Weak: a session the store dropped leaves with its registrations.
+  const fieldsRef = useRef(new WeakMap<DraftSession, Map<PublishFocusTarget, Set<() => void>>>())
+
+  // A dropped draft (published, deleted, gone) leaves its view; a draft saved again leaves a
+  // notice that said its changes could not be saved.
+  useEffect(() => {
+    const forget = (keep: (session: DraftSession, view: PublishView) => boolean) => {
+      setViews((current) => {
+        const next = new Map([...current].filter(([session, view]) => keep(session, view)))
+        return next.size === current.size ? current : next
+      })
+    }
+    const offDrop = store.onDrop((id) => {
+      forget((session) => session.getSnapshot().draftId !== id)
+    })
+    const offSaved = store.subscribeSaved((event) => {
+      forget((session, view) => !(view.clearOnSave && session.getSnapshot().draftId === event.id))
+    })
+    return () => {
+      offDrop()
+      offSaved()
+    }
+  }, [store])
 
   const setView = useCallback((session: DraftSession, view: PublishView) => {
     setViews((current) => new Map(current).set(session, view))
@@ -193,7 +222,8 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
     [],
   )
 
-  // After a refusal: the first field with a problem that this page shows takes focus.
+  // After an outcome that leaves something to read: the first field with a problem that this page
+  // shows takes focus, or the summary (a notice, or a field the page has no control for).
   useEffect(() => {
     if (!focusRequest) return
     const { session } = focusRequest
@@ -201,7 +231,7 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
     const byField = fieldsRef.current.get(session)
     const targets: PublishFocusTarget[] = [
       ...view.problems.map((problem) => problem.field),
-      ...(view.uploadFailed ? [view.uploadFailed] : []),
+      ...view.uploadFailed,
       'summary',
     ]
     for (const target of targets) {
@@ -215,21 +245,32 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
 
   const show = useCallback(
     (session: DraftSession, outcome: PublishOutcome, notice?: string) => {
-      const draft = session.draftRef.current
       const announced = notice ?? publishNotice(outcome) ?? ''
       setAnnouncement(announced)
+      if (outcome.kind === 'published') {
+        // The draft is gone: so is its view.
+        setViews((current) => {
+          const next = new Map(current)
+          next.delete(session)
+          return next
+        })
+        return
+      }
       if (outcome.kind === 'refused') {
-        setView(session, { problems: outcome.problems, uploadFailed: null, notice: null })
-        setFocusRequest({ session })
-        return
+        setView(session, { ...EMPTY_VIEW, problems: outcome.problems })
+      } else if (outcome.kind === 'upload-failed') {
+        // Every field named; when none is, the field a draft of this type shows its images in.
+        const fallback: ImageField = session.draftRef.current.type === 'post' ? 'media' : 'cover'
+        const fields = outcome.fields.length > 0 ? outcome.fields : [fallback]
+        setView(session, { ...EMPTY_VIEW, uploadFailed: fields })
+      } else {
+        setView(session, {
+          ...EMPTY_VIEW,
+          notice: announced,
+          clearOnSave: outcome.kind === 'not-saved',
+        })
       }
-      if (outcome.kind === 'upload-failed') {
-        const field = draft.type === 'post' ? 'media' : 'cover'
-        setView(session, { problems: [], uploadFailed: field, notice: null })
-        setFocusRequest({ session })
-        return
-      }
-      setView(session, { ...EMPTY_VIEW, notice: outcome.kind === 'published' ? null : announced })
+      setFocusRequest({ session })
     },
     [setView],
   )
@@ -241,7 +282,6 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
         session,
         lock: () => locks.lock(session),
         unlock: () => locks.unlock(session),
-        composerValue: () => locks.composerValue(session),
         localProblems: (draft) => localPublishProblems(draft, { spaces, spacesState: state }),
         uploads,
         pauseSaving: (id) => store.pauseSaving(id),
@@ -265,7 +305,11 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
             },
           )
         },
-        () => show(session, { kind: 'no-answer' }),
+        (error: unknown) => {
+          // A defect, not an answer: reported as an uncaught error would be, without the draft.
+          reportError(error)
+          show(session, { kind: 'no-answer' })
+        },
       )
     },
     [client, locks, queryClient, show, spaces, state, store, trpc, uploads],
@@ -274,11 +318,7 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
   const requestPublish = useCallback(() => {
     const session = activeRef.current
     if (!session || locks.isLocked(session)) return
-    // What a short post's composer shows is what publish will save (`runPublish`): check that.
-    const held = session.draftRef.current
-    const shown = held.type === 'post' ? locks.composerValue(session) : undefined
-    const draft = shown === undefined ? held : { ...held, body: shown }
-    const problems = localPublishProblems(draft, { spaces, spacesState: state })
+    const problems = localPublishProblems(session.draftRef.current, { spaces, spacesState: state })
     if (problems.length > 0) {
       show(session, { kind: 'refused', problems, local: true })
       return
@@ -301,7 +341,8 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
     () => ({ views, requestPublish, registerField }),
     [registerField, requestPublish, views],
   )
-  const article = confirm?.draftRef.current.type === 'article'
+  const confirming = confirm?.draftRef.current
+  const article = confirming?.type === 'article'
 
   return (
     <PublishRequestContext value={value}>
@@ -311,6 +352,7 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
         onOpenChange={handleConfirmOpenChange}
         onConfirm={handleConfirm}
         title={article ? 'Publish this?' : 'Post this?'}
+        description={confirming?.scheduledAt ? CONFIRM_SCHEDULED_TEXT : CONFIRM_TEXT}
         confirmLabel={article ? 'Publish' : 'Post'}
       />
       <div role="status" className="sr-only" data-component="publish-announcer">

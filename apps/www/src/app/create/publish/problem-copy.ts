@@ -1,20 +1,38 @@
-import { POST_GRAPHEME_LIMIT, graphemeCount, platePlainText } from '@hux/content'
+import {
+  EQUATION_MAX_LENGTH,
+  MEDIA_LIMIT,
+  POST_GRAPHEME_LIMIT,
+  POST_IMAGE_LIMIT,
+  TAG_LIMIT,
+  graphemeCount,
+  platePlainText,
+} from '@hux/content'
 import type { PublishBlock, PublishProblem, PublishProblemReason } from '@hux/trpc'
 
 import type { Draft } from '@/compositions/editor/TextEditorProvider'
 import { draftBodyNodes } from '@/compositions/editor/draft-body'
 
-/** What a block the page cannot publish is called, in "<name> can't be published yet." */
-const BLOCK_NAMES: Record<Exclude<PublishBlock, 'list' | 'other'>, string> = {
-  toggle: 'Toggle lists',
-  callout: 'Callouts',
-  toc: 'A table of contents',
-  columns: 'Columns',
-  date: 'Dates',
-  table: 'Tables',
-  embed: 'Embeds',
-  heading: 'Headings smaller than heading 3',
+/**
+ * What a block the page cannot publish is called, in "<name> can't be published yet.", and whether
+ * the name is plural ("Remove them") or one thing ("Remove it").
+ */
+const BLOCK_NAMES: Record<Exclude<PublishBlock, 'list' | 'other'>, [string, 'them' | 'it']> = {
+  toggle: ['Toggle lists', 'them'],
+  callout: ['Callouts', 'them'],
+  toc: ['A table of contents', 'it'],
+  columns: ['Columns', 'them'],
+  date: ['Dates', 'them'],
+  table: ['Tables', 'them'],
+  embed: ['Embeds', 'them'],
+  heading: ['Headings smaller than heading 3', 'them'],
 }
+
+/** A count as the page writes it: 4,000. */
+const count = (value: number) => value.toLocaleString('en-US')
+
+/** What the page says while an upload of the draft is still in flight. */
+export const IMAGE_UPLOADING_TEXT =
+  'An image is still uploading. Wait for it to finish, then publish.'
 
 function blockText(block: PublishBlock | undefined): string {
   if (block === 'list') {
@@ -23,7 +41,8 @@ function blockText(block: PublishBlock | undefined): string {
   if (block === undefined || block === 'other') {
     return 'Part of this post can’t be published. Remove anything you didn’t type yourself.'
   }
-  return `${BLOCK_NAMES[block]} can’t be published yet. Remove it, then publish.`
+  const [name, pronoun] = BLOCK_NAMES[block]
+  return `${name} can’t be published yet. Remove ${pronoun}, then publish.`
 }
 
 /** The characters past the limit, by the composer's own count. */
@@ -40,23 +59,23 @@ const TEXT: Record<
   'title-missing': 'Add a title before you publish.',
   'space-missing': 'Choose a space.',
   'space-not-found': 'This space no longer exists. Choose another.',
-  'tags-too-many': 'Remove tags until there are 5.',
+  'tags-too-many': `Remove tags until there are ${TAG_LIMIT}.`,
   'image-not-usable': 'This image can’t be used. Remove it and add it again.',
-  'image-uploading': 'An image is still uploading. Wait for it to finish, then publish.',
-  'media-too-many': 'A post can have up to 10 images.',
+  'image-uploading': IMAGE_UPLOADING_TEXT,
+  'media-too-many': `A post can have up to ${MEDIA_LIMIT} images.`,
   'article-has-gallery':
     'This article has images that were added as a post and aren’t shown here. Switch to Post and choose Turn this into an article to bring them along, or remove them there.',
-  'body-too-many-images': 'This post has more than 200 images. Remove some, then publish.',
+  'body-too-many-images': `This post has more than ${count(POST_IMAGE_LIMIT)} images. Remove some, then publish.`,
   'body-unreadable': 'This draft can’t be opened here, so it can’t be published.',
   'body-has-suggestions': 'This post holds suggested changes. Accept or reject them, then publish.',
   'body-link-invalid':
     'A link’s address can’t be used. Links must start with http://, https:// or mailto:, and show some text.',
   'body-too-deep': 'This post is nested too deeply. Bring some lists or quotes up a level.',
   'body-too-long': 'This post is too long to publish. Split it into two posts.',
-  'body-equation-too-long': 'An equation is longer than 4,000 characters. Shorten it.',
+  'body-equation-too-long': `An equation is longer than ${count(EQUATION_MAX_LENGTH)} characters. Shorten it.`,
   'body-too-many-equations': 'This post has more equations than a page can show. Remove some.',
   'post-body-not-short':
-    'This post still holds content from the article editor that the composer doesn’t show. Edit the post’s text, or switch to Article to publish all of it.',
+    'This draft holds more than a post can show: only one paragraph of it appears here. Switch to Article to publish all of it.',
 }
 
 /** The text the page shows beside a problem's field. */

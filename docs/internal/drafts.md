@@ -579,7 +579,7 @@ the only one is open.
 | A later save of a row it lacks     | invalidated: a patch never invents a row                                                         |
 | Any save with no list in the cache | nothing: whoever reads it next asks the server                                                   |
 | A delete answered done             | the row leaves at once, then the list is read again                                              |
-| A publish (#78)                    | `invalidateDraftList(queryClient, trpc)`                                                         |
+| A publish (#78) answered published | the row leaves at once (`removeFromDraftList`); the list is not read again                       |
 | The tab comes back into focus      | read again, whatever its age (`refetchOnWindowFocus: 'always'`): what another tab did shows then |
 
 The saves reach the list through `applySavedDraft`, fed by the store's saved signal:

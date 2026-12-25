@@ -1,15 +1,16 @@
 import { TRPCClientError } from '@trpc/client'
 
-import { describe, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import type { Draft } from '@/compositions/editor/TextEditorProvider'
-import type { DraftBody } from '@/compositions/editor/draft-body'
 import type { StopReason } from '@/compositions/editor/draft-save-queue'
 import { type SessionFlushResult, initialDraft } from '@/compositions/editor/draft-store'
 
 import {
   PUBLISH_FLUSH_RETRIES,
   PUBLISH_FLUSH_TIMEOUT_MS,
+  PUBLISH_REQUEST_TIMEOUT_MS,
+  PUBLISH_UPLOADS_TIMEOUT_MS,
   type PublishAnswer,
   type PublishDeps,
   runPublish,
@@ -50,10 +51,6 @@ function setup(overrides: Partial<PublishDeps> = {}, draft: Partial<Draft> = {})
         },
       },
       getSnapshot: () => ({ draftId: ID, revision: held.revision }),
-      setContent: (body: DraftBody) => {
-        log.push('setContent')
-        held.draft = { ...held.draft, body }
-      },
       flush,
     },
     lock: () => {
@@ -66,12 +63,11 @@ function setup(overrides: Partial<PublishDeps> = {}, draft: Partial<Draft> = {})
       log.push('unlock')
       locked = false
     },
-    composerValue: () => undefined,
     localProblems: () => [],
     uploads: {
       settle: vi.fn(() => {
         log.push('settle')
-        return Promise.resolve({ failed: 0 })
+        return Promise.resolve({ failed: 0, fields: [] })
       }),
     },
     pauseSaving: vi.fn(() => {
@@ -133,30 +129,6 @@ test('a second publish while one is in progress is busy, and sends nothing', asy
   expect(log.filter((line) => line.startsWith('send'))).toHaveLength(1)
 })
 
-test('a short post saves what its composer shows before anything else', async () => {
-  const shown = [{ type: 'p', children: [{ text: 'What the composer shows' }] }]
-  const { deps, log, held } = setup(
-    { composerValue: () => shown },
-    {
-      body: [{ type: 'h1', children: [{ text: 'The article it was' }] }],
-    },
-  )
-
-  await runPublish(deps)
-
-  expect(log.slice(0, 3)).toEqual(['lock', 'setContent', 'settle'])
-  expect(held.draft.body).toBe(shown)
-})
-
-test('an article never takes a composer value', async () => {
-  const { deps, log } = setup(
-    { composerValue: () => [{ type: 'p', children: [{ text: 'x' }] }] },
-    { type: 'article' },
-  )
-  await runPublish(deps)
-  expect(log).not.toContain('setContent')
-})
-
 test('the local check refuses with no save and no request, and lets go', async () => {
   const problems = [{ field: 'title', reason: 'title-missing' }] as const
   const { deps, log, isLocked } = setup({ localProblems: () => [...problems] })
@@ -166,10 +138,78 @@ test('the local check refuses with no save and no request, and lets go', async (
   expect(isLocked()).toBe(false)
 })
 
-test('a failed upload stops before the save', async () => {
-  const { deps, log } = setup({ uploads: { settle: () => Promise.resolve({ failed: 2 }) } })
-  expect(await runPublish(deps)).toEqual({ kind: 'upload-failed', failed: 2 })
+test('a failed upload stops before the save, and says where it is', async () => {
+  const { deps, log } = setup({
+    uploads: { settle: () => Promise.resolve({ failed: 3, fields: ['body', 'cover'] }) },
+  })
+  expect(await runPublish(deps)).toEqual({
+    kind: 'upload-failed',
+    failed: 3,
+    fields: ['body', 'cover'],
+  })
   expect(log).toEqual(['lock', 'unlock'])
+})
+
+describe('the bounded waits', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  test('uploads that do not settle: the wait ends at its bound, the signal aborts, the lock goes', async () => {
+    vi.useFakeTimers()
+    const seen: { signal?: AbortSignal } = {}
+    // An uploads value that never settles and ignores its signal: the bound holds anyway.
+    const { deps, log, isLocked } = setup({
+      uploads: {
+        settle: (_id, signal) => {
+          seen.signal = signal
+          return new Promise(() => undefined)
+        },
+      },
+    })
+    const run = runPublish(deps)
+
+    await vi.advanceTimersByTimeAsync(PUBLISH_UPLOADS_TIMEOUT_MS - 1)
+    expect(seen.signal?.aborted).toBe(false)
+    expect(isLocked()).toBe(true)
+    await vi.advanceTimersByTimeAsync(1)
+
+    expect(await run).toEqual({ kind: 'uploads-pending' })
+    expect(seen.signal?.aborted).toBe(true)
+    expect(log).toEqual(['lock', 'unlock'])
+    expect(isLocked()).toBe(false)
+  })
+
+  test('a publish request with no answer ends as no answer at its timeout: saving resumes, the lock goes', async () => {
+    vi.useFakeTimers()
+    // A request that never answers, and never looks at its signal.
+    const { deps, log, isLocked } = setup({ send: () => new Promise(() => undefined) })
+    const run = runPublish(deps)
+
+    await vi.advanceTimersByTimeAsync(PUBLISH_REQUEST_TIMEOUT_MS - 1)
+    expect(log).not.toContain('resume')
+    expect(isLocked()).toBe(true)
+    await vi.advanceTimersByTimeAsync(1)
+
+    expect(await run).toEqual({ kind: 'no-answer' })
+    expect(log.slice(-2)).toEqual(['resume', 'unlock'])
+    expect(isLocked()).toBe(false)
+  })
+
+  test('the request is given a signal that aborts at the timeout', async () => {
+    vi.useFakeTimers()
+    const seen: { signal?: AbortSignal } = {}
+    const { deps } = setup({
+      send: (_input, signal) => {
+        seen.signal = signal
+        return new Promise(() => undefined)
+      },
+    })
+    const run = runPublish(deps)
+    await vi.advanceTimersByTimeAsync(PUBLISH_REQUEST_TIMEOUT_MS)
+    await run
+    expect(seen.signal?.aborted).toBe(true)
+  })
 })
 
 describe('every answer of the last save that is not "saved" has its own outcome', () => {
