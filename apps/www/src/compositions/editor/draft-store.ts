@@ -208,7 +208,8 @@ function bodyNodes(body: DraftBody): unknown {
   return draftBodyNodes(body)
 }
 
-function savedFieldsOf(draft: Draft): Omit<SavedFields, 'body'> {
+/** The saved fields of a draft other than its body, as a save compares them. */
+export function savedFieldsOf(draft: Draft): Omit<SavedFields, 'body'> {
   return {
     type: draft.type,
     title: draft.title,
@@ -330,6 +331,8 @@ interface SessionHost {
   saved(session: DraftSession, answer: SavedAnswer): void
   /** The session now shows what the server holds at `event.revision`, with no save of its own */
   replaced(event: DraftSavedEvent): void
+  /** This tab is publishing the session's draft: nothing of a conflict's choices may write */
+  isLocked(session: DraftSession): boolean
 }
 
 const NO_HOST: SessionHost = {
@@ -337,10 +340,15 @@ const NO_HOST: SessionHost = {
   created: () => undefined,
   saved: () => undefined,
   replaced: () => undefined,
+  isLocked: () => false,
 }
 
 /** What a choice in the conflict dialog answers: done, or why not, as a flush answers. */
-export type ConflictChoiceResult = { ok: true } | Exclude<FlushResult, { ok: true }>
+export type ConflictChoiceResult =
+  | { ok: true }
+  | Exclude<FlushResult, { ok: true }>
+  /** This tab is publishing the draft (`PublishLocks`): the choice wrote nothing */
+  | { ok: false; reason: 'publishing' }
 
 /**
  * One draft held in memory: an external store for `useSyncExternalStore`, with the writers the
@@ -641,6 +649,7 @@ export class DraftSession {
    * again, with the newer copy.
    */
   async keepThisVersion(copy: SavedCopy): Promise<ConflictChoiceResult> {
+    if (this.host.isLocked(this)) return { ok: false, reason: 'publishing' }
     const queue = this.saveQueue
     const saving = this.host.saving()
     if (!queue || !saving) return { ok: false, reason: 'disposed' }
@@ -659,12 +668,14 @@ export class DraftSession {
    * queue goes, as for `loadSilently`; the next change makes one based on the copy. Nothing is
    * sent. The tab's record and the drafts lists learn the copy's revision.
    */
-  async replaceWithCopy(copy: DraftCopy, savedAt: Date): Promise<void> {
+  async replaceWithCopy(copy: DraftCopy, savedAt: Date): Promise<ConflictChoiceResult> {
+    if (this.host.isLocked(this)) return { ok: false, reason: 'publishing' }
     await this.whenIdle()
+    if (this.host.isLocked(this)) return { ok: false, reason: 'publishing' }
     const { draftId } = this.snapshot
     this.takeCopy(copy)
     for (const listener of this.listeners) listener()
-    if (draftId === null) return
+    if (draftId === null) return { ok: true }
     this.host.saving()?.record?.reset(draftId, copy.revision)
     this.host.replaced({
       id: draftId,
@@ -674,6 +685,7 @@ export class DraftSession {
       type: copy.draft.type,
       savedAt,
     })
+    return { ok: true }
   }
 
   readonly subscribe = (listener: () => void) => {
@@ -797,9 +809,18 @@ export class DraftStore {
    * `handover` holds the sessions an earlier store of this tab left with something unsaved (see
    * `disableSaving`); `open` and `get` take one over. Without it, the store has its own, empty.
    */
-  constructor(options: { handover?: DraftHandover } = {}) {
+  /**
+   * `isLocked` tells whether this tab is publishing a session's draft (`PublishLocks.isLocked`):
+   * the conflict's choices write nothing while it is.
+   */
+  constructor(
+    options: { handover?: DraftHandover; isLocked?: (session: DraftSession) => boolean } = {},
+  ) {
     this.handover = options.handover ?? new Map<string, HandedOverSession>()
+    this.isLocked = options.isLocked ?? (() => false)
   }
+
+  private readonly isLocked: (session: DraftSession) => boolean
 
   /**
    * A session an earlier store left unsaved for `key`, taken over: it is held here with its queue,
@@ -863,6 +884,7 @@ export class DraftStore {
     replaced: (event) => {
       this.announceSaved(event)
     },
+    isLocked: (session) => this.isLocked(session),
   }
 
   private announceSaved(event: DraftSavedEvent) {
@@ -891,6 +913,7 @@ export class DraftStore {
   ): Promise<ConflictChoiceResult & { copyId?: string }> {
     const saving = this.saving
     if (!saving) return { ok: false, reason: 'disposed' }
+    if (this.isLocked(session)) return { ok: false, reason: 'publishing' }
 
     let kept = this.keptCopies.get(session)
     if (kept && kept.revision !== copy.revision) {

@@ -36,7 +36,8 @@ afterEach(() => {
 /** A draft loaded at revision 4, edited here, whose save met a copy saved elsewhere at 5. */
 async function conflicted(saved = savedCopy(ID)) {
   const fake = createFakeSaving()
-  const store = new DraftStore()
+  const lock = { held: false }
+  const store = new DraftStore({ isLocked: () => lock.held })
   store.enableSaving(fake.saving)
   const events: DraftSavedEvent[] = []
   store.subscribeSaved((event) => events.push(event))
@@ -46,7 +47,7 @@ async function conflicted(saved = savedCopy(ID)) {
   const first = fake.calls[0]
   if (!first) throw new Error('No save was sent')
   await first.answer(conflictWith(saved))
-  return { ...fake, store, session, events, saved }
+  return { ...fake, store, session, events, saved, lock }
 }
 
 describe('while the conflict stands', () => {
@@ -302,5 +303,46 @@ describe('Keep both', () => {
     expect(second?.request).toMatchObject({ id: ID, baseRevision: 5 })
     await second?.answer(applied(second.request))
     await expect(again).resolves.toMatchObject({ ok: true })
+  })
+})
+
+describe('while this tab publishes the draft, no choice writes', () => {
+  test('Keep this version refuses, and sends nothing', async () => {
+    const { session, calls, lock, saved } = await conflicted()
+    lock.held = true
+
+    await expect(session.keepThisVersion(saved)).resolves.toEqual({
+      ok: false,
+      reason: 'publishing',
+    })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(calls).toHaveLength(1)
+    expect(session.getSnapshot().save).toMatchObject({ reason: 'conflict', revision: 4 })
+  })
+
+  test('Use the saved copy refuses, and the draft stays as it is', async () => {
+    const { session, lock, saved } = await conflicted()
+    lock.held = true
+    const before = session.getSnapshot()
+
+    await expect(session.replaceWithCopy(copyFromLoaded(saved), saved.updatedAt)).resolves.toEqual({
+      ok: false,
+      reason: 'publishing',
+    })
+    expect(session.getSnapshot()).toBe(before)
+  })
+
+  test('Keep both refuses, and makes no copy', async () => {
+    const { store, session, calls, lock, saved } = await conflicted()
+    lock.held = true
+    const offer = keepBothOffer(saved)
+    if (!offer.offered) throw new Error('Keep both is not offered')
+
+    await expect(store.keepBoth(session, saved, offer.fields)).resolves.toEqual({
+      ok: false,
+      reason: 'publishing',
+    })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(calls).toHaveLength(1)
   })
 })

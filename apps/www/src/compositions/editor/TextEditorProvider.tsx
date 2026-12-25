@@ -204,11 +204,15 @@ interface TextEditorProviderProps {
 export function TextEditorProvider({ children }: TextEditorProviderProps) {
   const [value] = useState<TextEditorProviderContextType>(() => {
     const activeRef: ActiveSessionRef = { current: null }
+    const locks = new PublishLocks()
     return {
       controller: new TextEditorController(),
-      store: new DraftStore({ handover: getTabHandover() }),
+      store: new DraftStore({
+        handover: getTabHandover(),
+        isLocked: (session) => locks.isLocked(session),
+      }),
       activeRef,
-      locks: new PublishLocks(),
+      locks,
       activeDraftRef: {
         get current() {
           return activeRef.current?.draftRef.current ?? initialDraft
