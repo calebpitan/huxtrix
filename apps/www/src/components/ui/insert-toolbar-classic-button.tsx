@@ -5,11 +5,7 @@ import * as React from 'react';
 import type { DropdownMenuProps } from '@radix-ui/react-dropdown-menu';
 
 import {
-  CalendarIcon,
-  ChevronRightIcon,
-  Columns3Icon,
   FileCodeIcon,
-  FilmIcon,
   Heading1Icon,
   Heading2Icon,
   Heading3Icon,
@@ -23,11 +19,9 @@ import {
   QuoteIcon,
   RadicalIcon,
   SquareIcon,
-  TableIcon,
-  TableOfContentsIcon,
 } from 'lucide-react';
 import { KEYS } from 'platejs';
-import { useEditorRef } from 'platejs/react';
+import { type PlateEditor, useEditorRef } from 'platejs/react';
 
 import {
   DropdownMenu,
@@ -50,12 +44,12 @@ type Group = {
 interface Item {
   icon: React.ReactNode;
   value: string;
-  onSelect: (editor: any, value: string) => void;
+  onSelect: (editor: PlateEditor, value: string) => void;
   focusEditor?: boolean;
   label?: string;
 }
 
-const groups: Group[] = [
+export const insertMenuGroups: Group[] = [
   {
     group: 'Basic blocks',
     items: [
@@ -78,11 +72,6 @@ const groups: Group[] = [
         icon: <Heading3Icon />,
         label: 'Heading 3',
         value: 'h3',
-      },
-      {
-        icon: <TableIcon />,
-        label: 'Table',
-        value: KEYS.table,
       },
       {
         icon: <FileCodeIcon />,
@@ -124,11 +113,6 @@ const groups: Group[] = [
         label: 'To-do list',
         value: KEYS.taskList,
       },
-      {
-        icon: <ChevronRightIcon />,
-        label: 'Toggle list',
-        value: KEYS.toggle,
-      },
     ].map((item) => ({
       ...item,
       onSelect: (editor, value) => {
@@ -144,11 +128,6 @@ const groups: Group[] = [
         label: 'Image',
         value: KEYS.img,
       },
-      {
-        icon: <FilmIcon />,
-        label: 'Embed',
-        value: KEYS.mediaEmbed,
-      },
     ].map((item) => ({
       ...item,
       onSelect: (editor, value) => {
@@ -159,16 +138,6 @@ const groups: Group[] = [
   {
     group: 'Advanced blocks',
     items: [
-      {
-        icon: <TableOfContentsIcon />,
-        label: 'Table of contents',
-        value: KEYS.toc,
-      },
-      {
-        icon: <Columns3Icon />,
-        label: '3 columns',
-        value: 'action_three_columns',
-      },
       {
         focusEditor: false,
         icon: <RadicalIcon />,
@@ -189,12 +158,6 @@ const groups: Group[] = [
         icon: <Link2Icon />,
         label: 'Link',
         value: KEYS.link,
-      },
-      {
-        focusEditor: true,
-        icon: <CalendarIcon />,
-        label: 'Date',
-        value: KEYS.date,
       },
       {
         focusEditor: false,
@@ -227,7 +190,7 @@ export function InsertToolbarButton(props: DropdownMenuProps) {
         className="flex max-h-[500px] min-w-0 flex-col overflow-y-auto"
         align="start"
       >
-        {groups.map(({ group, items: nestedItems }) => (
+        {insertMenuGroups.map(({ group, items: nestedItems }) => (
           <ToolbarMenuGroup key={group} label={group}>
             {nestedItems.map(({ icon, label, value, onSelect }) => (
               <DropdownMenuItem

@@ -2,32 +2,23 @@
 
 import * as React from 'react'
 
-import { AIChatPlugin } from '@platejs/ai/react'
-
 import {
-  CalendarIcon,
-  ChevronRightIcon,
   Code2,
-  Columns3Icon,
   Heading1Icon,
   Heading2Icon,
   Heading3Icon,
-  LightbulbIcon,
   ListIcon,
   ListOrdered,
   PilcrowIcon,
   Quote,
   RadicalIcon,
-  SparklesIcon,
   Square,
-  Table,
-  TableOfContentsIcon,
 } from 'lucide-react'
 import { KEYS, type TComboboxInputElement } from 'platejs'
 import type { PlateEditor, PlateElementProps } from 'platejs/react'
 import { PlateElement } from 'platejs/react'
 
-import { insertBlock, insertInlineElement } from '@/components/editor/transforms'
+import { insertBlock, insertInlineElement } from '@/components/editor/transforms-classic'
 
 import {
   InlineCombobox,
@@ -52,20 +43,7 @@ type Group = {
   }[]
 }
 
-const groups: Group[] = [
-  {
-    group: 'AI',
-    items: [
-      {
-        focusEditor: false,
-        icon: <SparklesIcon />,
-        value: 'AI',
-        onSelect: (editor) => {
-          editor.getApi(AIChatPlugin).aiChat.show()
-        },
-      },
-    ],
-  },
+export const slashMenuGroups: Group[] = [
   {
     group: 'Basic blocks',
     items: [
@@ -97,25 +75,19 @@ const groups: Group[] = [
         icon: <ListIcon />,
         keywords: ['unordered', 'ul', '-'],
         label: 'Bulleted list',
-        value: KEYS.ul,
+        value: KEYS.ulClassic,
       },
       {
         icon: <ListOrdered />,
         keywords: ['ordered', 'ol', '1'],
         label: 'Numbered list',
-        value: KEYS.ol,
+        value: KEYS.olClassic,
       },
       {
         icon: <Square />,
         keywords: ['checklist', 'task', 'checkbox', '[]'],
         label: 'To-do list',
-        value: KEYS.listTodo,
-      },
-      {
-        icon: <ChevronRightIcon />,
-        keywords: ['collapsible', 'expandable'],
-        label: 'Toggle',
-        value: KEYS.toggle,
+        value: KEYS.taskList,
       },
       {
         icon: <Code2 />,
@@ -124,22 +96,10 @@ const groups: Group[] = [
         value: KEYS.codeBlock,
       },
       {
-        icon: <Table />,
-        label: 'Table',
-        value: KEYS.table,
-      },
-      {
         icon: <Quote />,
         keywords: ['citation', 'blockquote', 'quote', '>'],
         label: 'Blockquote',
         value: KEYS.blockquote,
-      },
-      {
-        description: 'Insert a highlighted block.',
-        icon: <LightbulbIcon />,
-        keywords: ['note'],
-        label: 'Callout',
-        value: KEYS.callout,
       },
     ].map((item) => ({
       ...item,
@@ -151,17 +111,6 @@ const groups: Group[] = [
   {
     group: 'Advanced blocks',
     items: [
-      {
-        icon: <TableOfContentsIcon />,
-        keywords: ['toc'],
-        label: 'Table of contents',
-        value: KEYS.toc,
-      },
-      {
-        icon: <Columns3Icon />,
-        label: '3 columns',
-        value: 'action_three_columns',
-      },
       {
         focusEditor: false,
         icon: <RadicalIcon />,
@@ -178,13 +127,6 @@ const groups: Group[] = [
   {
     group: 'Inline',
     items: [
-      {
-        focusEditor: true,
-        icon: <CalendarIcon />,
-        keywords: ['time'],
-        label: 'Date',
-        value: KEYS.date,
-      },
       {
         focusEditor: false,
         icon: <RadicalIcon />,
@@ -211,7 +153,7 @@ export function SlashInputElement(props: PlateElementProps<TComboboxInputElement
         <InlineComboboxContent>
           <InlineComboboxEmpty>No results</InlineComboboxEmpty>
 
-          {groups.map(({ group, items }) => (
+          {slashMenuGroups.map(({ group, items }) => (
             <InlineComboboxGroup key={group}>
               <InlineComboboxGroupLabel>{group}</InlineComboboxGroupLabel>
 

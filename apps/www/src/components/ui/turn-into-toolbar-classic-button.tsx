@@ -46,7 +46,7 @@ const listItemsMap: Record<string, (typeof baseTurnIntoItems)[number]> = {
   },
 };
 
-const turnIntoItems = baseTurnIntoItems.map((item) =>
+export const turnIntoMenuItems = baseTurnIntoItems.map((item) =>
   item.value in listItemsMap ? listItemsMap[item.value] : item
 );
 
@@ -60,8 +60,8 @@ export function TurnIntoToolbarButton(props: DropdownMenuProps) {
   });
   const selectedItem = React.useMemo(
     () =>
-      turnIntoItems.find((item) => item.value === (value ?? KEYS.p)) ??
-      turnIntoItems[0],
+      turnIntoMenuItems.find((item) => item.value === (value ?? KEYS.p)) ??
+      turnIntoMenuItems[0],
     [value]
   );
 
@@ -94,7 +94,7 @@ export function TurnIntoToolbarButton(props: DropdownMenuProps) {
           }}
           label="Turn into"
         >
-          {turnIntoItems.map(({ icon, label, value: itemValue }) => (
+          {turnIntoMenuItems.map(({ icon, label, value: itemValue }) => (
             <DropdownMenuRadioItem
               key={itemValue}
               className="min-w-[180px] pl-2 *:first:[span]:hidden"
