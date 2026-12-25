@@ -38,6 +38,9 @@ export const DRAFT_BODY_MAX_BYTES = 1_000_000
 /** The deepest a draft body may nest, counted in arrays and objects from the body's own array. */
 export const DRAFT_BODY_MAX_DEPTH = 128
 
+/** The most drafts an author may hold. A first save past it is refused with `draft-limit-reached`. */
+export const DRAFT_LIMIT = 200
+
 const SLUG = new RegExp(SLUG_PATTERN)
 
 /** True when `slug` has the shape and length the database accepts for an article's slug. */

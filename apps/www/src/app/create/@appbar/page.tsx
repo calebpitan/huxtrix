@@ -1,11 +1,10 @@
-import { DraftScope } from '@/compositions/editor'
-
 import { CreatorAppBar } from '../CreatorAppBar'
+import { DraftRouteScope } from '../DraftRouteScope'
 
 export default function CreateAppBarPage() {
   return (
-    <DraftScope draftId={null}>
+    <DraftRouteScope draftId={null}>
       <CreatorAppBar />
-    </DraftScope>
+    </DraftRouteScope>
   )
 }

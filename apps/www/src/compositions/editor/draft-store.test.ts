@@ -4,6 +4,7 @@ import {
   type Draft,
   type DraftCopy,
   DraftStore,
+  type SessionImagesFactory,
   draftEditorId,
   draftsEqual,
   initialDraft,
@@ -146,14 +147,16 @@ describe('DraftSession', () => {
     expect(session.getSnapshot().mode).toBe('preview')
   })
 
-  test('markSaved keeps a copy of the draft that later writes do not change', () => {
-    const session = new DraftStore().open(null)
-    session.updateDraft({ tags: ['a'] })
-    session.markSaved()
+  test('unsaved changes are the saved fields only: the cover and the gallery wait for #76', () => {
+    const session = new DraftStore().open(ID, copy({ tags: ['a'] }, 2))
+
+    session.updateDraft({
+      cover: { uploadId: 'up-cover', replaces: null },
+      media: [{ uploadId: 'up-one' }],
+    })
     expect(session.hasUnsavedChanges).toBe(false)
 
     session.updateDraft({ tags: ['a', 'b'] })
-
     expect(session.getSnapshot().savedDraft?.tags).toEqual(['a'])
     expect(session.hasUnsavedChanges).toBe(true)
   })
@@ -193,6 +196,8 @@ test('a lazy copy is read only when the store uses it', () => {
 
 const REF = { assetId: 'A' }
 
+const storeWithImages = (images: SessionImagesFactory) => new DraftStore({ images })
+
 describe("a session's images", () => {
   function fakeImages() {
     return {
@@ -212,7 +217,7 @@ describe("a session's images", () => {
 
   test('are built on first use, with the listing of the copy, once', () => {
     const built: unknown[] = []
-    const store = new DraftStore(({ listing }) => {
+    const store = storeWithImages(({ listing }) => {
       built.push(listing)
       return fakeImages()
     })
@@ -230,7 +235,7 @@ describe("a session's images", () => {
 
   test('a new draft holds no stored image; a copy without a listing knows none', () => {
     const listings: unknown[] = []
-    const store = new DraftStore(({ listing }) => {
+    const store = storeWithImages(({ listing }) => {
       listings.push(listing)
       return fakeImages()
     })
@@ -241,7 +246,7 @@ describe("a session's images", () => {
 
   test('an upload that becomes ready counts as a change of the body', () => {
     let ready: () => void = () => undefined
-    const store = new DraftStore(({ onBodyChanged }) => {
+    const store = storeWithImages(({ onBodyChanged }) => {
       ready = onBodyChanged
       return fakeImages()
     })
@@ -258,7 +263,7 @@ describe("a session's images", () => {
 
   test("the store ends every session's uploads, and a later use builds new ones", () => {
     const made: ReturnType<typeof fakeImages>[] = []
-    const store = new DraftStore(() => {
+    const store = storeWithImages(() => {
       const images = fakeImages()
       made.push(images)
       return images
@@ -281,7 +286,7 @@ describe("a session's images", () => {
 
   test('a newer copy loaded in place hands its listing to the images', () => {
     const images = fakeImages()
-    const store = new DraftStore(() => images)
+    const store = storeWithImages(() => images)
     const session = leftSession(store, copy({}, 1))
     session.images?.resolve(REF)
     const listing = { images: [], complete: true }
@@ -300,13 +305,18 @@ describe('the cover and the gallery compare by reference', () => {
   test('the same ids are equal; an asset and an upload never are', () => {
     const store = new DraftStore()
     const session = store.open(ID, copy({ cover: { assetId: 'A' }, media: [{ assetId: 'M' }] }, 1))
-    expect(session.hasUnsavedChanges).toBe(false)
+    // The cover and the gallery are not saved fields until part B of #76: compared as drafts here.
+    const unchanged = () => {
+      const { draft, savedDraft } = session.getSnapshot()
+      return savedDraft !== null && draftsEqual(draft, savedDraft)
+    }
+    expect(unchanged()).toBe(true)
 
     session.updateDraft({ cover: { assetId: 'A' }, media: [{ assetId: 'M' }] })
-    expect(session.hasUnsavedChanges).toBe(false)
+    expect(unchanged()).toBe(true)
 
     session.updateDraft({ cover: { uploadId: 'A', replaces: null } })
-    expect(session.hasUnsavedChanges).toBe(true)
+    expect(unchanged()).toBe(false)
   })
 })
 

@@ -1,7 +1,17 @@
 'use client'
 
-import { type RefObject, createContext, use, useEffect, useState } from 'react'
+import {
+  type RefObject,
+  createContext,
+  use,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 
+import type { DraftBody } from './draft-body'
+import { getTabHandover } from './draft-handover'
+import type { DraftSaveStatus } from './draft-save-queue'
 import {
   type Draft,
   type DraftBodyIssue,
@@ -12,6 +22,7 @@ import {
   type EditorMode,
   draftEditorId,
   initialDraft,
+  isDraftOpenable,
 } from './draft-store'
 import { type ImageUploadDeps, browserUploadDeps, sessionImagesFactory } from './session-images'
 
@@ -27,10 +38,10 @@ export interface TextEditorContextType {
   state: EditorState
   draft: Draft
   draftRef: RefObject<Draft>
-  saved: boolean
+  /** The session itself, for the save status and the flush. */
+  session: DraftSession
   updateDraft: (partial: Partial<Draft>) => void
-  setContent: (body: string) => void
-  markSaved: () => void
+  setContent: (body: DraftBody) => void
   toggleMode: () => void
   /** The stored draft's id, or `null` for a draft the server does not hold yet. */
   draftId: string | null
@@ -107,6 +118,41 @@ export function useTextEditor() {
   return context
 }
 
+/**
+ * The save status of the nearest scope's draft: the one source of what the header says about
+ * saving. A draft with no queue yet is `saved` when the server holds it and `new` otherwise. `null`
+ * for a draft the page cannot open: it has no save status.
+ */
+export function useSaveStatus(): DraftSaveStatus | null {
+  const { session } = useTextEditor()
+  const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot)
+  if (!isDraftOpenable(snapshot)) return null
+  if (snapshot.save) return snapshot.save
+  return snapshot.revision > 0
+    ? { phase: 'saved', revision: snapshot.revision, unsaved: false }
+    : { phase: 'new', revision: 0, unsaved: false }
+}
+
+/** Stops after which nothing typed in the draft can ever be saved from this page. */
+const FINAL_STOPS: ReadonlySet<string> = new Set(['draft-published', 'draft-not-found'])
+
+/**
+ * Whether the nearest scope's draft is read-only in the editors: saving stopped for good because
+ * the draft was published or deleted. Selecting and copying still work. A conflict is not final
+ * (#72 resolves it), so it stays editable.
+ */
+export function useDraftReadOnly(): boolean {
+  const status = useSaveStatus()
+  return (
+    status?.phase === 'stopped' && status.reason !== undefined && FINAL_STOPS.has(status.reason)
+  )
+}
+
+/** The store, for readers above every scope that act on every draft (the leave prompt). */
+export function useDraftStore() {
+  return useTextEditorProvider().store
+}
+
 /** The Plate editor id of the nearest scope's draft, for `kind`'s editor. */
 export function useDraftEditorId(kind: DraftEditorKind) {
   return draftEditorId(kind, useTextEditor().scopeKey)
@@ -149,7 +195,7 @@ export function TextEditorProvider({
     const activeRef: ActiveSessionRef = { current: null }
     return {
       controller: new TextEditorController(),
-      store: new DraftStore(sessionImagesFactory(uploads)),
+      store: new DraftStore({ handover: getTabHandover(), images: sessionImagesFactory(uploads) }),
       activeRef,
       activeDraftRef: {
         get current() {

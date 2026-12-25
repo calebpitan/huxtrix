@@ -5,10 +5,24 @@ import { useEffect } from 'react'
 import { act, render, screen } from '@testing-library/react'
 
 import { PlateContent, type PlateEditor, useEditorRef } from 'platejs/react'
-import { beforeEach, expect, test } from 'vitest'
+import { beforeEach, expect, test, vi } from 'vitest'
+
+import { draftBodyNodes } from '@/compositions/editor/draft-body'
 
 import { EditorTestProvider, readDraft } from '../../../../test/editor'
 import { PostComposerPlate } from './plate'
+
+// @platejs/math imports KaTeX's stylesheet, which Node cannot load; nothing here uses math.
+vi.mock('@/components/editor/plugins/math-kit', () => ({ MathKit: [] }))
+vi.mock('@platejs/math', () => ({
+  insertEquation: vi.fn(),
+  insertInlineEquation: vi.fn(),
+  getEquationHtml: vi.fn(() => ''),
+}))
+vi.mock('@platejs/math/react', () => ({
+  useEquationElement: vi.fn(),
+  useEquationInput: vi.fn(() => ({ props: {} })),
+}))
 
 const held: { editor: PlateEditor | null } = { editor: null }
 beforeEach(() => {
@@ -49,7 +63,7 @@ test('a body of images only gets one paragraph first, and the next keys go into 
     })
   }
 
-  expect(JSON.parse(readDraft(screen.getByTestId('draft')).body)).toEqual([
+  expect(draftBodyNodes(readDraft(screen.getByTestId('draft')).body)).toEqual([
     { type: 'p', children: [{ text: 'abc' }] },
     img,
   ])

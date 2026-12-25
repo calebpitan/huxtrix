@@ -1,6 +1,5 @@
-import { DraftScope } from '@/compositions/editor'
-
 import { CreatorAppBar } from './CreatorAppBar'
+import { DraftRouteScope } from './DraftRouteScope'
 import { enterDraftRoute, loadedOf } from './draft-route'
 import type { CreateRoute } from './paths'
 
@@ -15,8 +14,8 @@ export async function DraftAppBarSlot({ draftId, step }: DraftAppBarSlotProps) {
   const route = await enterDraftRoute(draftId, step)
 
   return (
-    <DraftScope draftId={draftId} loaded={loadedOf(route)}>
+    <DraftRouteScope draftId={draftId} loaded={loadedOf(route)}>
       <CreatorAppBar />
-    </DraftScope>
+    </DraftRouteScope>
   )
 }

@@ -103,9 +103,7 @@ test('a stored image draws from the listing; a node with only an address is neve
   expect(removes).toHaveLength(2)
   fireEvent.click(removes[1])
 
-  await waitFor(() =>
-    expect(readDraft(screen.getByTestId('draft')).body).not.toMatch(/elsewhere\.test/),
-  )
+  await waitFor(() => expect(bodyNow()).not.toMatch(/elsewhere\.test/))
   expect(screen.queryByText("This image isn't uploaded and won't be kept.")).toBeNull()
 })
 
@@ -125,7 +123,7 @@ test('a pasted file uploads in place; removing its node cancels it; undo shows i
   const bar = await screen.findByRole('progressbar', { name: 'Uploading image' })
   expect(bar).toBeTruthy()
   await waitFor(() => expect(uploads.calls.put).toHaveBeenCalledTimes(1))
-  const body = readDraft(screen.getByTestId('draft')).body
+  const body = bodyNow()
   expect(body).toMatch(/"uploadId"/)
   expect(body).not.toMatch(/url/)
 
@@ -159,7 +157,7 @@ test('a pasted fragment keeps the reference and never loads the address it carri
     ),
   )
   expect(document.body.innerHTML).not.toMatch(/elsewhere\.test/)
-  expect(readDraft(screen.getByTestId('draft')).body).not.toMatch(/elsewhere\.test/)
+  expect(bodyNow()).not.toMatch(/elsewhere\.test/)
 })
 
 /** Pastes one image file at the end of the first paragraph, once the editor is there */
@@ -178,7 +176,8 @@ async function pasteImage() {
 const refusal = (reason: string, status = 422) =>
   new UploadCallError({ kind: 'refused', reason, status })
 
-const bodyNow = () => readDraft(screen.getByTestId('draft')).body
+/** The draft's body as JSON, whichever form the draft holds it in */
+const bodyNow = () => JSON.stringify(readDraft(screen.getByTestId('draft')).body)
 
 describe('a file refused for good stays refused, whatever leaves and returns', () => {
   async function refusedImage() {

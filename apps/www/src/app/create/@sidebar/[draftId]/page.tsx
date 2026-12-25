@@ -1,6 +1,5 @@
-import { DraftScope } from '@/compositions/editor'
-
 import { CreatorSidebar } from '../../CreatorSidebar'
+import { DraftRouteScope } from '../../DraftRouteScope'
 import { enterDraftRoute, loadedOf } from '../../draft-route'
 
 export interface CreateDraftSidebarPageProps {
@@ -12,8 +11,8 @@ export default async function CreateDraftSidebarPage({ params }: CreateDraftSide
   const route = await enterDraftRoute(draftId, 'edit')
 
   return (
-    <DraftScope draftId={draftId} loaded={loadedOf(route)}>
+    <DraftRouteScope draftId={draftId} loaded={loadedOf(route)}>
       <CreatorSidebar />
-    </DraftScope>
+    </DraftRouteScope>
   )
 }

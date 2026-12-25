@@ -1,14 +1,14 @@
 'use client'
 
 import { Button } from '@/components/ui/button'
-import { useTextEditor } from '@/compositions/editor'
+import { useDraftStore } from '@/compositions/editor/TextEditorProvider'
 
 export function SaveDraftButton() {
-  const editor = useTextEditor()
+  const store = useDraftStore()
 
+  // Every draft the layout holds, not only this one: the same flush as the leave dialog's.
   const handleSaveDraft = () => {
-    editor.controller.save()
-    editor.markSaved()
+    void store.flushAll()
   }
 
   return (

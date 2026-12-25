@@ -10,14 +10,10 @@ import { ParagraphPlugin, Plate, createPlatePlugin, usePlateEditor } from 'plate
 import { LinkKit } from '@/components/editor/plugins/link-kit'
 import { CodeLeaf } from '@/components/ui/code-node'
 import { ParagraphElement } from '@/components/ui/paragraph-node'
-import { useDraftEditorId, useTextEditor } from '@/compositions/editor/TextEditorProvider'
+import { useDraftEditorId, useTextEditor } from '@/compositions/editor'
+import { useDraftReadOnly } from '@/compositions/editor/TextEditorProvider'
 
-import {
-  flattenPostFragment,
-  postParagraphValue,
-  serializePostBody,
-  shownParagraphIndex,
-} from './body'
+import { flattenPostFragment, postBodyNodes, postParagraphValue, shownParagraphIndex } from './body'
 
 const singleParagraphPlugin = createPlatePlugin({
   key: 'singleParagraph',
@@ -51,17 +47,16 @@ interface PostComposerPlateProps {
 
 export function PostComposerPlate({ children }: PostComposerPlateProps) {
   const { draft, draftRef, setContent, state } = useTextEditor()
-  // The value the editor starts with, the body node it edits, and the body it was read from, read
-  // once from the draft on mount.
-  const [initial] = useState(() => {
-    const value = postParagraphValue(draft.body)
-    const index = shownParagraphIndex(draft.body)
-    return { value, index, baseline: serializePostBody(value, draft.body, index) }
-  })
+  // The value the editor starts with and the body node it edits, read once from the draft on mount.
+  const [initial] = useState(() => ({
+    value: postParagraphValue(draft.body),
+    index: shownParagraphIndex(draft.body),
+  }))
   // A body without a paragraph gets one first: from then on the composer edits node 0.
   const indexRef = useRef(initial.index)
-  const editedRef = useRef(false)
   const previewing = state.mode === 'preview'
+  // Published or deleted elsewhere: nothing typed here could be saved.
+  const readOnly = useDraftReadOnly()
 
   const editorId = useDraftEditorId('post')
   const editor = usePlateEditor({
@@ -70,21 +65,19 @@ export function PostComposerPlate({ children }: PostComposerPlateProps) {
     plugins: PostComposerKit,
   })
 
-  const handleChange = useCallback<NonNullable<ComponentProps<typeof Plate>['onChange']>>(
+  // A change of the text only (a cursor move calls nothing): the body with the paragraph's nodes
+  // in place, every other node kept, by reference.
+  const handleValueChange = useCallback<NonNullable<ComponentProps<typeof Plate>['onValueChange']>>(
     ({ value }) => {
-      const next = serializePostBody(value, draftRef.current.body, indexRef.current)
-      if (!editedRef.current) {
-        if (next === initial.baseline) return
-        editedRef.current = true
-      }
+      const next = postBodyNodes(value, draftRef.current.body, indexRef.current)
       if (indexRef.current === -1) indexRef.current = 0
       setContent(next)
     },
-    [draftRef, initial.baseline, setContent],
+    [draftRef, setContent],
   )
 
   return (
-    <Plate editor={editor} onChange={handleChange} readOnly={previewing}>
+    <Plate editor={editor} onValueChange={handleValueChange} readOnly={previewing || readOnly}>
       {children}
     </Plate>
   )

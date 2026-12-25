@@ -9,7 +9,9 @@ page.
 
 Next on an article opens this page. What you already wrote is still there. Back to editing returns
 to the article. On a phone the top bar says Back and Publish. On a wide window the column header
-also has Save draft, and Draft saved after you have saved and not changed the draft since.
+also has Save draft, and the save status: Saving… while a save is on its way, Draft saved when what
+you see is stored, and Could not save otherwise. When saving stops, a notice under the header says
+why, as in the editor.
 
 The page asks where the article appears.
 
@@ -57,6 +59,7 @@ There is no control for sharing the article as a highlight.
 
 ## Limits
 
-Save draft and Publish do not store the article. A cover uploads, but a draft that was never saved
-waits: its cover says "Save the draft, then retry to upload this image." The chosen time is not sent
+Changes on this page save themselves, as in the editor. Publish does not store the article yet. A
+cover uploads, but it is not saved with the draft yet, and a draft that was never saved waits: its
+cover says "Save the draft, then retry to upload this image." The chosen time is not saved or sent
 to a scheduler. On a narrow window there is no feed card, and Save draft stays on the wide header.

@@ -1,14 +1,6 @@
 'use client'
 
-import {
-  ChangeEvent,
-  ComponentProps,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { ChangeEvent, ComponentProps, useCallback, useEffect, useRef, useState } from 'react'
 
 import { SUBTITLE_MAX_LENGTH, TITLE_MAX_LENGTH } from '@hux/content'
 
@@ -43,28 +35,27 @@ import { cn } from '@/lib/utils'
 
 import { PlainEditor, PlainEditorToolbar } from './PlainEditor'
 import { SpaceChip } from './SpaceChip'
-import { useDraftEditorId, useTextEditor } from './TextEditorProvider'
+import { useDraftEditorId, useDraftReadOnly, useTextEditor } from './TextEditorProvider'
 import { TitleEditor } from './TitleEditor'
 import { ArticlePreviewHeading } from './article-preview-heading'
 import { CoverChip } from './cover-chip'
-import { serializePlateBody } from './draft-text'
+import { type DraftBody, draftBodyNodes } from './draft-body'
 
 export interface ArticleEditorProps extends Omit<ComponentProps<'div'>, 'onChange'> {
-  onChange?: (value: string) => void
+  /**
+   * The editor's value, on a change of the text only (Plate's `onValueChange`): a cursor move or a
+   * selection calls nothing. Passed by reference, never serialised here.
+   */
+  onChange?: (value: Value) => void
 }
 
 export type ArticleEditor = TPlateEditor<Value, (typeof ArticleEditorKit)[number]>
 
 const EMPTY_PLATE_VALUE: Value = [{ type: 'p', children: [{ text: '' }] }]
 
-function plateValueFromBody(body: string): Value {
-  if (!body) return EMPTY_PLATE_VALUE
-  try {
-    const parsed: unknown = JSON.parse(body)
-    if (Array.isArray(parsed) && parsed.length > 0) return parsed as Value
-  } catch {
-    return EMPTY_PLATE_VALUE
-  }
+function plateValueFromBody(body: DraftBody): Value {
+  const nodes = draftBodyNodes(body)
+  if (nodes && nodes.length > 0) return nodes as Value
   return EMPTY_PLATE_VALUE
 }
 
@@ -92,8 +83,11 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
 
   const ctx = useTextEditor()
   const previewing = ctx.state.mode === 'preview' && ctx.draft.type === 'article'
-  const showToolbar = ctx.draft.type === 'article' && ctx.state.mode !== 'preview'
-  const value = useMemo<Value>(() => plateValueFromBody(ctx.draft.body), [ctx.draft.body])
+  // Published or deleted elsewhere: nothing typed here could be saved.
+  const readOnly = useDraftReadOnly()
+  const showToolbar = ctx.draft.type === 'article' && ctx.state.mode !== 'preview' && !readOnly
+  // Read once, for the editor's first value: later bodies come from the editor itself.
+  const [value] = useState<Value>(() => plateValueFromBody(ctx.draft.body))
 
   const editorId = useDraftEditorId('article')
   const editor: ArticleEditor = usePlateEditor({
@@ -117,7 +111,9 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
     placedUploadsIn(value),
   )
 
-  const handleChange = useCallback<NonNullable<ComponentProps<typeof Plate>['onChange']>>(
+  // A change of the value only (a cursor move calls nothing): the walks for the uploads run here,
+  // and the body goes to the draft as nodes, by reference.
+  const handleValueChange = useCallback<NonNullable<ComponentProps<typeof Plate>['onValueChange']>>(
     ({ value }) => {
       const shown = uploadIdsIn(value)
       if (imageSession.images && shownUploadsRef.current) {
@@ -126,7 +122,7 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
       const placed = placedUploadsIn(value)
       setBodyUploads((before) => (samePlaces(before, placed) ? before : placed))
       shownUploadsRef.current = shown
-      onChange?.(serializePlateBody(value))
+      onChange?.(value)
     },
     [imageSession.images, onChange],
   )
@@ -155,7 +151,12 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
 
   return (
     <div className={cn('flex h-full min-h-0 flex-col', className)} {...rest}>
-      <Plate editor={editor} onChange={handleChange} readOnly={previewing} primary>
+      <Plate
+        editor={editor}
+        onValueChange={handleValueChange}
+        readOnly={previewing || readOnly}
+        primary
+      >
         {showToolbar ? (
           <div className="bg-background sticky top-[var(--create-header-height,0px)] z-30 w-full shrink-0 px-2 pt-3.5 lg:px-8">
             <PlainEditorToolbar className="bg-muted/30 w-full justify-between" />
@@ -184,6 +185,7 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
                       className="py-2 text-5xl font-extrabold tracking-tighter"
                       placeholder="Title"
                       maxLength={TITLE_MAX_LENGTH}
+                      readOnly={readOnly}
                       value={ctx.draft.title}
                       onChange={handleTitleChange}
                     />
@@ -192,6 +194,7 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
                       className="text-foreground/70 py-1 text-lg font-medium"
                       placeholder="Subtitle if you like..."
                       maxLength={SUBTITLE_MAX_LENGTH}
+                      readOnly={readOnly}
                       value={ctx.draft.subtitle}
                       onChange={handleSubtitleChange}
                     />

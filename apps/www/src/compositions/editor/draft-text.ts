@@ -18,7 +18,8 @@ export function platePlainText(node: unknown): string {
   return ''
 }
 
-export function plainTextFromPlateBody(body: string): string {
+export function plainTextFromPlateBody(body: string | readonly unknown[]): string {
+  if (typeof body !== 'string') return platePlainText(body)
   if (!body) return ''
 
   try {
@@ -57,13 +58,18 @@ export function countWords(text: string): number {
   return trimmed.split(/\s+/).length
 }
 
-export function draftWordCount(draft: { title: string; subtitle: string; body: string }): number {
+export function draftWordCount(draft: {
+  title: string
+  subtitle: string
+  body: string | readonly unknown[]
+}): number {
   return countWords([draft.title, draft.subtitle, plainTextFromPlateBody(draft.body)].join('\n'))
 }
 
-export function draftStatusLabel(saved: boolean, words: number): string {
+/** The header's status line: the save status word, when there is one, then the counts. */
+export function draftStatusLabel(statusWord: string | null, words: number): string {
   const parts: string[] = []
-  if (saved) parts.push('Saved')
+  if (statusWord) parts.push(statusWord)
   parts.push(words === 1 ? '1 word' : `${words} words`)
 
   const minutes = readingMinutes(words)

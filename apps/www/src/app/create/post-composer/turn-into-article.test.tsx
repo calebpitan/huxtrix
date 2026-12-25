@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest'
 import { refOfImageNode } from '@/components/editor/image-ref'
 import { useImageViews } from '@/components/images/image-session'
 import { useTextEditor } from '@/compositions/editor/TextEditorProvider'
+import { draftBodyNodes } from '@/compositions/editor/draft-body'
 import type { ImageRef } from '@/lib/uploads/images'
 
 import { EditorTestProvider, readDraft } from '../../../../test/editor'
@@ -23,7 +24,7 @@ afterEach(() => previews.restore())
 /** What each image node of the body resolves to, by phase */
 function BodyImages() {
   const { draft } = useTextEditor()
-  const nodes = draft.body ? (JSON.parse(draft.body) as unknown[]) : []
+  const nodes = draftBodyNodes(draft.body) ?? []
   const refs = nodes.flatMap((node) => {
     const ref = refOfImageNode(node)
     return ref ? [ref] : []
@@ -67,7 +68,7 @@ test('the gallery lands at the end of the body, in order, and its upload resolve
   const draft = readDraft(screen.getByTestId('draft'))
   expect(draft.type).toBe('article')
   expect(draft.media).toEqual([])
-  const nodes = JSON.parse(draft.body) as unknown[]
+  const nodes = draftBodyNodes(draft.body) ?? []
   expect(nodes[0]).toEqual({ type: 'p', children: [{ text: 'A short post' }] })
   expect(nodes.slice(1).map(refOfImageNode)).toEqual([
     { assetId: 'G1' },

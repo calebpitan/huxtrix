@@ -7,7 +7,9 @@ import { useRouter } from 'next/navigation'
 import { useTextEditor } from '@/compositions/editor/TextEditorProvider'
 
 import { useDraftOpenable } from '../DraftBodyUnreadable'
-import { createPaths } from '../paths'
+import { SaveAlert } from '../SaveAlert'
+import { SaveAnnouncer } from '../SaveAnnouncer'
+import { useDraftPaths } from '../use-draft-paths'
 import { PublishSpaceField } from './PublishSpaceField'
 import { PublishChecklist } from './checklist'
 import { PublishCoverField } from './cover-field'
@@ -20,21 +22,24 @@ import { PublishVisibilityField } from './visibility-field'
 
 export function PublishStep() {
   const router = useRouter()
-  const { draft, scopeKey } = useTextEditor()
+  const { draft } = useTextEditor()
+  const paths = useDraftPaths()
   const openable = useDraftOpenable()
   // A short post has no publish step, and a draft the page cannot open must not be published from
   // here: both go back to their editor, which shows the post or the notice.
   const leave = draft.type === 'post' || !openable
 
   useLayoutEffect(() => {
-    if (leave) router.replace(createPaths(scopeKey).edit)
-  }, [leave, router, scopeKey])
+    if (leave) router.replace(paths.edit)
+  }, [leave, router, paths.edit])
 
   if (leave) return null
 
   return (
     <div className="mx-auto flex h-full min-h-0 w-full max-w-4xl flex-col overflow-y-auto xl:h-auto xl:overflow-visible">
       <PublishHeader />
+      <SaveAlert />
+      <SaveAnnouncer />
       <div className="flex flex-col gap-10 px-2 py-8 lg:px-28">
         <PublishIntro />
         <PublishSpaceField />
