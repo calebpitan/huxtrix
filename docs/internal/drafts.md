@@ -639,8 +639,15 @@ others render. So every scope of the draft reaches the same answer whatever orde
 After a full load whose copy may be older than a save this tab sent, the client's render draws
 nothing and reads again; the session the hydrating render opened has no scope mounted by then, so
 `DraftStore.open` takes the newer copy in when it comes. Whether held or not, a copy newer than an
-unsettled record, or the end of the reads, has the page scope reset the record at the revision
-loaded (`load-and-reset`); a held session only skips the wait.
+unsettled record, or the end of the wait, has the page scope reset the record at the revision loaded
+(`load-and-reset`); a held session only skips the wait.
+
+The wait (`STALE_COPY_READ_DELAYS_MS`, `STALE_COPY_ANSWER_WAIT_MS`): three reads again
+(`router.refresh`), sent 0.4 s, 1 s and 2 s in, then a last wait with no read after it for the third
+read's answer, so a newer copy that answer brings is loaded. `router.refresh` gives no promise, so
+an answer is a new copy reaching the page (a different `loaded`): it ends the last wait at once.
+With no answer the wait ends 1 s after the third read, so at most 3 s in all, and the page loads the
+copy it has.
 
 **Back and Forward to the entry a draft was written on.** The new draft's queue mints its id on its
 first change; `DraftAutosave`'s `onMinted` records it in the current history entry's state
@@ -693,7 +700,7 @@ never recorded the draft's load.
 | The flush                                 | Asked first? | Left for the next visit                      | What the next visit does                                                                     |
 | ----------------------------------------- | ------------ | -------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | sent and answered                         | no           | nothing: the record holds the new revision   | loads the copy at once                                                                       |
-| sent, the page gone before the answer     | no           | the record, unsettled at the base revision   | reads again (up to three times, about 2 s) until a newer copy holds the save, then loads it  |
+| sent, the page gone before the answer     | no           | the record, unsettled at the base revision   | reads again (three times, at most 3 s) until a newer copy holds the save, then loads it      |
 | too large for keepalive (sent without it) | yes          | the same as above; the page going cancels it | reads again, then loads the stored copy and resets the record: the edit is lost (#73's case) |
 | offline                                   | yes          | nothing was sent; the record is as it was    | loads the stored copy at once: the edit is lost (#73's case)                                 |
 
@@ -894,8 +901,7 @@ constraint's name.
 - Coming back to `/create/<id>` with the browser's Back button, after leaving `/create`, shows
   Next's cached payload from the first visit: the draft as it was then, perhaps older than what was
   saved since. The page compares it with the tab's revision record and reads the draft again, up to
-  about 2 s, before it shows it (`decideCopy`). A save sent from another tab is not in this tab's
-  record.
+  3 s, before it shows it (`decideCopy`). A save sent from another tab is not in this tab's record.
 - `last_save_id` recognises only the last save applied. A retried save whose first attempt was
   applied, with another save applied in between (from a second tab), answers `stale`: a conflict the
   author did not cause. It is rare, and the editor (#72) shows it as a normal conflict.

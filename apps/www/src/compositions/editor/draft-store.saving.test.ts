@@ -649,7 +649,7 @@ describe('how the flush on closing the tab ends, and what the next visit of the 
     expect(decideCopy(record.get(ID), 3, 0)).toMatchObject({ kind: 'read-again' })
     expect(decideCopy(record.get(ID), 4, 1)).toEqual({ kind: 'load-and-reset' })
     // If the save never landed (the server failed it), the reads end and the stored copy loads.
-    expect(decideCopy(record.get(ID), 3, 3)).toEqual({ kind: 'load-and-reset' })
+    expect(decideCopy(record.get(ID), 3, 3, true)).toEqual({ kind: 'load-and-reset' })
   })
 
   test('the page never recorded the load: the unanswered save still makes the next visit wait', async () => {
@@ -675,7 +675,7 @@ describe('how the flush on closing the tab ends, and what the next visit of the 
     // that from a request that landed, so the next visit reads again, then loads what is stored.
     expect(calls).toHaveLength(1)
     expect(record.get(ID)).toEqual({ revision: 3, unsettled: true })
-    expect(decideCopy(record.get(ID), 3, 3)).toEqual({ kind: 'load-and-reset' })
+    expect(decideCopy(record.get(ID), 3, 3, true)).toEqual({ kind: 'load-and-reset' })
   })
 
   test('offline: closing asks first; gone anyway, nothing was sent and the next copy loads at once', async () => {
