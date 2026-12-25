@@ -1,3 +1,4 @@
+import { isBlank } from '../blank'
 import { BODY_FORMAT } from '../limits'
 import { POST_GRAPHEME_LIMIT, graphemeCount, platePlainText } from '../text'
 import {
@@ -135,13 +136,6 @@ function hasSuggestion(node: Rec): boolean {
   return storedKeys(node).some((key) => key === 'suggestion' || key.startsWith('suggestion_'))
 }
 
-/** Characters that leave nothing to read: whitespace, and the zero-width ones `\s` misses. */
-const BLANK = /^[\s\u200B-\u200D\u2060\uFEFF]*$/u
-
-function isBlank(text: string): boolean {
-  return BLANK.test(text)
-}
-
 function valueFits(value: unknown, spec: BodyKeySpec): boolean {
   if (spec.value === 'boolean') return typeof value === 'boolean'
   if (typeof value !== 'string') return false
@@ -251,7 +245,7 @@ class Check {
       case 'a': {
         if (!isPublishableUrl(node.url)) return this.add('body-link-invalid', path)
         const text = children.map((child) => (isRecord(child) ? child.text : '')).join('')
-        if (typeof text !== 'string' || text === '') return this.add('body-link-invalid', path)
+        if (typeof text !== 'string' || isBlank(text)) return this.add('body-link-invalid', path)
         break
       }
       case 'img': {

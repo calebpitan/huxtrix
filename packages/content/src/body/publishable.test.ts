@@ -9,6 +9,7 @@ import {
   READABLE_MAX_NODES,
 } from './limits'
 import { type PublishableBodyOptions, checkPublishableBody } from './publishable'
+import { readableBody } from './readable'
 
 const ARTICLE: PublishableBodyOptions = { kind: 'article', hasMedia: false }
 const POST: PublishableBodyOptions = { kind: 'post', hasMedia: false }
@@ -142,6 +143,15 @@ describe('empty: a reader would be shown nothing', () => {
       [p(t(' \t\u00a0\u200b\u200d\ufeff\u2060'))],
       true,
     ],
+    ['a soft hyphen only is empty', [p(t('\u00AD'))], true],
+    ['a Braille blank only is empty', [p(t('\u2800\u2800'))], true],
+    ['a Hangul filler only is empty', [p(t('\u3164'))], true],
+    ['a zero-width space only is empty', [p(t('\u200B'))], true],
+    [
+      'an emoji with a joiner and a variation selector is not empty',
+      [p(t('\u2764\uFE0F\u200D\u{1F525}'))],
+      false,
+    ],
     ['one empty code block is empty', [code('', '  ')], true],
     ['an equation with no expression is empty', [equation('  ')], true],
     ['one equation with an expression is not empty', [equation('x')], false],
@@ -188,6 +198,8 @@ describe('what publish refuses, and the reason it gives', () => {
     ],
     ['an embed', { type: 'media_embed', url: 'https://x.test', children: [t('')] }, 'embed'],
     ['a fourth-level heading', { type: 'h4', children: [t('h')] }, 'heading'],
+    ['a fifth-level heading', { type: 'h5', children: [t('h')] }, 'heading'],
+    ['a sixth-level heading', { type: 'h6', children: [t('h')] }, 'heading'],
     [
       'a list from the / menu',
       { type: 'p', indent: 1, listStyleType: 'disc', children: [t('i')] },
@@ -277,6 +289,20 @@ describe('what publish refuses, and the reason it gives', () => {
     expect(reasons([...fits, p(t('x'))])).toEqual(['body-too-long'])
   })
 
+  test(`${READABLE_MAX_NODES} nodes is accepted and drawn whole; one more is body-too-long`, () => {
+    // A paragraph and its leaf are two nodes: 2,499 of them, then a last paragraph of one leaf
+    // (5,000 nodes) or of two (5,001).
+    const before = Array.from({ length: READABLE_MAX_NODES / 2 - 1 }, () => p(t('x')))
+    const last = [...before, p(t('x'))]
+    const over = [...before, p(t('x'), t('y', { bold: true }))]
+
+    expect(reasons(last)).toEqual([])
+    const drawn = readableBody(last, 1, new Map())
+    expect(drawn).toMatchObject({ status: 'ok', truncated: false })
+    expect(drawn.status === 'ok' ? drawn.nodes : []).toHaveLength(READABLE_MAX_NODES / 2)
+    expect(reasons(over)).toEqual(['body-too-long'])
+  })
+
   test('the equation budgets', () => {
     expect(reasons([equation('x'.repeat(EQUATION_MAX_LENGTH))])).toEqual([])
     expect(reasons([equation('x'.repeat(EQUATION_MAX_LENGTH + 1))])).toEqual([
@@ -289,6 +315,22 @@ describe('what publish refuses, and the reason it gives', () => {
     expect(reasons(Array.from({ length: 3 }, () => equation('x'.repeat(3_400))))).toEqual([
       'body-too-many-equations',
     ])
+  })
+})
+
+describe('a link’s text', () => {
+  test.each([
+    ['a zero-width space', '\u200B'],
+    ['a soft hyphen', '\u00AD'],
+    ['a Braille blank', '\u2800'],
+    ['a Hangul filler', '\u3164'],
+    ['spaces', '   '],
+  ])('of %s only is body-link-invalid', (_name, text) => {
+    expect(reasons([p(t('a '), link('https://example.test', text))])).toEqual(['body-link-invalid'])
+  })
+
+  test('of an emoji with a joiner and a variation selector is a link', () => {
+    expect(reasons([p(link('https://example.test', '\u2764\uFE0F\u200D\u{1F525}'))])).toEqual([])
   })
 })
 
@@ -356,7 +398,11 @@ describe('a short post', () => {
 describe('the patterns the check runs on an author’s text', () => {
   test.each([
     ['a million spaces, then a letter', `${' '.repeat(1_000_000)}x`],
-    ['a million zero-width joiners and spaces, then a letter', `${'‍ '.repeat(500_000)}x`],
+    ['a million zero-width joiners and spaces, then a letter', `${'\u200D '.repeat(500_000)}x`],
+    [
+      'a million Braille blanks and soft hyphens, then a letter',
+      `${'\u2800\u00AD'.repeat(500_000)}x`,
+    ],
   ])('the blank test reads %s within a second', (_name, text) => {
     // A running regex ignores the test timeout; the context's timeout interrupts it.
     const result = runInNewContext(
