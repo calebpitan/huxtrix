@@ -1113,6 +1113,11 @@ mounted editor, the article's or the short post's, answers through `useEditorFoc
 - after Use the saved copy, a new editor: the short post's caret goes after its text
   (`edge: 'endEditor'`; `edge: 'end'` does nothing on an editor with no selection), and the
   article's to its top (`at: editor.api.start([])`; Plate's `edge: 'startEditor'` lands at the end).
+  Plate focuses without scrolling, so for the article the page goes to its top too: each scroller
+  holding the editable (`overflow-y` `auto` or `scroll`: the inner one below `lg`) and the window
+  are scrolled to 0, once at once and once a frame later, past the editor's own selection handling.
+  Without it the caret sat at the top of a long article with the page left where it was, out of
+  sight.
 
 When no editor answers, the editable itself is focused.
 

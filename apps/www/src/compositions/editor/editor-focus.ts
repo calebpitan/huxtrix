@@ -8,7 +8,7 @@ import type { PlateEditor } from 'platejs/react'
  * - `kept`: where it was. The text is this device's, the author was typing in it, and Slate keeps
  *   its selection through a blur, whatever was selected in the dialog meanwhile.
  * - `end`: after the text (a short post replaced by the saved copy: what is typed next follows it).
- * - `start`: at the top (an article replaced by the saved copy).
+ * - `start`: at the top (an article replaced by the saved copy), with the page scrolled there.
  */
 export type EditorFocusPlace = 'kept' | 'start' | 'end'
 
@@ -29,8 +29,36 @@ export function requestEditorFocus(place: EditorFocusPlace): boolean {
  */
 export function focusEditorAt(editor: PlateEditor, place: EditorFocusPlace) {
   if (place === 'end') editor.tf.focus({ edge: 'endEditor' })
-  else if (place === 'start') editor.tf.focus({ at: editor.api.start([]) })
-  else editor.tf.focus()
+  else if (place === 'start') {
+    editor.tf.focus({ at: editor.api.start([]) })
+    // Plate focuses without scrolling: the page goes to the top too, so the caret is in view.
+    // Again after a frame, past any scroll the editor's own selection handling makes.
+    const editable = editableOf(editor)
+    scrollToTop(editable)
+    requestAnimationFrame(() => scrollToTop(editable))
+  } else editor.tf.focus()
+}
+
+function editableOf(editor: PlateEditor): HTMLElement | null {
+  try {
+    return editor.api.toDOMNode(editor) ?? null
+  } catch {
+    // Not mounted: there is nothing to scroll to.
+    return null
+  }
+}
+
+/**
+ * Scrolls each element that scrolls the editable (an inner scroller below `lg`) and the window
+ * (from `lg`) to its top.
+ */
+function scrollToTop(editable: HTMLElement | null) {
+  if (!editable) return
+  for (let node = editable.parentElement; node; node = node.parentElement) {
+    const { overflowY } = getComputedStyle(node)
+    if (overflowY === 'auto' || overflowY === 'scroll') node.scrollTop = 0
+  }
+  window.scrollTo({ top: 0 })
 }
 
 /** Lets the page focus this editor through `requestEditorFocus`, while it is mounted. */
