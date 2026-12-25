@@ -135,18 +135,30 @@ const savedC: DraftSavedEvent = {
 }
 
 describe('applySavedDraft', () => {
-  test('moves the saved draft to the top with its title and time, and reads nothing now', () => {
-    const { queryClient, trpcApi, calls } = cacheTools([A, B, C])
+  test('moves the saved draft to the top with its title and time, and reads nothing now', async () => {
+    // The app's client, so the fresh list is not read again on mount.
+    const testTRPC = createTestTRPC({ queryClient: makeQueryClient() })
+    const { queryClient } = testTRPC
+    queryClient.setQueryData(DRAFT_LIST_KEY, [A, B, C])
+    const trpcApi = renderHook(() => useTRPC(), { wrapper: testTRPC.wrapper }).result.current
+    // A list on screen observes the query: marked stale without `refetchType: 'none'`, it would
+    // be read again at once, on every save.
+    render(<ListState />, { wrapper: testTRPC.wrapper })
+    expect(screen.getByText('A,B,C')).toBeTruthy()
+    expect(testTRPC.callsTo('draft.list')).toHaveLength(0)
 
-    applySavedDraft(queryClient, trpcApi, savedC)
+    act(() => applySavedDraft(queryClient, trpcApi, savedC))
 
     expect(queryClient.getQueryData(DRAFT_LIST_KEY)).toEqual([
       { ...C, title: 'C, retitled', updatedAt: savedC.savedAt },
       A,
       B,
     ])
+    // The observer has heard of the change, so a read it started would have been sent by now.
+    expect(await screen.findByText('C,A,B')).toBeTruthy()
     expect(queryClient.getQueryState(DRAFT_LIST_KEY)?.isInvalidated).toBe(true)
-    expect(calls).toHaveLength(0)
+    expect(queryClient.isFetching({ queryKey: DRAFT_LIST_KEY })).toBe(0)
+    expect(testTRPC.callsTo('draft.list')).toHaveLength(0)
   })
 
   test('a list not in the cache is left alone', () => {

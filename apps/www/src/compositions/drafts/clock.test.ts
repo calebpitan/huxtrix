@@ -62,11 +62,16 @@ test('the reading is one object between ticks, and a tick tells every reader', (
   expect(clock.getSnapshot()).toEqual({ now: 1_000 + CLOCK_TICK_MS, timeZone: 'UTC' })
 })
 
-test('a tab that becomes visible reads the time at once', () => {
+test('a tab that becomes visible reads the time at once, not at the next tick', () => {
   const { env, becomeVisible } = testEnv()
   const clock = createClock(env)
-  clock.subscribe(vi.fn())
+  const told = vi.fn()
+  clock.subscribe(told)
+  // Read before the tab went to the background, as a row on screen would have.
+  expect(clock.getSnapshot().now).toBe(1_000)
 
+  // Hidden for ten minutes, longer than a tick, and the throttled interval has not run.
   becomeVisible(10 * 60_000)
+  expect(told).toHaveBeenCalledOnce()
   expect(clock.getSnapshot().now).toBe(1_000 + 10 * 60_000)
 })
