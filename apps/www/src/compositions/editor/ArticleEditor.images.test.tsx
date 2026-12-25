@@ -128,6 +128,8 @@ test('a pasted file uploads in place; removing its node cancels it; undo shows i
   expect(status.getAttribute('role')).toBe('status')
   const frame = status.closest<HTMLElement>('[data-slate-node="element"]')!
   expect(within(frame).getByRole('button', { name: 'Retry image' })).toBeTruthy()
+  // A canceled upload's preview is gone: the frame stays, empty.
+  expect(frame.querySelector('img')).toBeNull()
 })
 
 test('a pasted fragment keeps the reference and never loads the address it carried', async () => {

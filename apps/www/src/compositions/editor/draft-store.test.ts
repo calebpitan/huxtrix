@@ -1,6 +1,14 @@
 import { describe, expect, test, vi } from 'vitest'
 
-import { type Draft, type DraftCopy, DraftStore, draftEditorId, initialDraft } from './draft-store'
+import {
+  type Draft,
+  type DraftCopy,
+  DraftStore,
+  draftEditorId,
+  draftsEqual,
+  initialDraft,
+  sameRef,
+} from './draft-store'
 
 const ID = '01JF0000000000000000000000'
 
@@ -288,4 +296,24 @@ describe('the cover and the gallery compare by reference', () => {
     session.updateDraft({ cover: { uploadId: 'A', replaces: null } })
     expect(session.hasUnsavedChanges).toBe(true)
   })
+})
+
+test('image references are equal only when they name the same asset or upload', () => {
+  expect(sameRef({ assetId: 'A' }, { assetId: 'A' })).toBe(true)
+  expect(sameRef({ assetId: 'A' }, { assetId: 'B' })).toBe(false)
+  expect(sameRef({ uploadId: 'u1' }, { uploadId: 'u2' })).toBe(false)
+  expect(sameRef({ assetId: 'A' }, { uploadId: 'A' })).toBe(false)
+  expect(sameRef(null, null)).toBe(true)
+  expect(sameRef({ assetId: 'A' }, null)).toBe(false)
+
+  const draft = initialDraft
+  expect(
+    draftsEqual({ ...draft, cover: { assetId: 'A' } }, { ...draft, cover: { assetId: 'B' } }),
+  ).toBe(false)
+  expect(
+    draftsEqual({ ...draft, media: [{ assetId: 'A' }] }, { ...draft, media: [{ assetId: 'B' }] }),
+  ).toBe(false)
+  expect(
+    draftsEqual({ ...draft, media: [{ assetId: 'A' }] }, { ...draft, media: [{ assetId: 'A' }] }),
+  ).toBe(true)
 })
