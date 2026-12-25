@@ -749,7 +749,9 @@ asset. Until a new cover has finished uploading, the saved cover is the one it r
 first save always carries `coverAssetId: null` and `media: []`: the server refuses a first save that
 names an image. An upload that becomes ready marks only the field that shows it. The schedule is
 never sent. A change of the mode makes no queue and is not an unsaved change. A save refused with
-`draft-image-not-usable` stops the queue until the cover or the gallery changes.
+`draft-image-not-usable` stops the queue until the cover or the gallery changes. A stored cover or
+gallery id is sent as it is even when the page's listing lacks it, so this is how one the server no
+longer holds shows ([Uploads](uploads.md), `resolve`).
 
 **The body is never serialised per keystroke**
 ([`draft-body.ts`](../../apps/www/src/compositions/editor/draft-body.ts)). `Draft.body` is a

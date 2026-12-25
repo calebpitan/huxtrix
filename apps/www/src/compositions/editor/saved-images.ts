@@ -41,7 +41,9 @@ export function afterUploadsSettle(
 
 /** The asset a save writes for `ref`, or `null` to leave it out */
 function savedAssetOf(ref: ImageRef, images: ImageSaver | null): string | null {
-  // A stored asset is the server's own: written as it is, whatever the listing says of it.
+  // A stored asset is the server's own: written as it is, whatever the listing says of it, even
+  // `missing`. A listing can be older than the draft; the server refuses an id it no longer holds.
+  // Pinned by saved-images.test.ts: do not ask `savedRef` here.
   if ('assetId' in ref) return ref.assetId
   return images?.savedRef(ref)?.assetId ?? null
 }
