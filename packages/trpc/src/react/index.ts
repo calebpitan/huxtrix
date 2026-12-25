@@ -3,4 +3,6 @@
  */
 
 export * from './client'
+export * from './keepalive'
+export * from './links'
 export * from './query-client'

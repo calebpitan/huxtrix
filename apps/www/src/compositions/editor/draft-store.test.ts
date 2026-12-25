@@ -138,14 +138,13 @@ describe('DraftSession', () => {
     expect(session.getSnapshot().mode).toBe('preview')
   })
 
-  test('markSaved keeps a copy of the draft that later writes do not change', () => {
-    const session = new DraftStore().open(null)
-    session.updateDraft({ tags: ['a'] })
-    session.markSaved()
+  test('unsaved changes are the saved fields only: the cover and the gallery wait for #76', () => {
+    const session = new DraftStore().open(ID, copy({ tags: ['a'] }, 2))
+
+    session.updateDraft({ coverUrl: 'blob:cover', media: ['blob:one'] })
     expect(session.hasUnsavedChanges).toBe(false)
 
     session.updateDraft({ tags: ['a', 'b'] })
-
     expect(session.getSnapshot().savedDraft?.tags).toEqual(['a'])
     expect(session.hasUnsavedChanges).toBe(true)
   })

@@ -123,8 +123,10 @@ to `/create/publish`. Below `lg`, the top bar is still Cancel and Post.
 
 ## Limits
 
-There is no autosave, upload, or alt text. A post holds at most 10 images. URLs are not shortened.
-The composer has no headings, lists, or code blocks, and it does not mount the article toolbar.
-Confirming Post logs through `controller.post()` and stays on `/create`. The aside, including
-Preview, is hidden below `xl`. The phone bar is Cancel and Post. Returning to Post and editing the
-paragraph drops the image nodes that were written into the article body.
+The post saves itself as an article does (see [Drafts](drafts.md), "Autosave"); its header shows a
+status only when its save failed, is offline or stopped. There is no upload or alt text. A post
+holds at most 10 images. URLs are not shortened. The composer has no headings, lists, or code
+blocks, and it does not mount the article toolbar. Confirming Post logs through `controller.post()`
+and stays on `/create`. The aside, including Preview, is hidden below `xl`. The phone bar is Cancel
+and Post. Returning to Post and editing the paragraph drops the image nodes that were written into
+the article body.

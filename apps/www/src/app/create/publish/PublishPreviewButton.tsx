@@ -5,15 +5,16 @@ import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { useTextEditor } from '@/compositions/editor'
 
-import { createPaths } from '../paths'
+import { useDraftPaths } from '../use-draft-paths'
 
 export function PublishPreviewButton() {
   const router = useRouter()
-  const { state, toggleMode, scopeKey } = useTextEditor()
+  const { state, toggleMode } = useTextEditor()
+  const paths = useDraftPaths()
 
   const handlePreview = () => {
     if (state.mode !== 'preview') toggleMode()
-    router.push(createPaths(scopeKey).edit)
+    router.push(paths.edit)
   }
 
   return (
