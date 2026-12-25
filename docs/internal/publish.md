@@ -37,9 +37,9 @@ the saved marker stay on the wide header.
 [`PublishRequestProvider`](../../apps/www/src/app/create/publish/request.tsx) sits on the create
 layout, inside `TextEditorProvider`, because the page and the phone bar are siblings. It is the one
 publish for every surface; see "Publishing from the app" below. It also loads `space.list` for the
-local check. Errors come from the last press, not from the live draft: they stay until the next
-press. The title and the body have no control on this page, so their problems sit in the summary
-under the header.
+local check. Errors come from the last press, not from a check of the live draft: one goes when its
+field changes, and none is added before the next press (see "Problems on the page"). The title and
+the body have no control on this page, so their problems sit in the summary under the header.
 
 The form, top to bottom:
 
@@ -226,8 +226,10 @@ One publish serves every surface: the page's Post (`create-primary-button.tsx`),
 Each calls `requestPublish()` from
 [`PublishRequestProvider`](../../apps/www/src/app/create/publish/request.tsx), which sits on the
 create layout. There is one confirm dialog, “Publish this?” for an article and “Post this?” for a
-short post. Confirming runs [`runPublish`](../../apps/www/src/app/create/publish/run-publish.ts), a
-plain function with its dependencies passed in, in this order:
+short post. Its words are set when it opens and kept until it has closed, so its closing animation
+never shows the other type's words. Confirming runs
+[`runPublish`](../../apps/www/src/app/create/publish/run-publish.ts), a plain function with its
+dependencies passed in, in this order:
 
 1. **The lock.** [`PublishLocks`](../../apps/www/src/compositions/editor/publish-lock.ts) lives on
    the `TextEditorProvider` value, keyed by session. `lock()` answers `false` when the session is
@@ -341,9 +343,32 @@ step, the author, the title, the body and the gallery; on a short post's page, e
 body. After any outcome that leaves something to read, focus goes to the first problem's control on
 the page, in the server's field order, or to the summary: a refusal with no field on the page, and
 every notice (nothing saved, no answer, a conflict). The summary is a `region` named “Why this
-wasn’t published”, so the move says what it is. The problems stay until the next press. The
-provider's `role="status"` region says “Publishing…”, then the outcome; the field texts are not live
-regions, so a refusal is announced once.
+wasn’t published”, so the move says what it is. A problem is shown only while every value its check
+read is still the draft's: the view keeps a `ProblemBasis` (the type, and each checked field's
+value) taken when the refusal is shown, and `usePublishView()` filters with `liveProblems`
+([`problem-basis.ts`](../../apps/www/src/app/create/publish/problem-basis.ts)). Every check reads
+the type, so a change of `type` removes every problem. Otherwise a problem reads its own field's
+value, except for these reasons, which read a second value (`valuesRead`):
+
+| Reason                 | Type    | Values read   | Why                                                    |
+| ---------------------- | ------- | ------------- | ------------------------------------------------------ |
+| `body-empty`           | post    | body, gallery | the body check drops it when the post has a gallery    |
+| `body-too-many-images` | post    | body, gallery | the budget counts the gallery's images with the body's |
+| `body-too-many-images` | article | body, cover   | the budget counts the cover with the body's images     |
+
+`space-not-found` also reads the space list, which is not the draft's and is not followed: the
+message stays until the space changes or the next press. A change to any value a problem read
+removes it (its text, `aria-invalid`, `aria-describedby`, and its line in the summary). The filter
+has no memory: a value changed back to the one refused brings its problems back, because they hold
+again (the title emptied again, or Article to Post and back). Values are compared by content, so a
+save that gives the draft back rebuilt changes nothing. The body is compared block by block, by
+reference first (the editor keeps the blocks it did not change), so only the blocks that differ are
+serialised. The answer is kept per basis for the last body compared, so every reader of the view
+filtering on a render compares the body once. Nothing is checked on the fly: a new problem appears
+only at the next press. The summary goes with its last problem, and nothing is announced again.
+Failed uploads and the notices keep their own rules (above). The provider's `role="status"` region
+says “Publishing…”, then the outcome; the field texts are not live regions, so a refusal is
+announced once.
 
 ## Decisions
 
