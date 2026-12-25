@@ -129,20 +129,29 @@ function NewDraftRouteScope({ store, pathname, page, children }: NewDraftRouteSc
     store.getNewDraftGeneration,
   )
   const recorded = useEntryMark()
-  // The router's pathname, unless the window is outside the create routes: then nothing is done.
+  // What the router says. The window can disagree two ways. On a push Next commits the route first
+  // and moves the window after (its history effect): the window still shows the page left, and the
+  // router is right. On a traversal the leave prompt holds, the window is ahead and the router has
+  // not moved: nothing must be done. A render cannot tell them apart, so the window outside the
+  // create routes makes the scope hold: it draws what it drew (on its first render, what the router
+  // says), and its effect, which runs after Next's history effect, acts on the window's state.
+  const routed = newDraftState(store, pathname, recorded)
   const outside = typeof window !== 'undefined' && createRouteOf(window.location.pathname) === null
-  const state = outside ? 'hold' : newDraftState(store, pathname, recorded)
-  // What the scope drew last, kept while it holds.
-  const [drawn, setDrawn] = useState(state === 'show')
+  const state = outside ? 'hold' : routed
+  const [drawn, setDrawn] = useState(routed === 'show')
   if (state !== 'hold' && (state === 'show') !== drawn) setDrawn(state === 'show')
 
   useEffect(() => {
     // Every scope of the new draft sees these; the first one acts, the others then read the
-    // address it left (the pathname they were given may be the old one).
-    if (state === 'hold') return
+    // address it left (the pathname they were given may be the old one). What is true now, after
+    // Next's history effect: `hold` while the window is outside the create routes.
     const now = () => newDraftState(store, window.location.pathname, readEntryMark())
-    if (state === 'readdress') {
-      const id = draftOfEntry(store, recorded)
+    const current = now()
+    // A render that saw the window acts only when it agrees (the next render will, if it does not):
+    // the hydrating render, which reads no mark, never acts on one.
+    if (state !== 'hold' && state !== current) return
+    if (current === 'readdress') {
+      const id = draftOfEntry(store, readEntryMark())
       if (id === null || !page) return
       if (!store.holds(id)) {
         // The server's copy decides (the stored draft, a free id, a deleted or published one): a
@@ -159,11 +168,11 @@ function NewDraftRouteScope({ store, pathname, page, children }: NewDraftRouteSc
       }, 0)
       return () => clearTimeout(timer)
     }
-    if (state === 'start-over') {
-      if (now() === 'start-over') store.startNewDraft()
+    if (current === 'start-over') {
+      store.startNewDraft()
       return
     }
-    if (state === 'ask-server' && page) router.replace(window.location.href)
+    if (current === 'ask-server' && page) router.replace(window.location.href)
   }, [page, pathname, recorded, router, state, store])
 
   if (state === 'hold' ? !drawn : state !== 'show') return null

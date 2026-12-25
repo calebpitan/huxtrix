@@ -1,3 +1,5 @@
+import { useInsertionEffect } from 'react'
+
 import { act, render, screen } from '@testing-library/react'
 
 import { type Root, hydrateRoot } from 'react-dom/client'
@@ -122,7 +124,7 @@ describe('the new draft', () => {
   })
 
   test('at a draft address the store does not hold as the new draft: nothing editable; the page asks the server', () => {
-    setNavigation({ pathname: `/create/${SAVED}` })
+    setNavigation({ pathname: `/create/${SAVED}`, window: true })
     renderScope({ draftId: null, page: true })
 
     expect(screen.queryByTestId('draft')).toBeNull()
@@ -362,5 +364,58 @@ describe('the window outside the create routes (Back, the leave prompt open)', (
     expect(screen.getByTestId('draft').textContent).toBe(`${SAVED}:Behind the prompt`)
     expect(window.location.pathname).toBe('/')
     expect(router.replace).not.toHaveBeenCalled()
+  })
+})
+
+describe('a push into the create routes (the router ahead of the window for one commit)', () => {
+  /** Next's history effect: an insertion effect that moves the window after the route rendered. */
+  function NextHistoryEffect({ to }: { to: string }) {
+    useInsertionEffect(() => {
+      if (window.location.pathname !== to) window.history.pushState(null, '', to)
+    })
+    return null
+  }
+
+  function tree(page: string, to: string) {
+    return (
+      <TextEditorProvider>
+        <StoreProbe />
+        <DraftRouteScope key={page} draftId={null} page>
+          <DraftProbe />
+        </DraftRouteScope>
+        <NextHistoryEffect to={to} />
+      </TextEditorProvider>
+    )
+  }
+
+  test('the "+" from Home: the editor is drawn and stays', async () => {
+    window.history.replaceState(null, '', '/')
+    // The router moves first; the window is still on Home during the render.
+    setNavigation({ pathname: '/create' })
+    render(tree('create', '/create'))
+    await act(() => Promise.resolve())
+
+    expect(window.location.pathname).toBe('/create')
+    expect(screen.getByTestId('draft').textContent).toBe('new:')
+    expect(router.replace).not.toHaveBeenCalled()
+  })
+
+  test('the "+" from a saved new draft\'s address: it still starts over', async () => {
+    vi.useFakeTimers()
+    window.history.replaceState(null, '', `/create/${SAVED}`)
+    setNavigation({ pathname: `/create/${SAVED}` })
+    const view = render(tree('draft', `/create/${SAVED}`))
+    await saveNewDraft('Saved one')
+    const saved = heldStore().get(null)
+
+    // The "+": a new page of the routes, the router ahead of the window.
+    setNavigation({ pathname: '/create' })
+    view.rerender(tree('create', '/create'))
+    await act(() => vi.advanceTimersByTimeAsync(0))
+
+    expect(window.location.pathname).toBe('/create')
+    expect(screen.getByTestId('draft').textContent).toBe('new:')
+    expect(heldStore().get(null)).not.toBe(saved)
+    expect(heldStore().get(SAVED)).toBe(saved)
   })
 })

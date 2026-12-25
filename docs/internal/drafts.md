@@ -608,8 +608,12 @@ API's `currententrychange`, which every traversal fires; not from `popstate`, wh
 `next-navigation-guard` stops (`stopImmediatePropagation`) for every pop it holds or undoes, ahead
 of any listener added after its provider. Where the browser has no Navigation API, it checks at each
 confirmed save of the draft (`store.subscribeSaved`). While the window is outside the create routes
-(the prompt open after Back), the new draft's scope keeps what it shows and acts on nothing: no
-start-over, no re-address, no router call.
+(the prompt open after Back), the new draft's scope holds: it draws what it drew and acts on nothing
+(no start-over, no re-address, no router call). A render cannot tell that traversal from a push, on
+which Next commits the route first and moves the window after (its history effect), so the window
+still shows the page left: a scope's first render therefore draws what the router's pathname says.
+Its effect runs after that history effect and acts on the window's state (`now()`), and only when
+the render held or agrees with it.
 
 **Which session a route shows**
 ([`DraftRouteScope`](../../apps/www/src/app/create/DraftRouteScope.tsx), which every create page and

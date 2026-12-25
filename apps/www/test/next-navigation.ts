@@ -29,14 +29,17 @@ const state = { pathname: '/', search: new URLSearchParams() }
 /** The same id for every render, as on a page that was not navigated to afresh */
 const BFCACHE_ID = 'test'
 
-export function setNavigation(next: { pathname?: string; search?: string }) {
+/**
+ * Sets what the router reads. Next does not move the router and the window together: on a push the
+ * router is ahead for one commit (the window moves in Next's history effect), on a traversal the
+ * window is ahead. So a test says which side moves: the router only (the default), or both
+ * (`window: true`, the window's entry state kept). The window alone moves with `history` itself.
+ */
+export function setNavigation(next: { pathname?: string; search?: string; window?: boolean }) {
   if (next.pathname !== undefined) state.pathname = next.pathname
   if (next.search !== undefined) state.search = new URLSearchParams(next.search)
-  // The window's location follows, as Next keeps them together; the entry's state stays.
-  if (typeof window !== 'undefined' && next.pathname !== undefined) {
-    if (window.location.pathname !== next.pathname) {
-      window.history.replaceState(window.history.state, '', next.pathname)
-    }
+  if (next.window && next.pathname !== undefined && window.location.pathname !== next.pathname) {
+    window.history.replaceState(window.history.state, '', next.pathname)
   }
 }
 
@@ -52,7 +55,9 @@ export async function mockNextNavigation(): Promise<NavigationModule> {
 
   const currentPathname = () => state.pathname
   const currentSearchParams = () => new actual.ReadonlyURLSearchParams(state.search)
-  const currentRouter = (): AppRouter => ({ ...router, bfcacheId: BFCACHE_ID })
+  // One router object, as Next's `useRouter` returns the same one on every render.
+  const appRouter: AppRouter = { ...router, bfcacheId: BFCACHE_ID }
+  const currentRouter = (): AppRouter => appRouter
 
   return {
     ...actual,
