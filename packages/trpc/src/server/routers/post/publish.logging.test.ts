@@ -6,7 +6,7 @@ import { captureLogs } from '@hux/testing/logs'
 import { describe, expect } from 'vitest'
 
 import { test } from '../../../../test/database'
-import { articleDraft, callerFor, p, refused, t } from '../../../../test/publish'
+import { articleDraft, callerFor, img, p, refused, t } from '../../../../test/publish'
 import { fetchTRPC, readTRPCResponse, testSession, trpcBatchRequest } from '../../../testing'
 
 // An author's words never reach a log line or an answer, however a publish ends. The marker
@@ -71,6 +71,27 @@ describe('post.publish logs one line, and never an author’s words', () => {
     expect(logs.text()).not.toContain(MARKER)
     expect(logs.text().toLowerCase()).not.toContain(MARKER.toLowerCase())
     expect(JSON.stringify([first, answers])).not.toContain(MARKER)
+  })
+
+  test('a refusal counts every problem, though the answer names each once', async ({ tx }) => {
+    const { user, draft } = await articleDraft(tx, {
+      body: [p(t('x')), img(ulid()), img(ulid()), img(ulid())],
+    })
+    const logs = captureLogs(getLogger())
+
+    const answer = await refused(
+      (await callerFor(tx, user)).post.publish({ draftId: draft.id, revision: 1 }),
+    )
+
+    expect(answer.problems).toHaveLength(3)
+    expect(publishLines(logs)).toEqual([
+      {
+        draftId: draft.id,
+        outcome: 'refused',
+        problems: { 'image-not-usable': 3 },
+        durationMs: expect.any(Number) as unknown,
+      },
+    ])
   })
 
   test('over HTTP: the problems are codes, each once, with the block they name', async ({ db }) => {

@@ -142,11 +142,11 @@ It answers `{ status: 'published', post: { id, type, slug }, username }`. The us
 the same transaction, so the address the app routes to is the current one. A short post's slug is
 `null`.
 
-**Locks, in order:** the draft row; the images; the tags in byte order; the post insert. Two authors
-making the same new tags in the opposite order wait on the first, not on each other
-(`tag.race.test.ts`, `publish.race.test.ts`). A save that arrives during publish waits on the draft
-row and then answers `draft-published`; a first save on the id waits on the deleted row and creates
-nothing (the retired id).
+**Locks, in order:** the draft row; the images (`FOR SHARE`); the post insert; the tags, made in
+byte order; the image update; the draft delete. Two authors making the same new tags in the opposite
+order wait on the first, not on each other (`tag.race.test.ts`, `publish.race.test.ts`). A save that
+arrives during publish waits on the draft row and then answers `draft-published`; a first save on
+the id waits on the deleted row and creates nothing (the retired id).
 
 **Refusals.** A problem is `{ field, reason, block? }`, all from closed lists in
 [`errors/reasons.ts`](../../packages/trpc/src/server/errors/reasons.ts): `PUBLISH_FIELDS`,
@@ -160,7 +160,7 @@ answer has `problems: null`. The body check returns node paths; the answer sends
 | Field              | Reason                                 | When                                                                                                                                  |
 | ------------------ | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | author             | `author-no-username`                   | The author has no username yet                                                                                                        |
-| title              | `title-missing`                        | An article's title is empty once trimmed                                                                                              |
+| title              | `title-missing`                        | An article's title is blank (`isBlank`)                                                                                               |
 | space              | `space-missing`                        | An article with no space                                                                                                              |
 | space              | `space-not-found`                      | The space is unknown or soft-deleted                                                                                                  |
 | tags               | `tags-too-many`                        | More than 5 once normalized and without repeats                                                                                       |
@@ -169,24 +169,34 @@ answer has `problems: null`. The body check returns node paths; the answer sends
 | media              | `media-too-many`                       | A short post with more than 10 gallery images                                                                                         |
 | media              | `article-has-gallery`                  | An article still holding gallery images                                                                                               |
 | body               | `body-too-many-images`                 | More than 200 images in all (`POST_IMAGE_LIMIT`, the reader's read limit)                                                             |
-| body               | `body-empty`                           | No text and no image; only when nothing else is wrong with the body                                                                   |
+| body               | `body-empty`                           | No text that is not blank, and no image; only when nothing else is wrong with the body                                                |
 | body               | `body-unreadable`                      | Unknown format, or a body the editor cannot open                                                                                      |
 | body               | `body-unsupported-block`, with `block` | A node the reader cannot draw: `toggle`, `callout`, `toc`, `columns`, `date`, `list`, `table`, `embed`, `heading` (h4 to h6), `other` |
 | body               | `body-has-suggestions`                 | The body holds suggestion marks or nodes                                                                                              |
-| body               | `body-link-invalid`                    | A link that is not http, https or mailto, has credentials, or is over 2,048 characters                                                |
-| body               | `body-too-deep`                        | Nesting past `PUBLISH_MAX_DEPTH` (30), or a list indent over 8                                                                        |
+| body               | `body-link-invalid`                    | A link that is not http, https or mailto, has credentials, is over 2,048 characters, or has blank text                                |
+| body               | `body-too-deep`                        | Nesting past `PUBLISH_MAX_DEPTH` (30)                                                                                                 |
 | body               | `body-too-long`                        | More than 5,000 nodes                                                                                                                 |
 | body               | `body-equation-too-long`               | One equation over 4,000 characters                                                                                                    |
 | body               | `body-too-many-equations`              | More than 200 equations, or 10,000 characters of them                                                                                 |
 | body               | `post-too-long`                        | A short post over 280 graphemes                                                                                                       |
 | body               | `post-body-not-short`                  | A short post whose body is not the composer's one paragraph                                                                           |
 
-The order is author, title, space, tags, media, the cover's and the gallery's image problems, the
-body's, the body's image problems, then the image budget.
+The order is that of `PUBLISH_FIELDS`: author, title, space, tags, the cover's image, the gallery
+(its count, then its images), the body (its nodes' problems, then its images', then the image
+budget). An indent-style list is refused as `list` before any indent is read, so no list indent is
+checked.
+
+**Blank** is one function, `isBlank` in `@hux/content`: whitespace, every
+`\p{Default_Ignorable_Code_Point}` (zero-width spaces and joiners, the soft hyphen, the Hangul
+fillers, variation selectors) and U+2800, the Braille blank. It decides `title-missing`,
+`body-empty` and a link's blank text. An emoji made with a joiner and a variation selector is not
+blank.
 
 **The log.** One `info` line, `post publish`, with `draftId`, `postId` when there is one, `outcome`
 (`published`, `repeated`, `refused`, `conflict`, `not-found`), `problems` as counts by reason for a
-refusal, and `durationMs`. Never a title, a tag, a body or an input value.
+refusal, and `durationMs`. Never a title, a tag, a body or an input value. The line is written when
+the use case ends, inside the mutation's transaction and before it commits: a commit that then fails
+leaves a `published` line for a post that was not written, and the call answers 500.
 
 **Tests**, on the Postgres container ([Testing](testing.md)):
 
@@ -268,6 +278,22 @@ The retired-id test runs in commit mode, so its `AFTER DELETE ON drafts` trigger
   [`ProfileSetup`](../../apps/www/src/compositions/profile/ProfileSetup.tsx) dialog while `username`
   is null, and `user.update` sets it. The app has a way out, but an API caller can reach publish
   without one, and a post needs a username for its address.
+- **Code over the colouring budget is accepted, drawn plain.** The assignment asked for a refusal
+  for every reader budget. Depth, nodes and equations are refused, because the reader would cut or
+  flatten them. A code block over `CODE_HIGHLIGHT_MAX_BLOCK` (5,000 characters), or a post over
+  `CODE_HIGHLIGHT_MAX_POST` (10,000), loses only its colours: all of the code is shown. A `lang` the
+  picker does not offer is also drawn plain. Refusing an author for colours would be harsher than
+  the cost.
+- **The answer names each problem once, with no id or index.** `data.problems` holds one entry per
+  field, reason and block. It names no node and no asset id, so nothing about the body's shape or
+  another author's images leaves the server. The app finds each node by running
+  `checkPublishableBody` on its own value, which returns node paths, and knows each upload's state
+  itself. The log keeps the count of each reason.
+- **A tag the site removed is hidden wherever it is linked.** `TagRepository.ensure` reuses the row
+  as it is and never restores it, so publishing with a removed tag's slug succeeds and links it.
+  `PostTagRepository.tagNamesOf`, which the reader uses, leaves out a tag with `deleted_at` set, as
+  `TagRepository.suggest` does: on new posts and old, and it shows again if restored. It still
+  counts towards the five.
 - **A post deleted after publish is `draft-not-found` on retry.** The draft is gone and so is the
   post; answering `published` would route to a page that is not there.
 - **A slug is the title folded, then eight random characters.** `slugBase` folds Latin letters (ß to
@@ -286,11 +312,12 @@ The inline errors are the title, the space, and a sixth tag. The phone bar is Ba
 draft, the saved marker, and the feed card are on the wide layout only. Below `xl` the aside is
 hidden and the checklist sits under the form.
 
-- A soft-deleted tag is reused as it is when an author publishes with its slug, and
-  `PostTagRepository.tagNamesOf` has no `deleted_at` filter, so a reader is shown that tag on the
-  post.
-- The `---` shortcut leaves `--` inside the `hr` it makes, so that body is refused as
-  `body-unsupported-block` `other`. An `hr` typed through the menu publishes.
+- A divider that holds text, made by the `---` shortcut before the menus fix, is refused as
+  `body-unsupported-block` `other`. The author deletes that divider and adds it again, from the
+  insert menu or by typing `---`, which now leaves an empty one.
+- A list made with the slash menu before the menus fix is indent-style and refused as
+  `body-unsupported-block` `list`. The author deletes the list and makes it again from the toolbar
+  or the slash menu, which now make the classic lists.
 - A pasted image arrives as an address, not an upload, and is refused as `image-not-usable`. A
   pasted table is flattened into a paragraph.
 - A retry costs three indexed reads: the lock, the own-draft check and the post.

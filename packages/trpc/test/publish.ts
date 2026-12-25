@@ -101,3 +101,24 @@ export async function refused(run: Promise<unknown>) {
   )
   return refusal(error)
 }
+
+/** `count` ready images of `ownerId`'s for `draftId`, in one statement; their ids in order. */
+export async function readyImages(db: Writer, ownerId: string, draftId: string, count: number) {
+  const values = Array.from({ length: count }, () => ({
+    id: ulid(),
+    ownerId,
+    draftId,
+    status: 'ready' as const,
+    key: `i/${ulid()}.png`,
+    width: 4,
+    height: 3,
+    contentType: 'image/png' as const,
+    byteSize: 1,
+  }))
+  await db.execute(sql`
+    INSERT INTO assets (id, owner_id, draft_id, status, key, width, height, content_type, byte_size)
+    SELECT * FROM jsonb_to_recordset(${JSON.stringify(values)}::jsonb) AS v(
+      id text, "ownerId" text, "draftId" text, status text, key text, width int, height int,
+      "contentType" text, "byteSize" int)`)
+  return values.map((value) => value.id)
+}

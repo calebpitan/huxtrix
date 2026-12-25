@@ -50,6 +50,7 @@ There is no control for sharing the article as a highlight.
 - Publish asks before it posts, and it stays available even when a required field is empty.
 - Schedule stores a date and a time on the draft. It does not publish later by itself.
 - A short post sent to this page returns to Create.
+- A very long code block is published with all its code, shown without colours.
 
 ## Limits
 

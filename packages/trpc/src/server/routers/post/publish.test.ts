@@ -1,5 +1,12 @@
 import { isGeneratedSlugShape } from '@hux/content'
-import { AssetRepository, DraftRepository, PostRepository, sql, ulid } from '@hux/datasource'
+import {
+  AssetRepository,
+  DraftRepository,
+  PostRepository,
+  PostTagRepository,
+  sql,
+  ulid,
+} from '@hux/datasource'
 import {
   insertAsset,
   insertDraft,
@@ -8,6 +15,8 @@ import {
   insertTag,
   insertUser,
 } from '@hux/datasource/testing'
+import { getLogger } from '@hux/logger'
+import { captureLogs } from '@hux/testing/logs'
 
 import { describe, expect, vi } from 'vitest'
 
@@ -19,11 +28,18 @@ import {
   img,
   p,
   readyImage,
+  readyImages,
   refused,
   shortPostDraft,
   t,
 } from '../../../../test/publish'
-import { draftSave } from '../../../testing'
+import {
+  draftSave,
+  fetchTRPC,
+  readTRPCResponse,
+  testSession,
+  trpcBatchRequest,
+} from '../../../testing'
 
 // Rollback mode: every test runs in a transaction that is rolled back, and the call runs in a
 // savepoint inside it. A refused publish rolls its savepoint back, so what the test reads after
@@ -238,7 +254,11 @@ describe('post.publish: a short post', () => {
   })
 
   test.for<[string, string, string | null]>([
-    ['280 characters with an emoji and a flag', `${'a'.repeat(278)}👨‍👩‍👧‍👦🇳🇬`, null],
+    [
+      '280 characters with an emoji and a flag',
+      `${'a'.repeat(278)}👨\u200D👩\u200D👧\u200D👦🇳🇬`,
+      null,
+    ],
     ['281 characters', 'a'.repeat(281), 'post-too-long'],
   ])('%s', async ([, text, reason], { tx }) => {
     const { user, draft } = await shortPostDraft(tx, { body: [p(t(text))] })
@@ -327,7 +347,7 @@ describe('post.publish: one post, whatever is pressed or retried', () => {
 describe('post.publish: every problem at once, beside its field', () => {
   test('an empty article with no space: title, space and body, in that order', async ({ tx }) => {
     const user = await insertUser(tx)
-    const draft = await insertDraft(tx, user.id, { type: 'article', title: '   ' })
+    const draft = await insertDraft(tx, user.id, { type: 'article', title: ' \u00A0 ' })
     const caller = await callerFor(tx, user)
 
     expect(await refused(caller.post.publish(publishOf(draft.id)))).toEqual({
@@ -358,6 +378,55 @@ describe('post.publish: every problem at once, beside its field', () => {
     expect(
       (await refused((await callerFor(tx, user)).post.publish(publishOf(draft.id)))).problems,
     ).toEqual([{ field: 'space', reason: 'space-not-found' }])
+  })
+
+  test('a short post in a space that was deleted', async ({ tx }) => {
+    const space = await insertSpace(tx, { deletedAt: new Date() })
+    const { draft, user } = await shortPostDraft(tx, { spaceId: space.id })
+    expect(
+      (await refused((await callerFor(tx, user)).post.publish(publishOf(draft.id)))).problems,
+    ).toEqual([{ field: 'space', reason: 'space-not-found' }])
+  })
+
+  test.for([
+    ['a zero-width space', '\u200B'],
+    ['a Hangul filler', '\u3164'],
+    ['a soft hyphen and a no-break space', '\u00AD\u00A0'],
+    ['a Braille blank', '\u2800'],
+  ])('a title of %s is no title', async ([, title], { tx }) => {
+    const { draft, user } = await articleDraft(tx, { title })
+    expect(
+      (await refused((await callerFor(tx, user)).post.publish(publishOf(draft.id)))).problems,
+    ).toEqual([{ field: 'title', reason: 'title-missing' }])
+  })
+
+  test('a tag the site removed: it publishes, is linked, and the post reads without it', async ({
+    tx,
+  }) => {
+    const removed = await insertTag(tx, {
+      slug: 'zremoved',
+      name: 'zremoved',
+      deletedAt: new Date(),
+    })
+    const { draft, user } = await articleDraft(tx, { tags: ['zremoved', 'zkept'] })
+    // A name the profile lookup reads: the fixture's default is longer than a username may be.
+    await tx.execute(sql`UPDATE users SET username = 'tagreader' WHERE id = ${user.id}`)
+
+    const answer = await (await callerFor(tx, user)).post.publish(publishOf(draft.id))
+
+    const linked = await tx.execute<{ tag_id: string }>(
+      sql`SELECT tag_id FROM post_tags WHERE post_id = ${answer.post.id} ORDER BY position`,
+    )
+    expect(linked[0]?.tag_id).toBe(removed.id)
+    expect(linked).toHaveLength(2)
+    expect(await new PostTagRepository(tx).tagNamesOf(answer.post.id)).toEqual(['zkept'])
+    const read = await (
+      await callerFor(tx, user)
+    ).post.get({
+      username: answer.username,
+      segment: answer.post.slug ?? answer.post.id,
+    })
+    expect(read).toMatchObject({ tags: ['zkept'] })
   })
 
   test('more than 5 tags once normalized, repeats counted once', async ({ tx }) => {
@@ -437,6 +506,17 @@ describe('post.publish: every problem at once, beside its field', () => {
     ).toEqual([{ field: 'media', reason: 'article-has-gallery' }])
   })
 
+  test('a short post with exactly 10 gallery images publishes', async ({ tx }) => {
+    const { user, draft } = await shortPostDraft(tx)
+    const ids = await readyImages(tx, user.id, draft.id, 10)
+    await tx.execute(
+      sql`UPDATE drafts SET media = ${`{${ids.join(',')}}`}::varchar(26)[] WHERE id = ${draft.id}`,
+    )
+    expect((await (await callerFor(tx, user)).post.publish(publishOf(draft.id))).status).toBe(
+      'published',
+    )
+  })
+
   test('a short post with more than 10 gallery images', async ({ tx }) => {
     await tx.execute(sql`ALTER TABLE drafts DROP CONSTRAINT ck_drafts_media`)
     const { user, draft } = await shortPostDraft(tx)
@@ -448,6 +528,18 @@ describe('post.publish: every problem at once, beside its field', () => {
     expect(
       (await refused((await callerFor(tx, user)).post.publish(publishOf(draft.id)))).problems,
     ).toEqual([{ field: 'media', reason: 'media-too-many' }])
+  })
+
+  test('exactly 200 images in all publishes', async ({ tx }) => {
+    const { user, draft } = await articleDraft(tx)
+    const [cover, ...inBody] = await readyImages(tx, user.id, draft.id, 200)
+    const body = [p(t('x')), ...inBody.map((id) => img(id))]
+    await tx.execute(
+      sql`UPDATE drafts SET body = ${JSON.stringify(body)}::jsonb, cover_asset_id = ${cover ?? null} WHERE id = ${draft.id}`,
+    )
+    expect((await (await callerFor(tx, user)).post.publish(publishOf(draft.id))).status).toBe(
+      'published',
+    )
   })
 
   test('more than 200 images in all', async ({ tx }) => {
@@ -517,15 +609,102 @@ describe('post.publish: every problem at once, beside its field', () => {
   })
 })
 
+describe('post.publish: the order of problems', () => {
+  // The fields in `PUBLISH_FIELDS` order. Within the gallery its count, then its images; within
+  // the body its nodes' problems, then its images', then the image budget.
+  test('an article with a problem in every field, by the caller and on the wire', async ({
+    tx,
+  }) => {
+    await tx.execute(sql`ALTER TABLE drafts DROP CONSTRAINT ck_drafts_tags`)
+    const space = await insertSpace(tx, { deletedAt: new Date() })
+    const { user, draft } = await articleDraft(tx, {
+      title: '',
+      spaceId: space.id,
+      tags: ['a', 'b', 'c', 'd', 'e', 'f'],
+    })
+    await tx.execute(sql`UPDATE users SET username = NULL WHERE id = ${user.id}`)
+    const cover = await insertAsset(tx, user.id, { draftId: draft.id })
+    const [gallery] = await readyImages(tx, user.id, draft.id, 1)
+    const missing = Array.from({ length: 200 }, () => ulid())
+    const body = [
+      p(t('x')),
+      { type: 'toggle', children: [t('x')] },
+      ...missing.map((id) => img(id)),
+    ]
+    await tx.execute(sql`
+      UPDATE drafts SET body = ${JSON.stringify(body)}::jsonb, cover_asset_id = ${cover.id},
+        media = ARRAY[${gallery ?? ''}]::varchar(26)[]
+      WHERE id = ${draft.id}`)
+
+    const caller = (await refused((await callerFor(tx, user)).post.publish(publishOf(draft.id))))
+      .problems
+    const read = await fetchTRPC(
+      trpcBatchRequest([{ path: 'post.publish', input: publishOf(draft.id) }]),
+      { db: tx, session: testSession(user) },
+    ).then(readTRPCResponse)
+
+    const head = [
+      { field: 'author', reason: 'author-no-username' },
+      { field: 'title', reason: 'title-missing' },
+      { field: 'space', reason: 'space-not-found' },
+      { field: 'tags', reason: 'tags-too-many' },
+      { field: 'cover', reason: 'image-uploading' },
+      { field: 'media', reason: 'article-has-gallery' },
+      { field: 'body', reason: 'body-unsupported-block', block: 'toggle' },
+    ]
+    const tail = [{ field: 'body', reason: 'body-too-many-images' }]
+    expect(caller).toEqual([
+      ...head,
+      ...missing.map(() => ({ field: 'body', reason: 'image-not-usable' })),
+      ...tail,
+    ])
+    expect(read.results).toMatchObject([
+      {
+        ok: false,
+        error: { problems: [...head, { field: 'body', reason: 'image-not-usable' }, ...tail] },
+      },
+    ])
+  })
+
+  test('a short post: the space, the gallery count, its images, then the body', async ({ tx }) => {
+    await tx.execute(sql`ALTER TABLE drafts DROP CONSTRAINT ck_drafts_media`)
+    const space = await insertSpace(tx, { deletedAt: new Date() })
+    const { user, draft } = await shortPostDraft(tx, {
+      spaceId: space.id,
+      body: [p(t('x'.repeat(281)))],
+    })
+    const pending = await insertAsset(tx, user.id, { draftId: draft.id })
+    const ready = await readyImages(tx, user.id, draft.id, 9)
+    const media = [pending.id, ulid(), ...ready]
+    await tx.execute(
+      sql`UPDATE drafts SET media = ${`{${media.join(',')}}`}::varchar(26)[] WHERE id = ${draft.id}`,
+    )
+    expect(
+      (await refused((await callerFor(tx, user)).post.publish(publishOf(draft.id)))).problems,
+    ).toEqual([
+      { field: 'space', reason: 'space-not-found' },
+      { field: 'media', reason: 'media-too-many' },
+      { field: 'media', reason: 'image-uploading' },
+      { field: 'media', reason: 'image-not-usable' },
+      { field: 'body', reason: 'post-too-long' },
+    ])
+  })
+})
+
 describe('post.publish: the input', () => {
   test.for([
     { draftId: 'not-an-id', revision: 1 },
     { draftId: ulid(), revision: 0 },
     { draftId: ulid(), revision: 1, extra: true },
-  ])('%j is a bad request', async (input, { tx }) => {
+    // Past Postgres's int4: refused as input, never sent to the database.
+    { draftId: ulid(), revision: 2 ** 31 },
+    { draftId: ulid(), revision: Number.MAX_SAFE_INTEGER },
+  ])('%j is a bad request, and writes no error line', async (input, { tx }) => {
     const user = await insertUser(tx)
+    const logs = captureLogs(getLogger())
     expect((await refused((await callerFor(tx, user)).post.publish(input as never))).code).toBe(
       'BAD_REQUEST',
     )
+    expect(logs.levels.error).not.toHaveBeenCalled()
   })
 })

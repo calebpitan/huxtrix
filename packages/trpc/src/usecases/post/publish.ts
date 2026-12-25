@@ -6,6 +6,7 @@ import {
   articleSlug,
   checkPublishableBody,
   excerptOf,
+  isBlank,
   normalizeTag,
   publishedBodyText,
   publishedWordCount,
@@ -38,12 +39,13 @@ import {
   TagRepositoryDep,
   UserRepositoryDep,
 } from '../../services/injection'
+import { REVISION_MAX } from '../draft/input'
 
 /** What `post.publish` takes: the draft, and the revision the author's page last confirmed. */
 export const publishPostInput = z
   .object({
     draftId: ID,
-    revision: z.int().min(1),
+    revision: z.int().min(1).max(REVISION_MAX),
   })
   .strict()
 
@@ -122,8 +124,9 @@ function imagesOf(cover: string | null, media: readonly string[], body: readonly
 }
 
 /**
- * Every problem that keeps the draft from publishing, in the order of the fields: the author, the
- * title, the space, the tags, the cover, the gallery, then the body. Reads only the author's own
+ * Every problem that keeps the draft from publishing, in the order of `PUBLISH_FIELDS`: the author,
+ * the title, the space, the tags, the cover, the gallery (its count, then its images), then the
+ * body (its nodes' problems, then its images', then the image budget). Reads only the author's own
  * rows: an image that is another person's answers as one that does not exist.
  */
 function problemsOf(draft: DraftEntity, username: string | null) {
@@ -134,7 +137,7 @@ function problemsOf(draft: DraftEntity, username: string | null) {
       problems.push(block ? { field, reason, block } : { field, reason })
 
     if (username === null) add('author', 'author-no-username')
-    if (article && draft.title.trim() === '') add('title', 'title-missing')
+    if (article && isBlank(draft.title)) add('title', 'title-missing')
 
     if (article && draft.spaceId === null) add('space', 'space-missing')
     if (draft.spaceId !== null) {
@@ -145,9 +148,6 @@ function problemsOf(draft: DraftEntity, username: string | null) {
     }
 
     if (article && tagSlugsOf(draft.tags).length > TAG_LIMIT) add('tags', 'tags-too-many')
-
-    if (article && draft.media.length > 0) add('media', 'article-has-gallery')
-    if (!article && draft.media.length > MEDIA_LIMIT) add('media', 'media-too-many')
 
     const media = article ? [] : draft.media
     const check = checkPublishableBody(draft.body, draft.bodyFormat, {
@@ -169,11 +169,17 @@ function problemsOf(draft: DraftEntity, username: string | null) {
         imageProblems.push({ field, reason })
       }
     }
+    const imagesOfField = (field: PublishField) =>
+      problems.push(...imageProblems.filter((problem) => problem.field === field))
 
-    // The cover's and the gallery's images, in field order, before the body's problems.
-    for (const problem of imageProblems) if (problem.field !== 'body') problems.push(problem)
+    imagesOfField('cover')
+
+    if (article && draft.media.length > 0) add('media', 'article-has-gallery')
+    if (!article && draft.media.length > MEDIA_LIMIT) add('media', 'media-too-many')
+    imagesOfField('media')
+
     for (const problem of check.problems) add('body', problem.reason, problem.block)
-    for (const problem of imageProblems) if (problem.field === 'body') problems.push(problem)
+    imagesOfField('body')
     if (images.ids.length > POST_IMAGE_LIMIT) add('body', 'body-too-many-images')
 
     return { problems, images, article }
