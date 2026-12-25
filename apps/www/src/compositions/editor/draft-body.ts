@@ -35,13 +35,21 @@ export function draftBodyText(body: DraftBody): string {
   return nodes ? platePlainText(nodes) : ''
 }
 
-/** Whether two bodies are the same, for the unsaved check without a queue: by reference first. */
+/**
+ * Whether two bodies are the same, for the unsaved check without a queue and for a publish
+ * problem's body: by reference first, then block by block.
+ */
 export function draftBodiesEqual(a: DraftBody, b: DraftBody): boolean {
   if (a === b) return true
   const left = draftBodyNodes(a)
   const right = draftBodyNodes(b)
   if (left && right && isEmptyBody(left) && isEmptyBody(right)) return true
-  // Only reached without a save queue (saving off, or before the first change): rare, and the
-  // queue compares the serialised forms itself when a save is due.
-  return JSON.stringify(left ?? null) === JSON.stringify(right ?? null)
+  if (!left || !right) return JSON.stringify(left ?? null) === JSON.stringify(right ?? null)
+  if (left.length !== right.length) return false
+  // The editor keeps every block it did not change by reference, so only the blocks typed in are
+  // serialised, not the whole body.
+  return left.every(
+    (block, index) =>
+      block === right[index] || JSON.stringify(block) === JSON.stringify(right[index]),
+  )
 }
