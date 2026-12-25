@@ -1,9 +1,11 @@
 import { act, render } from '@testing-library/react'
 
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { type MockInstance, afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { DraftScope } from '@/compositions/editor/DraftScope'
 import { TextEditorProvider } from '@/compositions/editor/TextEditorProvider'
+import { COPY_WRITE_INTERVAL_MS } from '@/compositions/editor/draft-copy-writer'
 import { SAVE_DELAY_MS } from '@/compositions/editor/draft-save-queue'
 
 import { bodyOf } from '../../../test/draft-saving'
@@ -221,4 +223,41 @@ describe('saved while Back had left the entry (the leave prompt open)', () => {
     })
     expect(window.location.pathname).toBe(`/create/${id}`)
   })
+})
+
+test('a new draft takes its address at its first recovery copy, before its first save is answered (#73)', async () => {
+  // IndexedDB (fake-indexeddb) runs on `setImmediate`, which stays real here.
+  vi.useFakeTimers({
+    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+  })
+  vi.stubGlobal('indexedDB', new IDBFactory())
+  vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+  const trpc = createTestTRPC()
+  render(
+    <TextEditorProvider key="user-a" userId="user-a">
+      <StoreProbe />
+      <DraftAutosave />
+      <DraftScope draftId={null} page>
+        <span />
+      </DraftScope>
+    </TextEditorProvider>,
+    { wrapper: trpc.wrapper },
+  )
+  act(() => {
+    heldStore().get(null)?.setContent(bodyOf('Typed, not saved yet'))
+  })
+  const id = heldStore().get(null)?.saveQueue?.id
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(COPY_WRITE_INTERVAL_MS)
+    for (let turn = 0; turn < 30; turn++) {
+      await new Promise<void>((resolve) => {
+        setImmediate(resolve)
+      })
+    }
+  })
+
+  expect(id).toMatch(ULID)
+  expect(window.location.pathname).toBe(`/create/${String(id)}`)
+  expect(heldStore().get(null)?.getSnapshot().draftId).toBeNull()
+  vi.unstubAllGlobals()
 })

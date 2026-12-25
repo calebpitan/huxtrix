@@ -129,6 +129,15 @@ export function useSaveStatus(): DraftSaveStatus | null {
     : { phase: 'new', revision: 0, unsaved: false }
 }
 
+/**
+ * Whether the browser holds the nearest scope's latest text in its recovery copy (#73): see
+ * `DraftSessionSnapshot.onDevice`.
+ */
+export function useOnDevice(): boolean {
+  const { session } = useTextEditor()
+  return useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot).onDevice
+}
+
 /** Stops after which nothing typed in the draft can ever be saved from this page. */
 const FINAL_STOPS: ReadonlySet<string> = new Set(['draft-published', 'draft-not-found'])
 

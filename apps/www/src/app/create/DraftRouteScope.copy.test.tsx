@@ -11,7 +11,7 @@ import type { LoadedDraft } from '@/compositions/editor/loaded-draft'
 import { copyWrite, fieldsWith, paragraphJson, rawCopies } from '../../../test/draft-copies'
 import { createFakeSaving } from '../../../test/draft-saving'
 import { createStoreProbe } from '../../../test/editor'
-import { setNavigation } from '../../../test/next-navigation'
+import { router, setNavigation } from '../../../test/next-navigation'
 import { DraftRouteScope } from './DraftRouteScope'
 
 const { StoreProbe, heldStore } = createStoreProbe()
@@ -305,5 +305,36 @@ describe('the store and its copies belong to one account', () => {
       read = await second.copies?.read(STORED)
     })
     expect(read).toEqual({ kind: 'none' })
+  })
+})
+
+describe('the new draft at its own address before its first save is answered (Q3)', () => {
+  test('its scope shows it, and the server is not asked', async () => {
+    setNavigation({ pathname: '/create' })
+    const view = () => (
+      <TextEditorProvider key={USER} userId={USER}>
+        <StoreProbe />
+        <DraftRouteScope draftId={null} page>
+          <DraftProbe />
+        </DraftRouteScope>
+      </TextEditorProvider>
+    )
+    const { rerender } = render(view())
+    enableSaving()
+    act(() => {
+      heldStore().open(null).updateDraft({ title: 'Never saved' })
+    })
+    const minted = heldStore().get(null)?.saveQueue?.id
+    if (!minted) throw new Error('no id was minted')
+    const shown = screen.getByTestId('draft')
+
+    // Its first copy moved the address; the route still renders the new draft's scope.
+    window.history.replaceState(null, '', `/create/${minted}`)
+    setNavigation({ pathname: `/create/${minted}` })
+    rerender(view())
+    await drain()
+    expect(screen.getByTestId('draft')).toBe(shown)
+    expect(shown.textContent).toBe('new:Never saved')
+    expect(router.replace).not.toHaveBeenCalled()
   })
 })

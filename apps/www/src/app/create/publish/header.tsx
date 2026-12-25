@@ -4,8 +4,12 @@ import { ArrowLeft } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 
 import { Button } from '@/components/ui/button'
-import { useSaveStatus } from '@/compositions/editor/TextEditorProvider'
-import { PUBLISH_STATUS_TEXT } from '@/compositions/editor/draft-save-copy'
+import { useOnDevice, useSaveStatus } from '@/compositions/editor/TextEditorProvider'
+import {
+  ON_DEVICE_WORD,
+  PUBLISH_STATUS_TEXT,
+  showsOnDevice,
+} from '@/compositions/editor/draft-save-copy'
 
 import { SaveDraftButton } from '../save-draft-button'
 import { useDraftPaths } from '../use-draft-paths'
@@ -17,7 +21,12 @@ export function PublishHeader() {
   const paths = useDraftPaths()
   const status = useSaveStatus()
   const { publishing, requestPublish } = usePublishRequest()
-  const statusText = status ? PUBLISH_STATUS_TEXT[status.phase] : null
+  const onDevice = useOnDevice()
+  const statusText = !status
+    ? null
+    : showsOnDevice(status, onDevice)
+      ? ON_DEVICE_WORD
+      : PUBLISH_STATUS_TEXT[status.phase]
 
   return (
     <header className="bg-background sticky top-0 z-40 hidden w-full shrink-0 px-2 lg:block lg:px-0">

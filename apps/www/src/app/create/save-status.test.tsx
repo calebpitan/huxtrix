@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { DraftScope } from '@/compositions/editor/DraftScope'
 import { TextEditorProvider, useSaveStatus } from '@/compositions/editor/TextEditorProvider'
 import {
+  FAILED_ON_DEVICE_COPY,
+  ON_DEVICE_WORD,
   OPEN_POST_LABEL,
   SAVED_AGAIN_ANNOUNCEMENT,
   SIGN_IN_LABEL,
@@ -373,5 +375,58 @@ describe('after trouble that ends without a failure answered', () => {
     await act(() => next.answer(applied(next.request)))
     expect(announcer.spoken).toEqual([announcer.spoken[0], SAVED_AGAIN_ANNOUNCEMENT])
     announcer.stop()
+  })
+})
+
+describe('"Saved on this device" (#73)', () => {
+  async function failWithCopy(answer: 'retry' | 'stopped') {
+    const view = renderHeader({ draftId: ID, copy: draftCopy({}, 2) })
+    const { session, calls } = view
+    const announcer = watchAnnouncer()
+    act(() => {
+      session.updateDraft({ title: 'Edited' })
+    })
+    await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
+    const call = calls[0]
+    if (!call) throw new Error('expected a save')
+    await act(() =>
+      call.answer(
+        answer === 'retry' ? { kind: 'retry' } : { kind: 'refused', reason: 'draft-published' },
+      ),
+    )
+    return { ...view, announcer }
+  }
+
+  test('failing with a copy written: the label and the narrow alert say so, no dot; said once', async () => {
+    const { session, announcer } = await failWithCopy('retry')
+    expect(screen.getByText(/^Could not save · /)).toBeTruthy()
+    act(() => {
+      session.setOnDevice(true)
+    })
+    expect(screen.getByText(/^Saved on this device · /)).toBeTruthy()
+    expect(document.querySelector('.bg-emerald-500')).toBeNull()
+    expect(getAlert().textContent).toContain(FAILED_ON_DEVICE_COPY.message)
+
+    // A keystroke turns it off until the next write: not a new episode, nothing said again.
+    act(() => {
+      session.setOnDevice(false)
+    })
+    expect(screen.getByText(/^Could not save · /)).toBeTruthy()
+    act(() => {
+      session.setOnDevice(true)
+    })
+    await act(() => settleTimers())
+    expect(announcer.spoken.filter((text) => text === ON_DEVICE_WORD)).toHaveLength(1)
+    announcer.stop()
+    await act(() => vi.advanceTimersByTimeAsync(RETRY_MAX_MS))
+  })
+
+  test('a final stop keeps its label, copy or not', async () => {
+    const { session } = await failWithCopy('stopped')
+    act(() => {
+      session.setOnDevice(true)
+    })
+    expect(screen.queryByText(/^Saved on this device/)).toBeNull()
+    expect(screen.getByText(/^Could not save · /)).toBeTruthy()
   })
 })

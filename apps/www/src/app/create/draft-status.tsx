@@ -2,8 +2,12 @@
 
 import { useMemo } from 'react'
 
-import { useSaveStatus, useTextEditor } from '@/compositions/editor/TextEditorProvider'
-import { SAVE_STATUS_WORDS } from '@/compositions/editor/draft-save-copy'
+import { useOnDevice, useSaveStatus, useTextEditor } from '@/compositions/editor/TextEditorProvider'
+import {
+  ON_DEVICE_WORD,
+  SAVE_STATUS_WORDS,
+  showsOnDevice,
+} from '@/compositions/editor/draft-save-copy'
 import { draftStatusLabel, draftWordCount } from '@/compositions/editor/draft-text'
 
 /** Phases a short post's header shows a status for: its text is not saved and nothing is trying. */
@@ -17,10 +21,15 @@ const POST_STATUS_PHASES = new Set(['failed', 'offline', 'stopped'])
 export function DraftStatus() {
   const { draft } = useTextEditor()
   const status = useSaveStatus()
+  const onDevice = useOnDevice()
   const { title, subtitle, body } = draft
   const words = useMemo(() => draftWordCount({ title, subtitle, body }), [title, subtitle, body])
 
-  const word = status ? SAVE_STATUS_WORDS[status.phase] : null
+  const word = !status
+    ? null
+    : showsOnDevice(status, onDevice)
+      ? ON_DEVICE_WORD
+      : SAVE_STATUS_WORDS[status.phase]
 
   if (draft.type !== 'article') {
     if (!status || !POST_STATUS_PHASES.has(status.phase) || !word) return null

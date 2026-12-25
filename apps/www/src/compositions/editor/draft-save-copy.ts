@@ -134,13 +134,53 @@ export const OFFLINE_COPY: SaveAlertCopy = {
 export function saveAlertCopy(
   phase: DraftSavePhase,
   reason: StopReason | undefined,
-  { narrow }: { narrow: boolean },
+  { narrow, onDevice = false }: { narrow: boolean; onDevice?: boolean },
 ): SaveAlertCopy | null {
   if (phase === 'stopped' && reason) return STOP_REASON_COPY[reason]
   if (!narrow) return null
-  if (phase === 'failed') return FAILED_COPY
-  if (phase === 'offline') return OFFLINE_COPY
+  if (phase === 'failed') return onDevice ? FAILED_ON_DEVICE_COPY : FAILED_COPY
+  if (phase === 'offline') return onDevice ? OFFLINE_ON_DEVICE_COPY : OFFLINE_COPY
   return null
+}
+
+/**
+ * The status word while a save cannot reach the server and the browser holds the latest text in
+ * its recovery copy (#73). The ticket's open question: the word can change here alone.
+ */
+export const ON_DEVICE_WORD = 'Saved on this device'
+
+/** The narrow alert while failing, with the recovery copy written. */
+export const FAILED_ON_DEVICE_COPY: SaveAlertCopy = {
+  message: `${ON_DEVICE_WORD}. Trying to save…`,
+  action: 'try-again',
+}
+
+/** The narrow alert while offline, with the recovery copy written. */
+export const OFFLINE_ON_DEVICE_COPY: SaveAlertCopy = {
+  message: `${ON_DEVICE_WORD}. It will be saved when you're back online.`,
+  action: null,
+}
+
+/** Stops after which nothing will save the draft: the label stays as it is, copy or not. */
+const FINAL_STOP_REASONS: ReadonlySet<StopReason> = new Set<StopReason>([
+  'draft-published',
+  'draft-not-found',
+])
+
+/**
+ * Whether the label reads `ON_DEVICE_WORD`: failing, offline or stopped (not for good) while the
+ * browser holds the latest text. `waiting` and `saving` keep their words, so nothing flickers.
+ */
+export function showsOnDevice(
+  status: { phase: DraftSavePhase; reason?: StopReason },
+  onDevice: boolean,
+): boolean {
+  if (!onDevice) return false
+  if (status.phase === 'failed' || status.phase === 'offline') return true
+  return (
+    status.phase === 'stopped' &&
+    (status.reason === undefined || !FINAL_STOP_REASONS.has(status.reason))
+  )
 }
 
 export const TRY_AGAIN_LABEL = 'Try again'

@@ -29,6 +29,12 @@ opens a new tab; sign in there, then choose Try again. A published draft's notic
 On a narrow window the notice also says when a save failed or you are offline, with Try again, and
 it stays in place while the page retries.
 
+When a save cannot get through but this browser has kept your latest changes, the header says Saved
+on this device instead of Could not save. The next time you open the draft in this browser, signed
+in to the same account, it comes back as you left it and is saved. The copy is kept only in this
+browser, for this account, for up to 30 days, and it does not hold images that had not finished
+uploading. After a draft is published or deleted, nothing is kept.
+
 A screen reader hears about saving only when something goes wrong (a save failed, you went offline,
 or saving stopped, worded as the notice is) and once more when saving works again ("Saved"). Typing,
 and each retry, say nothing.
@@ -100,7 +106,10 @@ Signed out, the Drafts page asks you to sign in.
 - A change made in the last seconds before you leave Create is sent after you leave, and tried again
   for up to a minute. If none of those tries gets through, the change is lost, and you are not asked
   first, because nothing had failed yet when you left. A new draft in that state was never stored,
-  so it is in no list. A way to recover such changes is planned (#73).
+  so it is in no list. This browser keeps a copy of those changes: open the draft again here, signed
+  in to the same account, and they come back and are saved.
+- A draft deleted on another device is gone here too, with anything typed here that had not been
+  saved.
 - Back to a page whose draft this tab no longer knows (the tab was closed, or the draft was never
   saved and its minute ran out) shows what the server has at that address: an empty draft at that id
   if nothing was ever stored.

@@ -1,7 +1,7 @@
 'use client'
 
 import { Button } from '@/components/ui/button'
-import { useSaveStatus, useTextEditor } from '@/compositions/editor/TextEditorProvider'
+import { useOnDevice, useSaveStatus, useTextEditor } from '@/compositions/editor/TextEditorProvider'
 import {
   OPEN_POST_LABEL,
   SIGN_IN_LABEL,
@@ -23,12 +23,13 @@ import { createPaths } from './paths'
 export function SaveAlert() {
   const { session, draftId } = useTextEditor()
   const status = useSaveStatus()
+  const onDevice = useOnDevice()
   if (!status) return null
 
   // The narrow copy, hidden from `lg` up by CSS unless saving stopped: a failed or offline save has
   // the header's word there. No width is read in script, so the server renders the same.
   if (!status.trouble) return null
-  const copy = saveAlertCopy(status.trouble, status.reason, { narrow: true })
+  const copy = saveAlertCopy(status.trouble, status.reason, { narrow: true, onDevice })
   if (!copy) return null
   const narrowOnly = saveAlertCopy(status.trouble, status.reason, { narrow: false }) === null
 
