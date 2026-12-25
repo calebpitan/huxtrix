@@ -29,7 +29,13 @@ import { CreatorMain } from '../main'
 import { PostComposerField } from '../post-composer/field'
 import { PostComposerPlate } from '../post-composer/plate'
 import { PublishProblemSummary } from './PublishProblemSummary'
-import { CONFIRM_SCHEDULED_TEXT, CONFIRM_TEXT, PublishRequestProvider } from './request'
+import { PublishSpaceField } from './PublishSpaceField'
+import {
+  CONFIRM_SCHEDULED_TEXT,
+  CONFIRM_TEXT,
+  PublishRequestProvider,
+  usePublishRequest,
+} from './request'
 import { PublishStep } from './step'
 
 vi.mock('next/navigation', () => mockNextNavigation())
@@ -57,6 +63,8 @@ vi.mock('../confirm-post-dialog', () => ({
 }))
 
 const ID = '01JF000000000000000000000A'
+/** Another draft held in the same store, for what one draft's events must not do to another's view */
+const OTHER = '01JF000000000000000000000B'
 const ANSWER = {
   status: 'published',
   post: { id: '01JFPOST00000000000000000A', type: 'post', slug: null },
@@ -83,9 +91,25 @@ afterEach(() => {
 /** Writes to the scope's draft the way the editors do, and says whether they are read-only. */
 function EditProbe() {
   const { updateDraft, setContent } = useTextEditor()
+  const { requestPublish } = usePublishRequest()
   const readOnly = useDraftReadOnly()
   return (
     <div data-testid="edit" data-read-only={readOnly}>
+      <button type="button" onClick={requestPublish}>
+        Request publish
+      </button>
+      <button type="button" onClick={() => updateDraft({ spaceId: '01JF0000000000000000SPACE1' })}>
+        Choose a space
+      </button>
+      <button type="button" onClick={() => updateDraft({ type: 'article' })}>
+        Make it an article
+      </button>
+      <button type="button" onClick={() => updateDraft({ type: 'post' })}>
+        Make it a post
+      </button>
+      <button type="button" onClick={() => setContent(words(''))}>
+        Empty the body
+      </button>
       <button type="button" onClick={() => updateDraft({ title: 'Changed' })}>
         Change the title
       </button>
@@ -110,10 +134,14 @@ interface PageOptions {
   /** Whether the page's surfaces are there; `false` is a page that has gone */
   page?: boolean
   composer?: boolean
+  /** The publish step's space field, as on an article's step */
+  space?: boolean
 }
 
 interface SetupOptions extends PageOptions {
   uploads?: PublishUploads
+  /** A second draft (`OTHER`) in the same store */
+  other?: boolean
   /** Whether the browser is online when the page renders */
   online?: boolean
 }
@@ -139,7 +167,7 @@ function renderPublish(draft: Partial<Draft>, options: SetupOptions = {}) {
   const { StoreProbe, heldStore } = createStoreProbe()
   const initial = draftCopy({ type: 'post', ...draft })
 
-  const tree = ({ page = true, composer = false }: PageOptions) => (
+  const tree = ({ page = true, composer = false, space = options.space }: PageOptions) => (
     <TextEditorProvider>
       <StoreProbe />
       <UploadsFor uploads={options.uploads}>
@@ -156,6 +184,7 @@ function renderPublish(draft: Partial<Draft>, options: SetupOptions = {}) {
                   }
                 />
                 <EditProbe />
+                {space ? <PublishSpaceField /> : null}
                 {composer ? (
                   <PostComposerPlate>
                     <PostComposerField />
@@ -166,6 +195,11 @@ function renderPublish(draft: Partial<Draft>, options: SetupOptions = {}) {
             ) : null}
             <DraftProbe />
           </DraftScope>
+          {options.other ? (
+            <DraftScope draftId={OTHER} initial={draftCopy({ type: 'post', body: words('Other') })}>
+              {null}
+            </DraftScope>
+          ) : null}
         </PublishRequestProvider>
       </UploadsFor>
     </TextEditorProvider>
@@ -653,4 +687,154 @@ test('a draft made on this page (its scope key is not its id) leaves for the pos
 
   await waitFor(() => expect(router.replace).toHaveBeenCalledWith(POST_HREF))
   expect(screen.getByTestId('pages').innerHTML).toBe('')
+})
+
+// A shown problem lasts only while its field holds the value it was found in.
+
+const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+const NO_SPACE = [{ field: 'space', reason: 'space-missing' }]
+
+test('choosing a space clears “Choose a space.” and the group’s aria-invalid', async () => {
+  const { trpc } = renderPublish({ body: words('Hello') }, { space: true })
+  await confirmFrom(pageButton())
+  await waitFor(() => expect(publishCalls(trpc)).toHaveLength(1))
+  act(() =>
+    publishCalls(trpc)[0]?.reject('refused', {
+      reason: 'post-not-publishable',
+      problems: NO_SPACE,
+    }),
+  )
+  const group = await screen.findByRole('radiogroup', { name: 'Space' })
+  await waitFor(() => expect(group.getAttribute('aria-invalid')).toBe('true'))
+  expect(screen.getAllByText('Choose a space.').length).toBeGreaterThan(0)
+
+  press('Choose a space')
+
+  expect(screen.queryByText('Choose a space.')).toBeNull()
+  expect(group.getAttribute('aria-invalid')).toBeNull()
+  expect(group.getAttribute('aria-describedby')).toBe('publish-space-help')
+})
+
+test('a post refused for holding more than its paragraph, then made an article, shows none of it', () => {
+  const article = [
+    { type: 'h1', children: [{ text: 'A heading' }] },
+    { type: 'p', children: [{ text: 'Words' }] },
+  ]
+  renderPublish({ body: article })
+  fireEvent.click(pageButton())
+  expect(summary()?.textContent).toMatch(/more than a post can show/)
+
+  press('Make it an article')
+
+  expect(summary()).toBeNull()
+  expect(screen.queryByText(/more than a post can show/)).toBeNull()
+})
+
+test('an article refused for its space, then made a post, shows none of it', () => {
+  renderPublish({ type: 'article', title: 'A title', body: words('Hello') })
+  press('Request publish')
+  expect(summary()?.textContent).toMatch(/Choose a space\./)
+
+  press('Make it a post')
+
+  expect(summary()).toBeNull()
+})
+
+test('an edit of the body clears the body’s problem; the summary goes and nothing is announced again', () => {
+  renderPublish({ body: words('  ') })
+  fireEvent.click(pageButton())
+  expect(summary()?.textContent).toMatch(/Write something or add an image\./)
+  const said = announcer()
+
+  press('Type')
+
+  expect(summary()).toBeNull()
+  expect(announcer()).toBe(said)
+})
+
+test('a problem of one field stays when another field changes', () => {
+  renderPublish({ body: words('  ') })
+  fireEvent.click(pageButton())
+
+  press('Change the title')
+  press('Choose a space')
+
+  expect(summary()?.textContent).toMatch(/Write something or add an image\./)
+})
+
+test('a field emptied after a clean check shows nothing until the next press', async () => {
+  renderPublish({ body: words('Hello') })
+  fireEvent.click(pageButton())
+  expect(await screen.findByRole('button', { name: 'Confirm Post' })).toBeTruthy()
+
+  press('Empty the body')
+
+  expect(summary()).toBeNull()
+  fireEvent.click(pageButton())
+  expect(summary()?.textContent).toMatch(/Write something or add an image\./)
+})
+
+// The notices' own rules, against other drafts and other saves.
+
+test('the uploads are asked about the draft being published', async () => {
+  const settle = vi.fn<PublishUploads['settle']>(() => Promise.resolve({ failed: 0, fields: [] }))
+  const { trpc } = renderPublish({ body: words('Hello') }, { uploads: { settle } })
+  await confirmFrom(pageButton())
+  await waitFor(() => expect(publishCalls(trpc)).toHaveLength(1))
+  expect(settle).toHaveBeenCalledExactlyOnceWith(ID, expect.any(AbortSignal))
+})
+
+test('a notice that is not about saving stays after a later save of the draft', async () => {
+  const { trpc, fake, store } = renderPublish({ body: words('Hello') })
+  const held = { store }
+  await confirmFrom(pageButton())
+  await waitFor(() => expect(publishCalls(trpc)).toHaveLength(1))
+  act(() => publishCalls(trpc)[0]?.reject('conflict', { reason: 'publish-conflict' }))
+  await waitFor(() => expect(summary()?.textContent).toMatch(/Nothing was published/))
+
+  press('Type')
+  const session = held.store?.get(ID)
+  if (!session) throw new Error('No session')
+  void session.flush()
+  await waitFor(() => expect(fake.calls).toHaveLength(1))
+  const save = fake.calls[0]
+  if (!save) throw new Error('No save')
+  await act(() => save.answer(fake.applied(save.request)))
+
+  expect(summary()?.textContent).toMatch(/Nothing was published/)
+})
+
+test('a save of another draft leaves this draft’s notice that its changes could not be saved', async () => {
+  const { fake, store } = renderPublish({ body: words('Hello') }, { other: true })
+  press('Type')
+  await confirmFrom(pageButton())
+  await waitFor(() => expect(fake.calls).toHaveLength(1))
+  const stopped = fake.calls[0]
+  if (!stopped) throw new Error('No save')
+  await act(() => stopped.answer({ kind: 'refused', reason: 'draft-too-large' }))
+  await waitFor(() => expect(summary()?.textContent).toMatch(/nothing was published/))
+
+  const other = store.get(OTHER)
+  if (!other) throw new Error('No other draft')
+  act(() => other.updateDraft({ title: 'Other title' }))
+  void other.flush()
+  await waitFor(() => expect(fake.calls).toHaveLength(2))
+  const save = fake.calls[1]
+  if (!save) throw new Error('No save')
+  expect(save.request.id).toBe(OTHER)
+  await act(() => save.answer(fake.applied(save.request)))
+
+  expect(summary()?.textContent).toMatch(/nothing was published/)
+})
+
+test('dropping another draft leaves this draft’s problems and notice', async () => {
+  const { trpc, store } = renderPublish({ body: words('Hello') }, { other: true })
+  await confirmFrom(pageButton())
+  await waitFor(() => expect(publishCalls(trpc)).toHaveLength(1))
+  act(() => publishCalls(trpc)[0]?.reject('Failed to fetch'))
+  await waitFor(() => expect(summary()).not.toBeNull())
+
+  await act(async () => (await store.pauseSaving(OTHER)).drop())
+
+  expect(summary()?.textContent).toMatch(/it won’t publish twice/)
 })

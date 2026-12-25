@@ -7,12 +7,32 @@ import type { Draft } from '@/compositions/editor/TextEditorProvider'
 import { EditorTestProvider } from '../../../../test/editor'
 import { SERVER_SPACES, TECH_ID } from '../../../../test/spaces'
 import { createTestTRPC } from '../../../../test/trpc'
-import { PublishRequestProvider, usePublishRequest } from './request'
+import { CONFIRM_SCHEDULED_TEXT, PublishRequestProvider, usePublishRequest } from './request'
 
-// Only whether the dialog opens matters here.
+// Whether the dialog opens, and the words it holds. Like the real one, it stays mounted while it
+// closes (its closing animation), with whatever words it is given then.
 vi.mock('../confirm-post-dialog', () => ({
-  ConfirmPostDialog: ({ open, title }: { open: boolean; title: string }) =>
-    open ? <p>{title}</p> : null,
+  ConfirmPostDialog: ({
+    open,
+    onOpenChange,
+    title,
+    description,
+    confirmLabel,
+  }: {
+    open: boolean
+    onOpenChange: (open: boolean) => void
+    title: string
+    description: string
+    confirmLabel: string
+  }) => (
+    <div data-testid="dialog" data-open={open}>
+      {open ? <p>{title}</p> : null}
+      <output data-testid="dialog-words">{[title, description, confirmLabel].join(' | ')}</output>
+      <button type="button" onClick={() => onOpenChange(false)}>
+        Cancel
+      </button>
+    </div>
+  ),
 }))
 
 function PublishProbe() {
@@ -59,4 +79,18 @@ test('an id the list does not hold counts as no space', async () => {
 
   expect(probe().getAttribute('data-attempted')).toBe('true')
   expect(screen.queryByText('Publish this?')).toBeNull()
+})
+
+test('a closing confirmation keeps the words it opened with', async () => {
+  await renderRequest({ spaceId: TECH_ID, scheduledAt: '2027-01-04T09:00' })
+  const words = ['Publish this?', CONFIRM_SCHEDULED_TEXT, 'Publish'].join(' | ')
+
+  fireEvent.click(probe())
+  expect(await screen.findByText('Publish this?')).toBeTruthy()
+  expect(screen.getByTestId('dialog-words').textContent).toBe(words)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+  expect(screen.getByTestId('dialog').getAttribute('data-open')).toBe('false')
+  expect(screen.getByTestId('dialog-words').textContent).toBe(words)
 })

@@ -36,10 +36,11 @@ Publish checks the article first. If something would stop it from being publishe
 what beside that part and publishes nothing: a missing title, a missing space or one that no longer
 exists, more than five tags, or something in the writing that cannot be published yet (such as a
 toggle list, a table or a link without a usable address). What is edited on the previous page, the
-title and the writing, is listed under the header. The cursor moves to the first thing to fix. When
-nothing is in the way, Publish asks “Publish this?”. Cancel leaves the draft as it is. If you set a
-time in Schedule, the question also says that scheduling is not available yet and that confirming
-publishes now, not at the time you set.
+title and the writing, is listed under the header. The cursor moves to the first thing to fix. A
+message goes as soon as you change what it is about, and switching between Article and Post clears
+them all; Publish checks again when you press it. When nothing is in the way, Publish asks “Publish
+this?”. Cancel leaves the draft as it is. If you set a time in Schedule, the question also says that
+scheduling is not available yet and that confirming publishes now, not at the time you set.
 
 Confirming saves your latest changes first, then publishes. Every Publish button says Publishing…
 and nothing on the page can be changed until it is done. Then the page goes to the published

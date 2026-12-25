@@ -28,8 +28,8 @@ test('the limits in the copy are the limits the check uses', () => {
   expect(text('body-equation-too-long')).toContain(EQUATION_MAX_LENGTH.toLocaleString('en-US'))
 })
 
-test('a post that holds more than its one paragraph is told to switch to Article, not to edit', () => {
+test('a post that holds more than its one paragraph is told to make it an article, not to edit', () => {
   const text = publishProblemText({ field: 'body', reason: 'post-body-not-short' }, article)
-  expect(text).toMatch(/Switch to Article to publish all of it/)
+  expect(text).toMatch(/Make it an article to publish all of it/)
   expect(text).not.toMatch(/Edit/)
 })

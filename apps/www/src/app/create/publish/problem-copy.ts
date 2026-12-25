@@ -75,7 +75,7 @@ const TEXT: Record<
   'body-equation-too-long': `An equation is longer than ${count(EQUATION_MAX_LENGTH)} characters. Shorten it.`,
   'body-too-many-equations': 'This post has more equations than a page can show. Remove some.',
   'post-body-not-short':
-    'This draft holds more than a post can show: only one paragraph of it appears here. Switch to Article to publish all of it.',
+    'This draft holds more than a post can show: only one paragraph of it appears here. Make it an article to publish all of it.',
 }
 
 /** The text the page shows beside a problem's field. */
