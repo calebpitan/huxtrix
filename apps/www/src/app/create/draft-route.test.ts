@@ -204,6 +204,51 @@ describe('draft.get through the real router', () => {
     expect(route).toMatchObject({ kind: 'draft', loaded: { id: draft.id, images: null } })
   })
 
+  test('the images are asked for beside the draft, not after it answers', async ({ db }) => {
+    state.database = db
+    const author = await insertUser(db)
+    state.session = testSession(author)
+    const draft = await insertDraft(db, author.id)
+    const { caller } = await vi
+      .importActual<typeof import('@/lib/trpc/server')>('@/lib/trpc/server')
+      .then((actual) => actual.getServerTRPC())
+    const order: string[] = []
+    const draftApi = {
+      get: async (input: { id: string }) => {
+        order.push('draft.get asked')
+        const answer = await caller.draft.get(input)
+        order.push('draft.get answered')
+        return answer
+      },
+    }
+    const asset = {
+      listForDraft: (input: { draftId: string }) => {
+        order.push('asset.listForDraft asked')
+        return caller.asset.listForDraft(input)
+      },
+    }
+    state.request = { caller: { draft: draftApi, asset } } as unknown as RequestTRPC
+
+    const route = await enterDraftRoute(draft.id, 'edit')
+
+    expect(route).toMatchObject({ kind: 'draft' })
+    expect(order.indexOf('asset.listForDraft asked')).toBeLessThan(
+      order.indexOf('draft.get answered'),
+    )
+  })
+
+  test('an id no one holds opens empty even when its images are refused', async ({ db }) => {
+    state.database = db
+    state.session = testSession(await insertUser(db))
+    const { caller } = await vi
+      .importActual<typeof import('@/lib/trpc/server')>('@/lib/trpc/server')
+      .then((actual) => actual.getServerTRPC())
+    const asset = { listForDraft: () => Promise.reject(new Error('no such draft')) }
+    state.request = { caller: { draft: caller.draft, asset } } as unknown as RequestTRPC
+
+    await expect(enterDraftRoute(ulid(), 'edit')).resolves.toEqual({ kind: 'new' })
+  })
+
   test('an id no one holds opens an empty editor at that id', async ({ db }) => {
     state.database = db
     state.session = testSession(await insertUser(db))

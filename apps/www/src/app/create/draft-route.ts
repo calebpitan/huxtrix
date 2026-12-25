@@ -62,16 +62,25 @@ type ServerCaller = ReturnType<typeof getServerTRPC>['caller']
  * read (no storage, a fault): the editor then keeps every image as unknown, never drops one. A
  * failure here never refuses the page: the words open without their pictures.
  */
-async function readImages(caller: ServerCaller, draftId: string): Promise<LoadedImages | null> {
-  try {
-    const { images, complete } = await caller.asset.listForDraft({ draftId })
-    return {
-      images: images.map(({ id, url, width, height }) => ({ id, url, width, height })),
-      complete,
+function readImages(caller: ServerCaller, draftId: string): () => Promise<LoadedImages | null> {
+  // Asked for at once, beside `draft.get`; what it answers is read only for a draft, so a refusal
+  // for a draft that turns out not to exist is never logged.
+  const answer = Promise.resolve()
+    .then(() => caller.asset.listForDraft({ draftId }))
+    .then(
+      (list) => ({ ok: true as const, list }),
+      (error: unknown) => ({ ok: false as const, error }),
+    )
+  return async () => {
+    const read = await answer
+    if (read.ok) {
+      return {
+        images: read.list.images.map(({ id, url, width, height }) => ({ id, url, width, height })),
+        complete: read.list.complete,
+      }
     }
-  } catch (error) {
-    if (errorReasonOf(error) !== 'storage-unavailable') {
-      getLogger().error("A draft's images could not be read", error, { draftId })
+    if (errorReasonOf(read.error) !== 'storage-unavailable') {
+      getLogger().error("A draft's images could not be read", read.error, { draftId })
     }
     return null
   }
@@ -85,6 +94,8 @@ async function readDraft(draftId: string): Promise<DraftRoute> {
   if (spelling !== draftId) return { kind: 'respelled', draftId: spelling }
 
   const { caller } = getServerTRPC()
+  // Nothing in the images' read needs the draft's answer but the id, which is here already.
+  const images = readImages(caller, draftId)
   let result
   try {
     result = await caller.draft.get({ id: draftId })
@@ -99,8 +110,7 @@ async function readDraft(draftId: string): Promise<DraftRoute> {
   }
 
   if (result.status === 'draft') {
-    const images = await readImages(caller, draftId)
-    return { kind: 'draft', loaded: loadedFrom(result.draft, images) }
+    return { kind: 'draft', loaded: loadedFrom(result.draft, await images()) }
   }
   if (result.status === 'none') return { kind: 'new' }
 
