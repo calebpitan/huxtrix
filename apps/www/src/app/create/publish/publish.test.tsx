@@ -345,6 +345,53 @@ describe('publish waits for the uploads, through the real provider', () => {
     await waitFor(() => expect(publishCalls(trpc)).toHaveLength(1))
   })
 
+  test('a post of only a picture on its way is not refused as empty: it waits, then publishes', async () => {
+    const uploads = controlledTransport()
+    const { trpc, fake, store } = renderPublish({ body: [] }, { imageUploads: uploads.deps })
+    const session = store.get(ID)
+    const images = session?.images
+    if (!session || !images) throw new Error('expected the session and its images')
+    const uploadId = images.add(imageFile())
+    act(() => session.updateDraft({ media: [{ uploadId }] }))
+    await waitFor(() => expect(uploads.calls.put).toHaveBeenCalledTimes(1))
+
+    // The press counts the upload: the confirmation opens.
+    await confirmFrom(pageButton())
+    await act(() => Promise.resolve())
+    expect(publishCalls(trpc)).toHaveLength(0)
+
+    act(() => uploads.finishPut(1))
+    act(() => uploads.confirm(1))
+    await waitFor(() => expect(fake.calls.length).toBeGreaterThan(0))
+    const save = fake.calls.at(-1)
+    if (!save) throw new Error('No save')
+    await act(() => save.answer(fake.applied(save.request)))
+    // The run's own check counts it too, and sends the request.
+    await waitFor(() => expect(publishCalls(trpc)).toHaveLength(1))
+  })
+
+  test('a picture on its way counts toward the ten at the press', async () => {
+    const uploads = controlledTransport()
+    const stored = Array.from({ length: 10 }, (_, index) => ({
+      assetId: `01JFSTORED${String(index).padStart(16, '0')}`,
+    }))
+    const { trpc, fake, store } = renderPublish(
+      { body: words('Hello'), media: stored },
+      { imageUploads: uploads.deps },
+    )
+    const session = store.get(ID)
+    const images = session?.images
+    if (!session || !images) throw new Error('expected the session and its images')
+    const uploadId = images.add(imageFile())
+    act(() => session.updateDraft({ media: [...stored, { uploadId }] }))
+
+    fireEvent.click(pageButton())
+    await screen.findAllByText('A post can have up to 10 images.')
+    expect(screen.queryByRole('button', { name: 'Confirm Post' })).toBeNull()
+    expect(fake.calls.filter((call) => call.request.changes.media !== undefined)).toHaveLength(0)
+    expect(publishCalls(trpc)).toHaveLength(0)
+  })
+
   test('with a failed upload, it says so and sends nothing', async () => {
     const { trpc, uploads } = await withUpload()
     act(() => uploads.finishPut(1))

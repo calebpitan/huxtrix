@@ -186,6 +186,36 @@ test('with a save at risk too, the dialog names both; it has no Try again', asyn
   expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
 })
 
+test('an upload shown in two places counts once, and the dialog speaks of one image', async () => {
+  const context = renderGuard()
+  const uploadId = context.images.add(imageFile())
+  act(() =>
+    context.session.updateDraft({
+      cover: { uploadId, replaces: null },
+      media: [{ uploadId }, { uploadId }],
+    }),
+  )
+  await act(() => settleTimers())
+  expect(context.store.imageLeaveRisk()).toEqual({ uploading: 1, failed: 0 })
+  expect(context.asks('/')).toBe(true)
+  context.openDialog()
+  expect(screen.getByText('An image is still uploading')).toBeTruthy()
+})
+
+test('every open draft counts: one uploading in one, one failed in another', async () => {
+  const context = renderGuard()
+  const other = context.store.open(OTHER)
+  const failing = other.images?.add(textFile())
+  const uploading = context.images.add(imageFile())
+  if (!failing) throw new Error('expected images')
+  act(() => {
+    other.updateDraft({ media: [{ uploadId: failing }] })
+    context.session.updateDraft({ media: [{ uploadId: uploading }] })
+  })
+  await act(() => settleTimers())
+  expect(context.store.imageLeaveRisk()).toEqual({ uploading: 1, failed: 1 })
+})
+
 test('the words for several images, and for each mix', () => {
   expect(leaveImagesCopy({ uploading: 2, failed: 0, saves: false })).toEqual({
     title: 'Images are still uploading',
