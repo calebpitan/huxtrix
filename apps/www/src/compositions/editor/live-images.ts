@@ -12,6 +12,19 @@ export interface LiveImages extends SessionImages {
    * meanwhile no longer counts. Rejects with an `AbortError` when `signal` aborts.
    */
   settle(shown: () => readonly ShownUpload[], signal?: AbortSignal): Promise<SettledImages>
+  /**
+   * What the uploads `shown` names would lose if the page went away now, read without building
+   * images: `uploading` for each on its way (it would be canceled), `failed` for each failed,
+   * canceled or waiting on a first save that stopped (never in the draft). A ready upload, one
+   * unknown to this page, and every upload while no images are built count for neither.
+   */
+  leaveRisk(shown: readonly ShownUpload[]): ImageLeaveRisk
+}
+
+/** Uploads a leave would lose, counted once each */
+export interface ImageLeaveRisk {
+  uploading: number
+  failed: number
 }
 
 /** Where a draft shows an image: its cover, a post's gallery, or the body */
@@ -25,14 +38,13 @@ export interface ShownUpload {
 
 /**
  * What the uploads came to once none is in flight: how many shown places hold an upload that will
- * not be saved, and which fields those are in (each once, in the order cover, media, body).
+ * not be saved, and which fields those are in (each once; `DraftStore.settleImages` puts them in the
+ * order cover, media, body).
  */
 export interface SettledImages {
   failed: number
   fields: ImageField[]
 }
-
-const FIELD_ORDER: readonly ImageField[] = ['cover', 'media', 'body']
 
 /**
  * Whether an upload waits for a first save that stopped: it does not go on by itself, only once
@@ -134,7 +146,7 @@ export function liveImages(build: () => SessionImages): LiveImages {
         const fields = new Set(failed.map(({ field }) => field))
         finish({
           failed: failed.length,
-          fields: FIELD_ORDER.filter((field) => fields.has(field)),
+          fields: [...fields],
         })
         return true
       }
@@ -147,8 +159,22 @@ export function liveImages(build: () => SessionImages): LiveImages {
     })
   }
 
+  const leaveRisk: LiveImages['leaveRisk'] = (shown) => {
+    const risk: ImageLeaveRisk = { uploading: 0, failed: 0 }
+    const images = current
+    if (!images) return risk
+    for (const uploadId of new Set(shown.map((upload) => upload.uploadId))) {
+      const view = images.resolve({ uploadId })
+      if (view.phase !== 'upload') continue
+      if (inFlight(view)) risk.uploading += 1
+      else if (unsaveable(view)) risk.failed += 1
+    }
+    return risk
+  }
+
   return {
     settle,
+    leaveRisk,
     add: (file) => live().add(file),
     resolve: (ref) => live().resolve(ref),
     savedRef: (ref) => live().savedRef(ref),

@@ -407,6 +407,24 @@ check counts what the last save will carry once the uploads settle (`afterUpload
 | the images end during the wait (layout unmounts, draft dropped)            | every shown upload counts; no new images are built |
 | `signal` aborted, before or during the wait                                | rejects with an `AbortError`                       |
 
+**Leaving with images.** `DraftStore.imageLeaveRisk()` counts, once each across the layout's
+sessions, the uploads a leave would lose: `uploading` (checking, waiting for the draft, queued,
+uploading, processing: leaving cancels them) and `failed` (failed, canceled, or waiting on a first
+save that stopped, and still shown). It reads the images without building them
+(`LiveImages.leaveRisk`). `leaveRisk('navigate')` and `leaveRisk('close')` count it, so leaving
+Create opens the leave dialog and closing the tab the browser's prompt. The dialog:
+
+| At risk                     | Title                                              | Description                                                                    |
+| --------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------ |
+| one upload on its way       | An image is still uploading                        | If you leave now, it won't be added to your draft.                             |
+| several on their way        | Images are still uploading                         | If you leave now, they won't be added to your draft.                           |
+| on its way and failed       | An image is still uploading                        | If you leave now, they won't be in your draft.                                 |
+| only failed (one / several) | An image didn't upload / Some images didn't upload | If you leave now, it / they won't be in your draft.                            |
+| an image and a save         | (by the images, as above)                          | Your latest changes and an image upload (some image uploads) aren't saved yet. |
+
+Its buttons are Keep editing and Leave; focus returns to the link that was followed, as for every
+leave.
+
 **A newer listing.** `session.setImageListing(listing)` hands a newer `asset.listForDraft` answer to
 the session at any time: what `resolve` answers follows it at once, and images built later start
 from it. `loadSilently` calls it; #72's reload after a conflict can call it the same way. An image
@@ -682,6 +700,12 @@ real photograph is part of the check against the real bucket.
   gives `draft-not-found`, never a foreign-key fault.
 
 ## Limits
+
+- **A stored asset id is written as it is.** A save writes the cover's, the gallery's and the body's
+  stored asset ids without asking the listing; one the server no longer holds is refused with
+  `draft-image-not-usable`, "This image can't be used. Add it again.", which does not say which
+  image. No path in the app leads there today: a ready image of a draft that exists is never
+  removed.
 
 - **Processing stops after `IMAGE_TIMEOUT_SECONDS` (30 s)**, with sharp's `timeout()`, and the
   upload is refused with `asset-processing-timeout`. It covers decoding, the truecolour PNG writer,

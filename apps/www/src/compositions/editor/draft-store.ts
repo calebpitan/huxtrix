@@ -22,7 +22,13 @@ import {
   type SavedAnswer,
   type StopReason,
 } from './draft-save-queue'
-import { type LiveImages, type SettledImages, type ShownUpload, liveImages } from './live-images'
+import {
+  type ImageLeaveRisk,
+  type LiveImages,
+  type SettledImages,
+  type ShownUpload,
+  liveImages,
+} from './live-images'
 import { toSavedBody } from './saved-body'
 import {
   NEW_DRAFT_FIELDS,
@@ -228,6 +234,9 @@ function shownUploads(draft: Draft): ShownUpload[] {
   }
   return shown
 }
+
+/** No upload a leave would lose */
+const NO_IMAGE_RISK: ImageLeaveRisk = { uploading: 0, failed: 0 }
 
 /** Nothing shown was in flight or failed */
 const NONE_FAILED: SettledImages = { failed: 0, fields: [] }
@@ -635,6 +644,14 @@ export class DraftSession {
     const queue = this.saveQueue
     if (!queue) return false
     return kind === 'close' ? queue.leaveRisk() : queue.sendBlocked()
+  }
+
+  /**
+   * The uploads the draft shows that leaving would lose: on their way (they would be canceled), or
+   * failed and still shown. Read without building images.
+   */
+  imageLeaveRisk(): ImageLeaveRisk {
+    return this.liveImages?.leaveRisk(shownUploads(this.draftRef.current)) ?? NO_IMAGE_RISK
   }
 
   /** The bytes a leave would send for this session; 0 when nothing would be. */
@@ -1086,10 +1103,32 @@ export class DraftStore {
   }
 
   /**
-   * Whether leaving now would lose work in any session: one session's own risk, or, when the tab
-   * closes, every pending request together over the keepalive budget they share.
+   * Whether leaving now would lose work in any session: an upload the draft shows that is not
+   * ready (`imageLeaveRisk`), one session's own save risk, or, when the tab closes, every pending
+   * request together over the keepalive budget they share.
    */
   leaveRisk(kind: LeaveKind): boolean {
+    const images = this.imageLeaveRisk()
+    if (images.uploading + images.failed > 0) return true
+    return this.saveLeaveRisk(kind)
+  }
+
+  /**
+   * The uploads leaving would lose, in every session of the layout: an image on its way would be
+   * canceled, and one that failed and is still shown was never added. Each counts once.
+   */
+  imageLeaveRisk(): ImageLeaveRisk {
+    return this.uniqueSessions().reduce(
+      (sum, session) => {
+        const risk = session.imageLeaveRisk()
+        return { uploading: sum.uploading + risk.uploading, failed: sum.failed + risk.failed }
+      },
+      { uploading: 0, failed: 0 },
+    )
+  }
+
+  /** Whether leaving now would lose a saved field's change, in any session (see `leaveRisk`) */
+  saveLeaveRisk(kind: LeaveKind): boolean {
     const sessions = this.uniqueSessions()
     if (sessions.some((session) => session.leaveRisk(kind))) return true
     if (kind === 'navigate') return false

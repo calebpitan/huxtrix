@@ -7,7 +7,12 @@ import { useNavigationGuard } from 'next-navigation-guard'
 import * as AppDialog from '@/components/dialog/app-dialog'
 import { Button } from '@/components/ui/button'
 import { useDraftStore } from '@/compositions/editor/TextEditorProvider'
-import { LEAVE_DIALOG_COPY } from '@/compositions/editor/draft-save-copy'
+import {
+  LEAVE_DIALOG_COPY,
+  LEAVE_IMAGES_DIALOG_COPY,
+  leaveImagesCopy,
+} from '@/compositions/editor/draft-save-copy'
+import type { ImageLeaveRisk } from '@/compositions/editor/live-images'
 import { useCurrentBreakpoint } from '@/hooks/use-breakpoint'
 import { useMounted } from '@/hooks/use-mounted'
 import { cn } from '@/lib/utils'
@@ -33,6 +38,10 @@ function staysInCreate(to: string) {
  * - Leaving the create routes in the app: this dialog, when something unsaved cannot be sent now
  *   (`leaveRisk('navigate')`). Otherwise the guard lets go, and the layout's unmount flushes every
  *   draft.
+ *
+ * An image a draft shows that is not ready is at risk either way (`DraftStore.imageLeaveRisk`):
+ * leaving cancels one on its way, and one that failed was never added. The dialog then says so and
+ * offers Keep editing and Leave: Try again cannot save a picture.
  */
 export function CreateNavigationGuard() {
   const store = useDraftStore()
@@ -59,9 +68,15 @@ export function CreateNavigationGuard() {
   const breakpoint = useCurrentBreakpoint()
   const dialogType = ready && breakpoint !== 'base' ? 'float' : 'swipe'
 
+  // What was at risk when the dialog opened: its words follow it.
+  const [risk, setRisk] = useState<{ images: ImageLeaveRisk; saves: boolean } | null>(null)
+
   if (guard.active !== isPresented) {
     setIsPresented(guard.active)
     setStillFailing(false)
+    if (guard.active) {
+      setRisk({ images: store.imageLeaveRisk(), saves: store.saveLeaveRisk('navigate') })
+    }
   }
 
   const handleOpenChange = (open: boolean) => {
@@ -94,12 +109,17 @@ export function CreateNavigationGuard() {
     guard.accept()
   }
 
+  const images = risk && risk.images.uploading + risk.images.failed > 0 ? risk.images : null
+  const copy = images
+    ? leaveImagesCopy({ ...images, saves: risk?.saves ?? false })
+    : LEAVE_DIALOG_COPY
+
   return (
     <AppDialog.Root
       type={dialogType}
       open={isPresented}
-      title={LEAVE_DIALOG_COPY.title}
-      description={LEAVE_DIALOG_COPY.description}
+      title={copy.title}
+      description={copy.description}
       onOpenChange={handleOpenChange}
       onCloseAutoFocus={handleCloseAutoFocus}
       SwipeContentProps={{ className: 'rounded-t-4xl' }}
@@ -111,16 +131,22 @@ export function CreateNavigationGuard() {
             {LEAVE_DIALOG_COPY.stillFailing}
           </p>
         )}
-        <Button
-          size="lg"
-          variant="secondary"
-          disabled={saving}
-          onClick={() => void handleTryAgain()}
-        >
-          {LEAVE_DIALOG_COPY.tryAgain}
-        </Button>
+        {images ? (
+          <Button size="lg" variant="secondary" onClick={() => handleOpenChange(false)}>
+            {LEAVE_IMAGES_DIALOG_COPY.keepEditing}
+          </Button>
+        ) : (
+          <Button
+            size="lg"
+            variant="secondary"
+            disabled={saving}
+            onClick={() => void handleTryAgain()}
+          >
+            {LEAVE_DIALOG_COPY.tryAgain}
+          </Button>
+        )}
         <Button className="text-red-500" size="lg" variant="secondary" onClick={handleLeave}>
-          {LEAVE_DIALOG_COPY.leave}
+          {images ? LEAVE_IMAGES_DIALOG_COPY.leave : LEAVE_DIALOG_COPY.leave}
         </Button>
       </div>
     </AppDialog.Root>

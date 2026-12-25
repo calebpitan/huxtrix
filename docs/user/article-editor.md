@@ -110,7 +110,9 @@ the home page.
 Preview, Save draft, and Next stay in the column header.
 
 Your draft saves itself as you write, and gets its own address with the first save. How saving, its
-notices, leaving, and Back and Forward work is in [Drafts](drafts.md).
+notices, leaving, and Back and Forward work is in [Drafts](drafts.md). Leaving Create while a cover
+or a picture is still uploading, or while one that didn't upload is still shown, asks first: it
+would not be in your draft.
 
 A saved draft whose text this page can’t read opens to a notice instead of the editor: “Your title
 can’t be opened here”, and that nothing has been changed. The page then offers only Cancel, so

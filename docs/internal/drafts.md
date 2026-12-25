@@ -878,6 +878,12 @@ when work would be lost, in any of the layout's drafts:
   says "Still could not save." and stays. "Leave anyway" lets go. `next-navigation-guard` registers
   its `beforeunload` listener always; it prevents the unload only when the guard's callback answers
   that there is a risk, so a tab with nothing at risk closes without a prompt.
+- An image at risk asks either way (`store.imageLeaveRisk()`, counted in `leaveRisk`): in any
+  session, a shown upload (cover, gallery, body) on its way, failed, canceled, or waiting on a first
+  save that stopped. A stored image, a ready upload, one from another page, a node with only an
+  address, and an image removed do not count. The dialog's words then come from `leaveImagesCopy`
+  (`draft-save-copy.ts`), read when it opens, and it offers Keep editing and Leave: Try again cannot
+  save a picture. See [Image uploads](uploads.md).
 - Otherwise the guard lets go and the layout unmounts. `store.disableSaving` then sends each unsaved
   draft at once, keeps its retries with the queue's backoff for at most `SAVE_AFTER_LEAVE_MS` (60
   s), and drops it; a settled queue is dropped at once. Nothing tells the author how those end: they
