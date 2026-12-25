@@ -8,6 +8,7 @@ import {
   LEAVE_ON_DEVICE_DIALOG_COPY,
 } from '@/compositions/editor/draft-save-copy'
 import { SAVE_DELAY_MS } from '@/compositions/editor/draft-save-queue'
+import { initialDraft } from '@/compositions/editor/draft-store'
 
 import { bodyOf, createFakeSaving } from '../../../test/draft-saving'
 import { EditorTestProvider, createStoreProbe } from '../../../test/editor'
@@ -223,4 +224,39 @@ test('the dialog, two drafts at risk and only one copied: the words it had', asy
   const dialog = present(context)
   expect(screen.getByRole('dialog', { name: LEAVE_DIALOG_COPY.title })).toBe(dialog)
   expect(dialog.textContent).toContain(LEAVE_DIALOG_COPY.description)
+})
+
+test('the dialog, one draft saved and clean and another failing with its copy written: "Saved on this device only"', async () => {
+  const context = renderGuard()
+  // The other draft is saved and holds nothing unsaved: it is not at risk, and has no copy.
+  const other = context.store.open(OTHER, {
+    revision: 2,
+    read: () => ({
+      draft: { ...initialDraft, title: 'Saved and clean', body: bodyOf('Saved') },
+      revision: 2,
+      stored: { coverAssetId: null, media: [] },
+      bodyIssue: null,
+      images: null,
+    }),
+  })
+  expect(other.leaveRisk('navigate')).toBe(false)
+  expect(other.getSnapshot().onDevice).toBe(false)
+  await failASave(context)
+  act(() => {
+    context.store.get(ID)?.setOnDevice(true)
+  })
+
+  const dialog = present(context)
+  expect(screen.getByRole('dialog', { name: LEAVE_ON_DEVICE_DIALOG_COPY.title })).toBe(dialog)
+})
+
+test('nothing at risk: the store does not answer that every draft at risk is copied', () => {
+  const context = renderGuard()
+  // A session copied on this device but not at risk (its save is on its way) does not make the
+  // answer true: "Saved on this device only" speaks of a draft whose save could not get through.
+  act(() => {
+    context.store.get(ID)?.setOnDevice(true)
+  })
+  expect(context.store.saveLeaveRisk('navigate')).toBe(false)
+  expect(context.store.leaveRiskOnDevice()).toBe(false)
 })

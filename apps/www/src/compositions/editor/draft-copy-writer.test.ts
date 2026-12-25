@@ -1104,3 +1104,145 @@ describe('the store (planted s5, s8, s16, s20, s23)', () => {
     expect(session.getSnapshot().onDevice).toBe(false)
   })
 })
+
+describe('discarding the copy, the writer (planted on round 3)', () => {
+  /** Holds every copy read until `release` */
+  function heldReads() {
+    let release: () => void = () => undefined
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const wrap = (copies: DraftCopies): DraftCopies => ({
+      ...copies,
+      read: async (id): Promise<CopyRead> => {
+        await gate
+        return copies.read(id)
+      },
+    })
+    return { wrap, release: () => release() }
+  }
+
+  async function earlierCopy(backend: CopyBackend, title: string) {
+    await createDraftCopies({ backend, userId: USER }).write(
+      copyWrite(STORED, {
+        baseRevision: 3,
+        writer: 'an-earlier-page',
+        fields: { ...copyWrite(STORED).fields, title },
+      }),
+    )
+  }
+
+  test('a copy that no longer holds the session’s text (the author took the saved version) is removed too', async () => {
+    const backend = memoryCopyBackend()
+    const { store } = storeOn(backend)
+    const session = await openStored(store)
+    session.updateDraft({ title: 'Words the author discards' })
+    await advance(COPY_WRITE_INTERVAL_MS)
+    expect(titlesOf(await storedValues(backend))).toEqual(['Words the author discards'])
+
+    // As #72 does: the session takes other text, and the copy is discarded right after.
+    session.updateDraft({ title: 'The saved version' })
+    session.discardRecoveryCopy()
+    await drain()
+    expect(await storedValues(backend)).toEqual([])
+  })
+
+  test('a write that was due when the copy was discarded does not put it back', async () => {
+    const backend = memoryCopyBackend()
+    const { store } = storeOn(backend)
+    const session = await openStored(store)
+    session.updateDraft({ title: 'Written' })
+    await advance(COPY_WRITE_INTERVAL_MS)
+    session.updateDraft({ title: 'Due in a second' })
+    session.discardRecoveryCopy()
+    await advance(COPY_WRITE_INTERVAL_MS * 2)
+    expect(await storedValues(backend)).toEqual([])
+    expect(session.getSnapshot().onDevice).toBe(false)
+  })
+
+  test('the request that was in flight, failing after the discard: the text it holds is copied again', async () => {
+    const backend = memoryCopyBackend()
+    const { store, fake } = storeOn(backend)
+    const session = await openStored(store)
+    session.updateDraft({ title: 'Sent' })
+    await advance(SAVE_DELAY_MS)
+    const call = fake.calls[0]
+    if (!call) throw new Error('expected a save')
+    expect(titlesOf(await storedValues(backend))).toEqual(['Sent'])
+
+    session.discardRecoveryCopy()
+    await drain()
+    expect(await storedValues(backend)).toEqual([])
+    // The save fails: the text is not on the server, and the copy holds it again with its request.
+    await call.answer({ kind: 'retry' })
+    await drain()
+    const stored = await storedValues(backend)
+    expect(titlesOf(stored)).toEqual(['Sent'])
+    expect(stored[0]?.pendingJson).toBe(JSON.stringify(call.request))
+    expect(session.getSnapshot().onDevice).toBe(true)
+  })
+
+  test('after a kept answer, a discard lets the next hide write blind again', async () => {
+    const backend = memoryCopyBackend()
+    const newer = storeOn(backend)
+    const older = storeOn(backend)
+    const onNewer = await openStored(newer.store, 4)
+    const onOlder = await openStored(older.store, 3)
+    onNewer.updateDraft({ title: 'Newer tab' })
+    await advance(COPY_WRITE_INTERVAL_MS)
+    onOlder.updateDraft({ title: 'Older tab' })
+    await advance(COPY_WRITE_INTERVAL_MS)
+    // Kept: the slot is on a newer base.
+    expect(onOlder.getSnapshot().onDevice).toBe(false)
+
+    onOlder.discardRecoveryCopy()
+    await drain()
+    expect(await storedValues(backend)).toEqual([])
+    const write = vi.spyOn(older.copies, 'write')
+    onOlder.updateDraft({ title: 'Typed after the discard' })
+    older.store.writeCopiesNow()
+    expect(write).toHaveBeenCalledOnce()
+    expect(write.mock.calls[0]?.[1]).toEqual({ blind: true })
+    await drain()
+    expect(titlesOf(await storedValues(backend))).toEqual(['Typed after the discard'])
+  })
+
+  test('a discard before this page has read the copy leaves it to be read', async () => {
+    const backend = memoryCopyBackend()
+    await earlierCopy(backend, 'From an earlier page')
+    const held = heldReads()
+    const { store } = storeOn(backend, held.wrap)
+    // A session with changes of its own has its writer while the read goes on (row 11).
+    const session = store.open(STORED, copyOf('Stored', 3))
+    session.updateDraft({ title: 'Typed here' })
+    store.readRecovery(STORED)
+    expect(store.recoveryGateOf(STORED)).toBe('unread')
+    session.discardRecoveryCopy()
+    await drain()
+    expect(titlesOf(await storedValues(backend))).toEqual(['From an earlier page'])
+
+    held.release()
+    await drain()
+    const read = store.recoveryReadOf(STORED)
+    expect(read?.kind === 'read' && read.read.kind).toBe('copy')
+  })
+
+  test('a discard while another page’s copy blocks this one leaves that copy', async () => {
+    const backend = memoryCopyBackend()
+    await earlierCopy(backend, 'Another page’s')
+    const before = await storedValues(backend)
+    const held = heldReads()
+    const { store } = storeOn(backend, held.wrap)
+    store.readRecovery(STORED)
+    await advance(COPY_READ_BOUND_MS)
+    const session = store.open(STORED, copyOf('Stored', 3))
+    session.updateDraft({ title: 'Typed before the read' })
+    held.release()
+    await drain()
+    expect(store.recoveryGateOf(STORED)).toBe('blocked')
+
+    session.discardRecoveryCopy()
+    await drain()
+    expect(await storedValues(backend)).toEqual(before)
+  })
+})

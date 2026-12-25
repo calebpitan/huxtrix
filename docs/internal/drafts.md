@@ -890,8 +890,10 @@ when work would be lost, in any of the layout's drafts:
   save a picture. See [Image uploads](uploads.md).
 - The dialog's words, read once as it opens, are one of three, in this order. (1) An image at risk:
   `leaveImagesCopy`, Keep editing and Leave, also when every session's text is copied on the device,
-  since no recovery copy holds an image that has not finished uploading. (2) No image at risk, and
-  every session at risk has its recovery copy written (`store.leaveRiskOnDevice()`: each one's
+  since no recovery copy holds an image that has not finished uploading. Its description names the
+  unsaved text as well (`saves: true`) only when some of it is not copied; when every session at
+  risk is copied, it names the picture alone (`saves: false`). (2) No image at risk, and every
+  session at risk has its recovery copy written (`store.leaveRiskOnDevice()`: each one's
   `onDevice`): only the save is at risk, and `leaveDialogCopy(true)` gives
   `LEAVE_ON_DEVICE_DIALOG_COPY` ("Saved on this device only", Try again, Leave). (3) Otherwise
   `LEAVE_DIALOG_COPY` ("Unsaved changes will be lost", Try again, Leave anyway); a session whose
