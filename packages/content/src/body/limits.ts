@@ -44,3 +44,15 @@ export const LINK_MAX_LENGTH = 2_048
 
 /** Indent levels of a list. */
 export const LIST_MAX_INDENT = 8
+
+/**
+ * Images one post may show, its cover and gallery included. The post's page reads at most this
+ * many, so publish refuses a post with more.
+ */
+export const POST_IMAGE_LIMIT = 200
+
+/**
+ * Element nesting publish accepts, a top-level block being level 1. Below the reader's
+ * {@link READABLE_MAX_DEPTH}, so the reader never flattens an accepted body to text.
+ */
+export const PUBLISH_MAX_DEPTH = READABLE_MAX_DEPTH - 2

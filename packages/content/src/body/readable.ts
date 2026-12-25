@@ -7,11 +7,11 @@ import {
   EQUATION_MAX_COUNT,
   EQUATION_MAX_LENGTH,
   EQUATION_MAX_POST,
-  LINK_MAX_LENGTH,
   LIST_MAX_INDENT,
   READABLE_MAX_DEPTH,
   READABLE_MAX_NODES,
 } from './limits'
+import { readableUrl } from './link'
 import { INLINE_TYPES, LIST_TYPES } from './schema'
 import {
   READABLE_MARKS,
@@ -86,7 +86,6 @@ const INDENT_LISTS: Record<string, 'ul' | 'ol' | 'taskList'> = {
   decimal: 'ol',
   todo: 'taskList',
 }
-const LINK_PROTOCOLS = new Set(['http:', 'https:', 'mailto:'])
 
 function isInlineContent(node: unknown): boolean {
   if (!isRecord(node)) return true
@@ -117,21 +116,6 @@ function isEmptyParagraph(node: ReadableBlock | undefined): boolean {
 
 function emptyParagraph(): ReadableParagraph {
   return { type: 'p', children: [{ text: '' }] }
-}
-
-function readableUrl(value: unknown): string | null {
-  if (typeof value !== 'string' || value.length === 0 || value.length > LINK_MAX_LENGTH) return null
-  let url: URL
-  try {
-    url = new URL(value)
-  } catch {
-    return null
-  }
-  if (!LINK_PROTOCOLS.has(url.protocol)) return null
-  // A user name or password in an address is never shown to a reader.
-  url.username = ''
-  url.password = ''
-  return url.href
 }
 
 function readableDate(node: Rec): string {

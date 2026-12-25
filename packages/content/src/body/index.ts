@@ -3,7 +3,9 @@
  */
 
 export * from './limits'
+export * from './link'
 export * from './openable'
+export * from './publishable'
 export * from './readable'
 export * from './schema'
 export * from './types'

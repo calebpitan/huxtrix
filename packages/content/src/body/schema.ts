@@ -15,7 +15,7 @@ export type BodyNodeRole = 'block' | 'inline' | 'part'
 /**
  * What an element may hold:
  * - `inline`: text leaves and inline elements, at least one;
- * - `text`: text leaves with no marks, at least one;
+ * - `text`: text leaves, at least one (a code line's marks are drawn as plain text);
  * - `empty`: exactly one empty text leaf (a void element);
  * - `blocks`: block elements, at least one;
  * - a list of types: elements of those types only, at least one.
@@ -79,7 +79,14 @@ export const BODY_NODES = {
     keys: { checked: optional('boolean') },
   },
   lic: { role: 'part', void: false, children: 'inline', keys: {} },
-  a: { role: 'inline', void: false, children: 'text', keys: { url: required('text') } },
+  a: {
+    role: 'inline',
+    void: false,
+    children: 'text',
+    // The editor writes `target` on every pasted link, and the link toolbar may. It is kept and
+    // not drawn: how a link opens is the reader's choice, the same for every link.
+    keys: { url: required('text'), target: optional('string') },
+  },
   inline_equation: {
     role: 'inline',
     void: true,
