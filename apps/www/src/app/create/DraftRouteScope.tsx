@@ -105,9 +105,13 @@ function draftOfEntry(store: DraftStore, recorded: string | null): string | null
  *   (the stored draft, or a deleted or published one).
  * - `start-over`: the author asked for a new draft (the "+") after the new one was saved.
  * - `ask-server`: a draft's address the new draft does not hold: the server checks the id.
+ * - `hold`: `pathname` is not a create route (the window left the routes while the leave prompt
+ *   holds the page, or the layout is going): the scope keeps what it shows and does nothing.
  */
 function newDraftState(store: DraftStore, pathname: string, recorded: string | null) {
-  const addressed = createRouteOf(pathname)?.draftId ?? null
+  const route = createRouteOf(pathname)
+  if (route === null) return 'hold'
+  const addressed = route.draftId
   const heldId = store.get(null)?.getSnapshot().draftId ?? null
   if (addressed === null) {
     if (draftOfEntry(store, recorded) !== null) return 'readdress'
@@ -125,11 +129,17 @@ function NewDraftRouteScope({ store, pathname, page, children }: NewDraftRouteSc
     store.getNewDraftGeneration,
   )
   const recorded = useEntryMark()
-  const state = newDraftState(store, pathname, recorded)
+  // The router's pathname, unless the window is outside the create routes: then nothing is done.
+  const outside = typeof window !== 'undefined' && createRouteOf(window.location.pathname) === null
+  const state = outside ? 'hold' : newDraftState(store, pathname, recorded)
+  // What the scope drew last, kept while it holds.
+  const [drawn, setDrawn] = useState(state === 'show')
+  if (state !== 'hold' && (state === 'show') !== drawn) setDrawn(state === 'show')
 
   useEffect(() => {
     // Every scope of the new draft sees these; the first one acts, the others then read the
     // address it left (the pathname they were given may be the old one).
+    if (state === 'hold') return
     const now = () => newDraftState(store, window.location.pathname, readEntryMark())
     if (state === 'readdress') {
       const id = draftOfEntry(store, recorded)
@@ -156,7 +166,7 @@ function NewDraftRouteScope({ store, pathname, page, children }: NewDraftRouteSc
     if (state === 'ask-server' && page) router.replace(window.location.href)
   }, [page, pathname, recorded, router, state, store])
 
-  if (state !== 'show') return null
+  if (state === 'hold' ? !drawn : state !== 'show') return null
   return (
     <DraftScope draftId={null} page={page}>
       {children}

@@ -341,3 +341,26 @@ describe('a stored draft', () => {
     expect(router.refresh).not.toHaveBeenCalled()
   })
 })
+
+describe('the window outside the create routes (Back, the leave prompt open)', () => {
+  test('a saved new draft stays on screen: no start-over, no re-address, no router call', async () => {
+    vi.useFakeTimers()
+    window.history.replaceState(null, '', '/create')
+    setNavigation({ pathname: '/create' })
+    const view = renderScope({ draftId: null, page: true })
+    await saveNewDraft('Behind the prompt')
+    const session = heldStore().get(null)
+    const generation = heldStore().getNewDraftGeneration()
+    // The window is on the previous entry; the router still says /create.
+    window.history.replaceState(null, '', '/')
+
+    view.rerenderWith({ draftId: null, page: true })
+    await act(() => vi.advanceTimersByTimeAsync(0))
+
+    expect(heldStore().getNewDraftGeneration()).toBe(generation)
+    expect(heldStore().get(null)).toBe(session)
+    expect(screen.getByTestId('draft').textContent).toBe(`${SAVED}:Behind the prompt`)
+    expect(window.location.pathname).toBe('/')
+    expect(router.replace).not.toHaveBeenCalled()
+  })
+})
