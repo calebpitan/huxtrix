@@ -9,9 +9,12 @@ import {
   useSyncExternalStore,
 } from 'react'
 
+import { useMounted } from '@/hooks/use-mounted'
+
 import type { DraftBody } from './draft-body'
+import { browserCopyBackend, createDraftCopies } from './draft-copies'
 import { getTabHandover } from './draft-handover'
-import type { DraftSaveStatus } from './draft-save-queue'
+import { type DraftSaveStatus, isFinalStop } from './draft-save-queue'
 import {
   type Draft,
   type DraftBodyIssue,
@@ -142,8 +145,14 @@ export function useSaveStatus(): DraftSaveStatus | null {
     : { phase: 'new', revision: 0, unsaved: false }
 }
 
-/** Stops after which nothing typed in the draft can ever be saved from this page. */
-const FINAL_STOPS: ReadonlySet<string> = new Set(['draft-published', 'draft-not-found'])
+/**
+ * Whether the browser holds the nearest scope's latest text in its recovery copy (#73): see
+ * `DraftSessionSnapshot.onDevice`.
+ */
+export function useOnDevice(): boolean {
+  const { session } = useTextEditor()
+  return useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot).onDevice
+}
 
 /** Whether this tab is publishing the nearest scope's draft, or has published it. */
 export function useDraftPublishing(): boolean {
@@ -156,16 +165,18 @@ export function useDraftPublishing(): boolean {
 /**
  * Whether the nearest scope's draft is read-only in the editors: this tab is publishing it (or
  * published it and has not left yet), or saving stopped for good because the draft was published
- * or deleted. Selecting and copying still work. A conflict is not final (#72 resolves it), so it
+ * or deleted, or while the page reads the draft's recovery copy (`awaitingRecovery`). Selecting and
+ * copying still work. A conflict is not final (#72 resolves it), so it
  * stays editable.
  */
 export function useDraftReadOnly(): boolean {
   const status = useSaveStatus()
   const publishing = useDraftPublishing()
-  return (
-    publishing ||
-    (status?.phase === 'stopped' && status.reason !== undefined && FINAL_STOPS.has(status.reason))
-  )
+  const { session } = useTextEditor()
+  const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot)
+  // Not on the hydrating render: the server drew no read in progress.
+  const mounted = useMounted()
+  return publishing || (mounted && snapshot.awaitingRecovery) || isFinalStop(status)
 }
 
 /** The publish locks, for the publish flow and the composer. */
@@ -203,6 +214,8 @@ export function useActiveSessionRef(): ActiveSessionRef {
 }
 
 interface TextEditorProviderProps {
+  /** The signed-in account: its recovery copies (#73) are the only ones read or written. */
+  userId?: string
   /** What image uploads are sent with; the browser's own when left out. Read on first use. */
   uploads?: () => ImageUploadDeps
   children: React.ReactNode
@@ -213,16 +226,23 @@ interface TextEditorProviderProps {
  * controller. A route reads a draft through `DraftScope`.
  */
 export function TextEditorProvider({
+  userId,
   uploads = browserUploadDeps,
   children,
 }: TextEditorProviderProps) {
+  // Made once per account: whoever renders the provider keys it by `userId`.
   const [value] = useState<TextEditorProviderContextType>(() => {
     const activeRef: ActiveSessionRef = { current: null }
     const locks = new PublishLocks()
+    const copies =
+      userId === undefined || typeof window === 'undefined'
+        ? null
+        : createDraftCopies({ backend: browserCopyBackend(), userId })
     return {
       controller: new TextEditorController(),
       store: new DraftStore({
         handover: getTabHandover(),
+        copies,
         images: sessionImagesFactory(uploads),
         isLocked: (session) => locks.isLocked(session),
       }),

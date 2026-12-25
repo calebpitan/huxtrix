@@ -57,6 +57,7 @@ function createHarness(
     keepaliveMaxBytes?: number
     random?: number
     manual?: boolean
+    resend?: SaveRequest
   } = {},
 ) {
   const revision = options.revision ?? 0
@@ -87,6 +88,7 @@ function createHarness(
     record,
     onSaved,
     manual: options.manual,
+    ...(options.resend ? { resend: options.resend } : {}),
     env: {
       isOnline: () => online,
       onOnline: (listener) => {
@@ -1534,5 +1536,57 @@ describe('a manual queue (#72): only flush sends', () => {
     expect(harness.calls).toHaveLength(1)
     await harness.last().answer(harness.saved(2))
     await expect(again).resolves.toEqual({ ok: true })
+  })
+})
+
+describe('a request an earlier page sent (the recovery copy, #73)', () => {
+  const earlier: SaveRequest = Object.freeze({
+    id: ID,
+    baseRevision: 1,
+    saveId: 'save-of-the-dead-page',
+    changes: Object.freeze({ title: 'Sent before the reload' }),
+  })
+
+  test('is what the queue holds as pending until it is answered', async () => {
+    harness = savedDraft({ resend: earlier })
+    expect(harness.queue.pendingRequest).toBe(earlier)
+    expect(harness.calls).toHaveLength(0)
+
+    void harness.queue.flush()
+    expect(harness.last().request).toBe(earlier)
+    expect(harness.queue.pendingRequest).toBe(earlier)
+    await harness.last().answer(harness.saved(2))
+    expect(harness.queue.pendingRequest).toBeNull()
+  })
+
+  test('is sent first, the same object with its save id, then the rest on what it confirmed', async () => {
+    harness = savedDraft({ resend: earlier })
+    harness.change('title', 'Sent before the reload')
+    harness.changeBody([paragraph('typed after it')])
+
+    const flushed = harness.queue.flush()
+    expect(harness.calls).toHaveLength(1)
+    expectSent({ saveId: 'save-of-the-dead-page', baseRevision: 1 })
+    // Answered as saved whether it landed now or had landed before the reload (a repeated save id).
+    await harness.last().answer(harness.saved(2))
+
+    expect(harness.calls).toHaveLength(2)
+    expectSent({ baseRevision: 2, changes: { body: [paragraph('typed after it')] } })
+    await harness.last().answer(harness.saved(3))
+    expect(await flushed).toEqual({ ok: true })
+  })
+
+  test('answered as a conflict: the queue stops with the server copy and sends nothing more', async () => {
+    harness = savedDraft({ resend: earlier })
+    harness.change('subtitle', 'more')
+    void harness.queue.flush()
+    await harness.last().answer({ kind: 'refused', reason: 'conflict', conflict: { revision: 5 } })
+
+    expect(harness.queue.getStatus()).toMatchObject({
+      phase: 'stopped',
+      reason: 'conflict',
+      conflict: { revision: 5 },
+    })
+    expect(harness.calls).toHaveLength(1)
   })
 })

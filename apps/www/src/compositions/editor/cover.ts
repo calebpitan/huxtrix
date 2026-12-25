@@ -49,14 +49,3 @@ export function coverAfterRemoving(
   if (!replacing || cover.replaces === null) return null
   return { assetId: cover.replaces }
 }
-
-/**
- * The asset id a save writes as the cover: a ready one, or the stored cover an unfinished upload
- * replaces, so a failed replacement never loses the cover. `null` for none, or one gone.
- */
-export function savedCoverId(cover: DraftCover | null, images: SessionImages): string | null {
-  if (cover === null) return null
-  const standing = standingCover(cover, images)
-  if (standing === null) return null
-  return images.savedRef({ assetId: standing })?.assetId ?? null
-}

@@ -46,7 +46,7 @@ describe('the draft errors', () => {
       new DraftImageNotUsableError(),
       422,
       'draft-image-not-usable',
-      "This image can't be used. Add it again.",
+      "An image in the cover or gallery can't be used. Remove it to keep saving.",
     ],
     [
       new DraftLimitReachedError(),

@@ -42,8 +42,10 @@ export interface SessionImages {
   add(file: File): string
   resolve(ref: ImageRef): ImageView
   /**
-   * The reference a save writes for `ref`, or `null` to leave the node out: an upload is saved
-   * once it is ready, as its asset; a missing or foreign image is left out; an unknown one is kept.
+   * What the session would save for `ref`, or `null` for nothing: an upload once it is ready, as
+   * its asset; a stored or unknown image as it is; nothing for a missing or foreign one. A save asks
+   * this only for uploads: a stored `{ assetId }` is written as it is, a missing one too, and the
+   * server decides (`saved-images.ts`).
    */
   savedRef(ref: ImageRef): { readonly assetId: string } | null
   /** A pasted reference this session cannot draw: a foreign upload, or a missing image */

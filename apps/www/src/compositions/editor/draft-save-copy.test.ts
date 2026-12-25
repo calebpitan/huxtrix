@@ -4,8 +4,10 @@ import { describe, expect, test } from 'vitest'
 
 import {
   FAILED_COPY,
+  FAILED_ON_DEVICE_COPY,
   LEAVE_DIALOG_COPY,
   OFFLINE_COPY,
+  OFFLINE_ON_DEVICE_COPY,
   PUBLISH_STATUS_TEXT,
   SAVE_STATUS_WORDS,
   STOP_REASON_COPY,
@@ -28,7 +30,7 @@ test('every phase that is not saving or saved, and not quiet, says Could not sav
   }
 })
 
-test('there are twelve alert messages in all: ten for the reasons and the two narrow-only phases', () => {
+test('there are twelve alert messages in all: ten for the reasons and the two failing phases', () => {
   const messages = new Set([
     ...Object.values(STOP_REASON_COPY).map((copy) => copy.message),
     FAILED_COPY.message,
@@ -38,22 +40,20 @@ test('there are twelve alert messages in all: ten for the reasons and the two na
 })
 
 describe('saveAlertCopy', () => {
-  test('a stop shows its reason at every width', () => {
-    expect(saveAlertCopy('stopped', 'signed-out', { narrow: false })).toBe(
-      STOP_REASON_COPY['signed-out'],
-    )
-    expect(saveAlertCopy('stopped', 'conflict', { narrow: true })).toBe(STOP_REASON_COPY.conflict)
+  test('a stop shows its reason', () => {
+    expect(saveAlertCopy('stopped', 'signed-out')).toBe(STOP_REASON_COPY['signed-out'])
+    expect(saveAlertCopy('stopped', 'conflict')).toBe(STOP_REASON_COPY.conflict)
   })
 
-  test('failed and offline show an alert only where there is no header label', () => {
-    expect(saveAlertCopy('failed', undefined, { narrow: false })).toBeNull()
-    expect(saveAlertCopy('offline', undefined, { narrow: false })).toBeNull()
-    expect(saveAlertCopy('failed', undefined, { narrow: true })).toBe(FAILED_COPY)
-    expect(saveAlertCopy('offline', undefined, { narrow: true })).toBe(OFFLINE_COPY)
+  test('failed and offline show their alert, the on-device one when the copy holds the text', () => {
+    expect(saveAlertCopy('failed', undefined)).toBe(FAILED_COPY)
+    expect(saveAlertCopy('offline', undefined)).toBe(OFFLINE_COPY)
+    expect(saveAlertCopy('failed', undefined, { onDevice: true })).toBe(FAILED_ON_DEVICE_COPY)
+    expect(saveAlertCopy('offline', undefined, { onDevice: true })).toBe(OFFLINE_ON_DEVICE_COPY)
   })
 
   test.each(['new', 'saved', 'waiting', 'saving'] as const)('%s shows no alert', (phase) => {
-    expect(saveAlertCopy(phase, undefined, { narrow: true })).toBeNull()
+    expect(saveAlertCopy(phase, undefined)).toBeNull()
   })
 })
 

@@ -2625,6 +2625,7 @@ __metadata:
     cmdk: "npm:^1.1.1"
     date-fns: "npm:^4.1.0"
     effect: "npm:^4.2.1"
+    fake-indexeddb: "npm:^6.2.9"
     is-hotkey: "npm:^0.2.0"
     jsdom: "npm:^31.3.0"
     katex: "npm:0.19.1"
@@ -8355,6 +8356,13 @@ __metadata:
   version: 3.0.2
   resolution: "extend@npm:3.0.2"
   checksum: 10c0/73bf6e27406e80aa3e85b0d1c4fd987261e628064e170ca781125c0b635a3dabad5e05adbf07595ea0cf1e6c5396cacb214af933da7cbaf24fe75ff14818e8f9
+  languageName: node
+  linkType: hard
+
+"fake-indexeddb@npm:^6.2.9":
+  version: 6.2.9
+  resolution: "fake-indexeddb@npm:6.2.9"
+  checksum: 10c0/28b69dca08edab0f1fb1935f38f3d92e7d1639e2c0dc222a394c232c8709889e22a8308d970893f59a90c5a48964d1c68da48ec4ad3831c5fba8e8a9a185d928
   languageName: node
   linkType: hard
 

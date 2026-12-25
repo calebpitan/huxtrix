@@ -44,11 +44,9 @@ export function draftWordCount(draft: {
   return countWords([draft.title, draft.subtitle, plainTextFromPlateBody(draft.body)].join('\n'))
 }
 
-/** The header's status line: the save status word, when there is one, then the counts. */
-export function draftStatusLabel(statusWord: string | null, words: number): string {
-  const parts: string[] = []
-  if (statusWord) parts.push(statusWord)
-  parts.push(words === 1 ? '1 word' : `${words} words`)
+/** The counts in the header's status line, after the save status word: words, then minutes. */
+export function draftCountsLabel(words: number): string {
+  const parts: string[] = [words === 1 ? '1 word' : `${words} words`]
 
   const minutes = readingMinutes(words)
   if (minutes !== null) parts.push(`${minutes} min read`)

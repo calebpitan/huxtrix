@@ -53,7 +53,7 @@ describe('signed in', () => {
   })
 
   test('requireSignIn lets the page render', async () => {
-    await expect(requireSignIn()).resolves.toBeUndefined()
+    await expect(requireSignIn()).resolves.toBe('user-1')
     expect(unauthorized).not.toHaveBeenCalled()
   })
 

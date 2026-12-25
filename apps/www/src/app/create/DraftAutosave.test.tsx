@@ -1,11 +1,16 @@
 import { act, render } from '@testing-library/react'
 
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { type MockInstance, afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { DraftScope } from '@/compositions/editor/DraftScope'
 import { TextEditorProvider } from '@/compositions/editor/TextEditorProvider'
+import { COPY_MAX_AGE_MS, createDraftCopies } from '@/compositions/editor/draft-copies'
+import { COPY_WRITE_INTERVAL_MS } from '@/compositions/editor/draft-copy-writer'
 import { SAVE_DELAY_MS } from '@/compositions/editor/draft-save-queue'
+import { DraftStore } from '@/compositions/editor/draft-store'
 
+import { copyWrite, rawCopies } from '../../../test/draft-copies'
 import { bodyOf } from '../../../test/draft-saving'
 import { createStoreProbe } from '../../../test/editor'
 import { createTestTRPC } from '../../../test/trpc'
@@ -220,5 +225,113 @@ describe('saved while Back had left the entry (the leave prompt open)', () => {
       await vi.advanceTimersByTimeAsync(0)
     })
     expect(window.location.pathname).toBe(`/create/${id}`)
+  })
+})
+
+test('a new draft takes its address at its first recovery copy, before its first save is answered (#73)', async () => {
+  // IndexedDB (fake-indexeddb) runs on `setImmediate`, which stays real here.
+  vi.useFakeTimers({
+    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+  })
+  vi.stubGlobal('indexedDB', new IDBFactory())
+  vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+  const trpc = createTestTRPC()
+  render(
+    <TextEditorProvider key="user-a" userId="user-a">
+      <StoreProbe />
+      <DraftAutosave />
+      <DraftScope draftId={null} page>
+        <span />
+      </DraftScope>
+    </TextEditorProvider>,
+    { wrapper: trpc.wrapper },
+  )
+  act(() => {
+    heldStore().get(null)?.setContent(bodyOf('Typed, not saved yet'))
+  })
+  const id = heldStore().get(null)?.saveQueue?.id
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(COPY_WRITE_INTERVAL_MS)
+    for (let turn = 0; turn < 30; turn++) {
+      await new Promise<void>((resolve) => {
+        setImmediate(resolve)
+      })
+    }
+  })
+
+  expect(id).toMatch(ULID)
+  expect(window.location.pathname).toBe(`/create/${String(id)}`)
+  expect(heldStore().get(null)?.getSnapshot().draftId).toBeNull()
+  vi.unstubAllGlobals()
+})
+
+describe('the recovery copy at the page’s edges (#73; planted a1, a2, a3)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  test('pagehide writes the copies before it flushes', () => {
+    const write = vi.spyOn(DraftStore.prototype, 'writeCopiesNow')
+    const flush = vi.spyOn(DraftStore.prototype, 'flushAll')
+    renderAutosave()
+    write.mockClear()
+    flush.mockClear()
+
+    window.dispatchEvent(new Event('pagehide'))
+    expect(write).toHaveBeenCalledOnce()
+    expect(flush).toHaveBeenCalledOnce()
+    expect(write.mock.invocationCallOrder[0]).toBeLessThan(flush.mock.invocationCallOrder[0] ?? 0)
+  })
+
+  test('the tab going hidden writes the copies before it flushes; going visible does neither', () => {
+    const write = vi.spyOn(DraftStore.prototype, 'writeCopiesNow')
+    const flush = vi.spyOn(DraftStore.prototype, 'flushAll')
+    renderAutosave()
+    write.mockClear()
+    flush.mockClear()
+    const visibility = vi.spyOn(document, 'visibilityState', 'get')
+
+    visibility.mockReturnValue('visible')
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(write).not.toHaveBeenCalled()
+    expect(flush).not.toHaveBeenCalled()
+
+    visibility.mockReturnValue('hidden')
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(write).toHaveBeenCalledOnce()
+    expect(flush).toHaveBeenCalledOnce()
+    expect(write.mock.invocationCallOrder[0]).toBeLessThan(flush.mock.invocationCallOrder[0] ?? 0)
+  })
+
+  test('turning saving on prunes the copies older than 30 days', async () => {
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+    })
+    const factory = new IDBFactory()
+    vi.stubGlobal('indexedDB', factory)
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+    const backend = { factory, keyRange: IDBKeyRange }
+    const longAgo = Date.now() - COPY_MAX_AGE_MS - 1
+    await createDraftCopies({ backend, userId: 'user-a', now: () => longAgo }).write(
+      copyWrite('01JFOLD0000000000000000001'),
+    )
+    expect(await rawCopies(backend)).toHaveLength(1)
+    const trpc = createTestTRPC()
+    render(
+      <TextEditorProvider key="user-a" userId="user-a">
+        <StoreProbe />
+        <DraftAutosave />
+      </TextEditorProvider>,
+      { wrapper: trpc.wrapper },
+    )
+    await act(async () => {
+      for (let turn = 0; turn < 30; turn++) {
+        await new Promise<void>((resolve) => {
+          setImmediate(resolve)
+        })
+      }
+    })
+    expect(await rawCopies(backend)).toEqual([])
   })
 })

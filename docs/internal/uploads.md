@@ -343,17 +343,27 @@ nothing is ever written into a document when an upload finishes.
 | --------- | ------------------------------------------------------------------------ | ------------------------------------------------- |
 | `upload`  | an `uploadId` of this session                                            | its upload state (progress, failed, ready …)      |
 | `stored`  | an `assetId` in the page's listing, or confirmed in this session         | its image                                         |
-| `missing` | an `assetId` not in a listing the server said was complete               | gone: removed from the next save                  |
+| `missing` | an `assetId` not in a listing the server said was complete               | "This image is no longer available.", with Remove |
 | `unknown` | an `assetId` not in a cut listing, or with no listing at all             | "can't be shown right now", no Remove, kept saved |
 | `foreign` | an `uploadId` this session never made: another tab, an earlier page load | nothing: dropped                                  |
 
-`savedRef(ref)` is what a save writes: `{ assetId }` for a stored or unknown image and for an upload
-once it is ready, nothing for the rest. `dropsOnPaste(ref)` is true for a foreign upload and a
-missing image. When an upload becomes ready, `onReady(uploadId)` is called: what a save writes
-changed though no reference did, and the session marks the field that shows the upload (the cover,
-the gallery, the body) changed. The page's listing can be replaced with `setListing`. `version()`
-changes whenever anything `resolve` answers may have, so React reads it with `useSyncExternalStore`.
-`dispose()` stops every upload of the session.
+`savedRef(ref)` answers what the session would save for a reference: `{ assetId }` for a stored or
+unknown image and for an upload once it is ready, nothing for the rest. A save asks it only for an
+upload ([`saved-images.ts`](../../apps/www/src/compositions/editor/saved-images.ts)): a stored
+`{ assetId }` in the cover, the gallery or a body node is written as it is, a `missing` one too. A
+listing can be older than the draft (a picture added on another device after this page read its
+listing), and then the page draws a picture the server holds as missing: leaving it out would lose
+it, while its save goes through. An id the server does not hold as this draft's ready image is
+refused with `draft-image-not-usable` when it is the cover or in the gallery, and saving stops until
+the cover or the gallery changes: removing the picture resumes it. In the body it is stored, since a
+save does not check the body's images, and publish refuses it as `image-not-usable`. The page draws
+a `missing` image as "This image is no longer available.", with Remove (`draft-store.images.test.ts`
+"a stored image the listing lacks", `saved-images.test.ts`). `dropsOnPaste(ref)` is true for a
+foreign upload and a missing image. When an upload becomes ready, `onReady(uploadId)` is called:
+what a save writes changed though no reference did, and the session marks the field that shows the
+upload (the cover, the gallery, the body) changed. The page's listing can be replaced with
+`setListing`. `version()` changes whenever anything `resolve` answers may have, so React reads it
+with `useSyncExternalStore`. `dispose()` stops every upload of the session.
 
 **The images come with the draft.** `/create/<id>` reads a stored draft with `draft.get`, then calls
 `asset.listForDraft` in process for the same request, and hands `{ id, url, width, height }` of each
@@ -481,7 +491,8 @@ in [`cover.ts`](../../apps/www/src/compositions/editor/cover.ts):
 
 - Choosing a file uploads it; the new cover replaces the one that stands: a stored cover, a ready
   upload's asset, or what an unfinished upload replaced (that upload is canceled).
-- A save writes the standing cover until the replacement is ready (`savedCoverId`), so a failed
+- A save writes the standing cover until the replacement is ready (`savedCoverOf` in
+  [`saved-images.ts`](../../apps/www/src/compositions/editor/saved-images.ts)), so a failed
   replacement never loses the stored one.
 - Remove on an unfinished replacement (uploading, failed, canceled) cancels it and shows the earlier
   cover again. Remove on a cover with no upload in flight clears it.
@@ -715,11 +726,12 @@ real photograph is part of the check against the real bucket.
 
 ## Limits
 
-- **A stored asset id is written as it is.** A save writes the cover's, the gallery's and the body's
-  stored asset ids without asking the listing; one the server no longer holds is refused with
-  `draft-image-not-usable`, "This image can't be used. Add it again.", which does not say which
-  image. No path in the app leads there today: a ready image of a draft that exists is never
-  removed.
+- **A stored asset id is written as it is** (see `resolve` above). A listing older than the draft
+  only draws a picture the server holds as "This image is no longer available.", with Remove, and
+  its save goes through. The refusal, `draft-image-not-usable` ("An image in the cover or gallery
+  can't be used. Remove it to keep saving."), needs an id the server does not hold as this draft's
+  ready image, and no path in the app produces one today: an asset belongs to its draft from upload,
+  stays while the draft lives, and a restored copy's ids were confirmed for this draft.
 
 - **Processing stops after `IMAGE_TIMEOUT_SECONDS` (30 s)**, with sharp's `timeout()`, and the
   upload is refused with `asset-processing-timeout`. It covers decoding, the truecolour PNG writer,

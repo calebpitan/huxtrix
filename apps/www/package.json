@@ -97,6 +97,7 @@
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
     "@types/is-hotkey": "^0",
+    "fake-indexeddb": "^6.2.9",
     "jsdom": "^31.3.0"
   }
 }
