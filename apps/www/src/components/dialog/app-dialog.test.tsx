@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import { expect, test, vi } from 'vitest'
 
@@ -50,4 +50,68 @@ test('a title and a description given as elements name and describe the sheet to
   expect(describedBy(await screen.findByRole('dialog', { name: 'Made here' }))).toBe(
     'And said here.',
   )
+})
+
+test('the alert sheet is an alertdialog, and its footer sits outside the scrolling content', async () => {
+  render(
+    <AppDialog.Root
+      type="swipe"
+      alert
+      open
+      onOpenChange={vi.fn()}
+      title="Choose one"
+      Footer={<button type="button">Answer</button>}
+    >
+      <p>A long body.</p>
+    </AppDialog.Root>,
+  )
+
+  const dialog = await screen.findByRole('alertdialog', { name: 'Choose one' })
+  const scroll = dialog.querySelector('[data-component="scroll"]')
+  const footer = dialog.querySelector('[data-component="footer"]')
+  expect(scroll?.textContent).toContain('A long body.')
+  expect(footer?.contains(screen.getByRole('button', { name: 'Answer' }))).toBe(true)
+  expect(scroll?.contains(footer)).toBe(false)
+})
+
+test('the alert float dialog has no close button, and neither Escape nor a press outside closes it', async () => {
+  const onOpenChange = vi.fn()
+  render(
+    <AppDialog.Root type="float" alert open onOpenChange={onOpenChange} title="Choose one">
+      <button type="button">Answer</button>
+    </AppDialog.Root>,
+  )
+
+  const dialog = await screen.findByRole('alertdialog', { name: 'Choose one' })
+  expect(screen.queryByRole('button', { name: 'Close' })).toBeNull()
+  fireEvent.keyDown(dialog, { key: 'Escape' })
+  fireEvent.pointerDown(document.body)
+  expect(onOpenChange).not.toHaveBeenCalled()
+  expect(screen.getByRole('alertdialog')).toBeTruthy()
+})
+
+test('onOpenAutoFocus can move the opening focus, in the float form', async () => {
+  const handleOpenAutoFocus = (event: Event) => {
+    event.preventDefault()
+    document.getElementById('the-heading')?.focus()
+  }
+  render(
+    <AppDialog.Root
+      type="float"
+      open
+      onOpenChange={vi.fn()}
+      onOpenAutoFocus={handleOpenAutoFocus}
+      title="Choose one"
+    >
+      <h3 id="the-heading" tabIndex={-1}>
+        Heading
+      </h3>
+      <button type="button">Answer</button>
+    </AppDialog.Root>,
+  )
+
+  await screen.findByRole('dialog', { name: 'Choose one' })
+  await waitFor(() => {
+    expect(document.activeElement?.id).toBe('the-heading')
+  })
 })

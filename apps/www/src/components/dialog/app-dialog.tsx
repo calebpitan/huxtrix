@@ -37,6 +37,16 @@ interface AppDialogBaseProps {
    * the control may be gone. The same for both forms.
    */
   onCloseAutoFocus?: (event: Event) => void
+  /**
+   * Called as the dialog opens, before focus moves into it. Prevent the event's default to move
+   * focus yourself, to a heading say. The same for both forms.
+   */
+  onOpenAutoFocus?: (event: Event) => void
+  /**
+   * An alert dialog: the author must answer it. Escape, a press outside and a swipe do not close
+   * it, the float form shows no close button, and the role is `alertdialog`.
+   */
+  alert?: boolean
 }
 
 interface AppSwipeDialogProps
@@ -45,6 +55,8 @@ interface AppSwipeDialogProps
   children: ReactNode
   Trigger?: ReactElement<ComponentProps<typeof Sheet.Trigger>>
   SwipeContentProps?: ComponentProps<typeof Sheet.Content>
+  /** Drawn below the scrolling content, so it stays in view however long the content is */
+  Footer?: ReactElement<ComponentProps<typeof DialogFooter>>
 }
 
 interface AppFloatDialogProps
@@ -146,6 +158,9 @@ function AppSwipeDialog({
   Trigger: trigger,
   SwipeContentProps: { className: contentClassName, ...contentProps } = {},
   onCloseAutoFocus,
+  onOpenAutoFocus,
+  alert = false,
+  Footer: footer,
   ...rest
 }: AppSwipeDialogProps) {
   const titleElement =
@@ -166,11 +181,31 @@ function AppSwipeDialog({
     if (event.defaultPrevented) custom.changeDefault({ focus: false })
   }
 
+  const handlePresentAutoFocus = (custom: { changeDefault: (o: { focus: boolean }) => void }) => {
+    if (!onOpenAutoFocus) return
+    const event = new Event('openautofocus', { cancelable: true })
+    onOpenAutoFocus(event)
+    if (event.defaultPrevented) custom.changeDefault({ focus: false })
+  }
+
+  const content = (
+    <div data-component="content" className="flex flex-col gap-4 p-4">
+      {(titleElement !== undefined || descriptionElement !== undefined) && (
+        <div data-component="header" className="block flex-1 space-y-3">
+          {titleElement}
+          {descriptionElement}
+        </div>
+      )}
+      {children}
+    </div>
+  )
+
   return (
     <Sheet.Root
       className="Sheet-root"
       license="commercial"
-      sheetRole="dialog"
+      // Silk's alert dialog cannot be swiped away, and ignores Escape and a press outside.
+      sheetRole={alert ? 'alertdialog' : 'dialog'}
       presented={open}
       onPresentedChange={onOpenChange}
       {...rest}
@@ -182,6 +217,7 @@ function AppSwipeDialog({
           nativeFocusScrollPrevention={false}
           aria-modal="true"
           onDismissAutoFocus={handleDismissAutoFocus}
+          onPresentAutoFocus={onOpenAutoFocus ? handlePresentAutoFocus : undefined}
         >
           <Sheet.Backdrop className="Sheet-backdrop dark:bg-muted" />
           <Sheet.Content
@@ -194,17 +230,18 @@ function AppSwipeDialog({
             <Sheet.BleedingBackground className="Sheet-bleedingBackground bg-background rounded-t-4xl" />
             <Sheet.Handle className="Sheet-handle dark:bg-muted mt-2 rounded-full" />
 
-            <div className="mt-12 flex h-fit max-h-dvh flex-col overflow-auto">
-              <div data-component="content" className="flex flex-col gap-4 p-4">
-                {(titleElement !== undefined || descriptionElement !== undefined) && (
-                  <div data-component="header" className="block flex-1 space-y-3">
-                    {titleElement}
-                    {descriptionElement}
-                  </div>
-                )}
-                {children}
+            {footer === undefined ? (
+              <div className="mt-12 flex h-fit max-h-dvh flex-col overflow-auto">{content}</div>
+            ) : (
+              <div className="mt-12 flex max-h-[calc(100dvh-3rem)] w-full flex-col">
+                <div data-component="scroll" className="min-h-0 flex-1 overflow-auto">
+                  {content}
+                </div>
+                <div data-component="footer" className="shrink-0 border-t p-4">
+                  {footer}
+                </div>
               </div>
-            </div>
+            )}
           </Sheet.Content>
         </Sheet.View>
       </Sheet.Portal>
@@ -220,6 +257,8 @@ function AppFloatDialog({
   Trigger: trigger,
   FloatContentProps: { className: contentClassName, ...contentProps } = {},
   onCloseAutoFocus,
+  onOpenAutoFocus,
+  alert = false,
   ...rest
 }: AppFloatDialogProps) {
   const titleElement = typeof title === 'string' ? <DialogTitle>{title}</DialogTitle> : title
@@ -230,13 +269,28 @@ function AppFloatDialog({
       description
     )
 
+  const preventClose = (event: Event) => {
+    event.preventDefault()
+  }
+  const alertProps = alert
+    ? {
+        role: 'alertdialog',
+        showCloseButton: false,
+        onEscapeKeyDown: preventClose,
+        onPointerDownOutside: preventClose,
+        onInteractOutside: preventClose,
+      }
+    : {}
+
   return (
     <Dialog {...rest}>
       {trigger}
       <DialogContent
         className={cn('rounded-4xl gap-6', contentClassName)}
         onCloseAutoFocus={onCloseAutoFocus}
+        onOpenAutoFocus={onOpenAutoFocus}
         {...contentProps}
+        {...alertProps}
       >
         {(titleElement !== undefined || descriptionElement !== undefined) && (
           <DialogHeader>

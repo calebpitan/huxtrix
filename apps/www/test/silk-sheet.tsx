@@ -11,7 +11,7 @@
  * - once the opening travel ends, `onPresentAutoFocus` runs, and by default focuses the first
  *   focusable element in the view;
  * - Escape on the view asks to dismiss it (`onPresentedChange(false)`), as `onEscapeKeyDown` does by
- *   default;
+ *   default, except with `sheetRole="alertdialog"`, which turns that off;
  * - when `presented` turns false, the view stays (and the page stays inert) until the closing
  *   travel ends, which a test ends with `finishSheetTravel()`; then, if focus was inside the view,
  *   `onDismissAutoFocus` runs, and by default focuses what was focused before the sheet opened.
@@ -182,7 +182,8 @@ function View({
       aria-describedby={descriptionId}
       tabIndex={-1}
       onKeyDown={(event) => {
-        if (event.key === 'Escape') onPresentedChange?.(false)
+        // Silk's `alertdialog` role turns Escape's dismissal off.
+        if (event.key === 'Escape' && role !== 'alertdialog') onPresentedChange?.(false)
       }}
       {...rest}
     >
