@@ -1,7 +1,5 @@
 'use client'
 
-import { ComponentProps, FC } from 'react'
-
 import { HTMLMotionProps, motion } from 'motion/react'
 
 import { cn } from '@/lib/utils'
@@ -10,6 +8,7 @@ import Substack from '@/public/icons/substack.svg'
 import Tiktok from '@/public/icons/tiktok.svg'
 import X from '@/public/icons/x.svg'
 import Youtube from '@/public/icons/youtube.svg'
+import { ComponentProps, FC } from 'react'
 
 export interface SocialProfile {
   name: 'x' | 'ig' | 'yt' | 'tiktok' | 'substack'
