@@ -588,5 +588,15 @@ Every package has tests now. For a new package:
   several requests through it.
 - Docker Hub limits anonymous image pulls. If CI hits the limit, point `POSTGRES_IMAGE` at a mirror
   such as `public.ecr.aws/docker/library/postgres:17-alpine`, and `S3_IMAGE` likewise.
+- A commit-mode test that times out is not stopped, and rows it writes after its timeout reach the
+  file's later tests (see "When a test times out"). A timed-out test no longer hangs the run, and a
+  rollback-mode test can no longer write after its timeout. A database handle that refuses
+  statements once its test is over would end it (follow-up: “chore: a timed-out commit-mode test
+  cannot write rows its file's later tests see”).
+- Four dom tests still replace `@platejs/math` and the math kit with stand-ins
+  (`ArticleEditor.autosave.test.tsx`, `creator.load.test.tsx`, `outline.editor.test.tsx`,
+  `toolbar-menus-focus.test.tsx`). Their comments give KaTeX's stylesheet as the reason, but the dom
+  project now inlines the package (`inlineDeps` in `apps/www/vitest.config.ts`), so the real kit
+  could load (follow-up: “chore: load the real math kit in the editor tests that still mock it”).
 - The S3 gateway is not R2. The contract suite checks the rules both share; R2's own behaviour
   (lifecycle rules, CORS, the custom domain) is checked against a real bucket, by hand.
