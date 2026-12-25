@@ -4,7 +4,7 @@ import { useDrawableSrcs } from '@/components/images/image-session'
 import { Button } from '@/components/ui/button'
 import { FeedPreviewCard } from '@/compositions/card/FeedPreview'
 import { draftExcerpt, previewSpaceLabel } from '@/compositions/card/preview'
-import { useTextEditor } from '@/compositions/editor'
+import { useTextEditor } from '@/compositions/editor/TextEditorProvider'
 import { useChosenSpace } from '@/compositions/editor/use-spaces'
 
 import { useSignedInAuthor } from '../signed-in-author'

@@ -6,6 +6,7 @@ import { MEDIA_LIMIT } from '@hux/content'
 
 import { ImageIcon } from 'lucide-react'
 
+import { ImageAnnouncer } from '@/components/images/ImageAnnouncer'
 import { IMAGE_ACCEPT } from '@/components/images/accept'
 import { useImageSession } from '@/components/images/image-session'
 import { Button } from '@/components/ui/button'
@@ -60,9 +61,13 @@ export function PostImageButton() {
       >
         <ImageIcon />
       </Button>
-      <span role="status" className="text-muted-foreground text-xs">
+      <span className="text-muted-foreground text-xs">
         {skipped > 0 ? galleryFullNote(skipped) : null}
       </span>
+      <ImageAnnouncer
+        images={draft.media.map((ref, index) => ({ ref, name: `Image ${index + 1}` }))}
+        note={skipped > 0 ? galleryFullNote(skipped) : null}
+      />
     </>
   )
 }

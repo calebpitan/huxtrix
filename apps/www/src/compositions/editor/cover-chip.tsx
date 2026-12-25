@@ -4,6 +4,7 @@ import { type ChangeEvent, useRef } from 'react'
 
 import { ImageIcon, X } from 'lucide-react'
 
+import { ImageAnnouncer } from '@/components/images/ImageAnnouncer'
 import { IMAGE_STATUS_TEXT } from '@/components/images/ImageStatus'
 import { IMAGE_ACCEPT } from '@/components/images/accept'
 import { Button } from '@/components/ui/button'
@@ -36,10 +37,12 @@ function chipLine(view: NonNullable<ReturnType<typeof useCover>['view']>): strin
   }
 }
 
-/** The line is the progress bar while the cover uploads, and a polite status when it fails */
+/**
+ * The line is the progress bar while the cover uploads; otherwise plain text, which the chip's
+ * announcer says once
+ */
 function lineRole(
   busy: 'uploading' | 'processing' | null,
-  failed: boolean,
   view: ReturnType<typeof useCover>['view'],
 ) {
   if (busy === 'uploading' && view?.phase === 'upload' && view.upload.phase === 'uploading') {
@@ -53,13 +56,13 @@ function lineRole(
   }
   if (busy === 'processing')
     return { role: 'progressbar', 'aria-label': 'Processing cover' } as const
-  if (failed) return { role: 'status' } as const
   return {}
 }
 
 export function CoverChip() {
   const inputRef = useRef<HTMLInputElement>(null)
   const chipRef = useRef<HTMLButtonElement>(null)
+  const removeRef = useRef<HTMLButtonElement>(null)
   const cover = useCover()
   const { view, src } = cover
   const line = view ? chipLine(view) : null
@@ -81,11 +84,18 @@ export function CoverChip() {
     chipRef.current?.focus()
   }
 
+  // Retry goes as the state leaves failed: focus stays with the cover, on its Remove.
   const handleRetryCover = () => {
-    if (view?.phase === 'upload') cover.retry(view.uploadId)
+    if (view?.phase !== 'upload') return
+    ;(removeRef.current ?? chipRef.current)?.focus()
+    cover.retry(view.uploadId)
   }
 
-  if (!view && !cover.canAdd) return null
+  const announcer = (
+    <ImageAnnouncer images={cover.cover ? [{ ref: cover.cover, name: 'Cover' }] : []} />
+  )
+
+  if (!view && !cover.canAdd) return announcer
 
   return (
     <div className="flex items-center gap-1">
@@ -117,7 +127,8 @@ export function CoverChip() {
               src={src}
               alt=""
               className="h-6 w-10 rounded-full object-cover"
-              onLoad={cover.loaded}
+              onLoad={cover.imageSettled}
+              onError={cover.imageSettled}
             />
           ) : (
             <ImageIcon />
@@ -133,7 +144,7 @@ export function CoverChip() {
         <span
           className="text-muted-foreground text-xs motion-safe:data-[busy=processing]:animate-pulse"
           data-busy={busy ?? undefined}
-          {...lineRole(busy, failed, view)}
+          {...lineRole(busy, view)}
         >
           {line}
         </span>
@@ -144,10 +155,17 @@ export function CoverChip() {
         </Button>
       ) : null}
       {view && cover.canRemove ? (
-        <Button variant="ghost" size="icon" aria-label="Remove cover" onClick={handleRemoveCover}>
+        <Button
+          ref={removeRef}
+          variant="ghost"
+          size="icon"
+          aria-label="Remove cover"
+          onClick={handleRemoveCover}
+        >
           <X />
         </Button>
       ) : null}
+      {announcer}
     </div>
   )
 }

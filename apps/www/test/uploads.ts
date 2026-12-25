@@ -126,3 +126,27 @@ export function controlledTransport() {
     }),
   }
 }
+
+/**
+ * The surfaces' image live regions (`ImageAnnouncer`): what each holds now. A region is mounted
+ * empty with its surface, and a message reaches it as it happens.
+ */
+export function announcements(): string[] {
+  return [...document.querySelectorAll('p[role="status"].sr-only')].map(
+    (region) => region.textContent ?? '',
+  )
+}
+
+/**
+ * Gives every element a size, so a grid of images lays out its cells (jsdom measures nothing).
+ * Call the returned function to restore.
+ */
+export function stubElementSize(width = 400, height = 300) {
+  const proto = HTMLElement.prototype
+  Object.defineProperty(proto, 'clientWidth', { configurable: true, get: () => width })
+  Object.defineProperty(proto, 'clientHeight', { configurable: true, get: () => height })
+  return () => {
+    Reflect.deleteProperty(proto, 'clientWidth')
+    Reflect.deleteProperty(proto, 'clientHeight')
+  }
+}

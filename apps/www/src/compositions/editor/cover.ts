@@ -18,8 +18,8 @@ function standingCover(cover: DraftCover, images: SessionImages): string | null 
 
 /**
  * The cover after the author chose a file, uploading as `uploadId`. It replaces the cover that
- * stands now: a stored one, a ready upload, or what an unfinished upload replaces (that upload is
- * canceled, since nothing shows it any more).
+ * stands now: a stored one, a ready upload, or what an unfinished upload replaces. The upload
+ * replaced is canceled, since nothing shows it any more (a ready one only releases its preview).
  */
 export function coverAfterChoosing(
   cover: DraftCover | null,
@@ -28,21 +28,26 @@ export function coverAfterChoosing(
 ): DraftCover {
   if (cover === null) return { uploadId, replaces: null }
   const replaces = standingCover(cover, images)
-  if ('uploadId' in cover && unfinished(cover, images)) images.cancel(cover.uploadId)
+  // Nothing shows the replaced upload any more: an unfinished one stops, a ready one lets its
+  // preview go and keeps its asset, which `replaces` now names.
+  if ('uploadId' in cover) images.cancel(cover.uploadId)
   return { uploadId, replaces }
 }
 
 /**
  * The cover after Remove. An unfinished replacement is canceled and the cover it replaced comes
- * back; a cover with no upload in flight (stored, or a ready upload) is cleared.
+ * back; a cover with no upload in flight (stored, or a ready upload) is cleared, and a ready
+ * upload's preview released.
  */
 export function coverAfterRemoving(
   cover: DraftCover | null,
   images: SessionImages,
 ): DraftCover | null {
-  if (cover === null || !('uploadId' in cover) || !unfinished(cover, images)) return null
+  if (cover === null || !('uploadId' in cover)) return null
+  const replacing = unfinished(cover, images)
   images.cancel(cover.uploadId)
-  return cover.replaces === null ? null : { assetId: cover.replaces }
+  if (!replacing || cover.replaces === null) return null
+  return { assetId: cover.replaces }
 }
 
 /**

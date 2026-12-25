@@ -13,7 +13,8 @@ interface LandscapeImageProps {
   name?: string
   /** Drawn over the frame: the image's upload state */
   overlay?: ReactNode
-  onLoad?: () => void
+  /** The image has drawn, or failed to: a preview it replaced can go */
+  onSettled?: () => void
   onRemove?: () => void
   onAdd?: () => void
 }
@@ -23,7 +24,7 @@ export function LandscapeImage({
   alt,
   name = 'image',
   overlay,
-  onLoad,
+  onSettled,
   onRemove,
   onAdd,
 }: LandscapeImageProps) {
@@ -37,7 +38,8 @@ export function LandscapeImage({
           alt={alt}
           draggable={false}
           className="absolute inset-0 h-full w-full object-contain"
-          onLoad={onLoad}
+          onLoad={onSettled}
+          onError={onSettled}
         />
       )}
       {overlay}

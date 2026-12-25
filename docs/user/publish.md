@@ -20,7 +20,8 @@ The page asks where the article appears.
   to 10 MB. It shows in the box at once, with a bar while it uploads and "Processing…" after. If it
   fails, the box says why, and offers Retry when trying again can help. You can replace it or remove
   it. While a new picture uploads, your draft keeps the old one; removing a new picture that failed
-  brings the old one back. 16:9 works best.
+  brings the old one back. If you drop several pictures, the first is the cover and a line says how
+  many others were not used. 16:9 works best.
 - Tags take up to five. As you type, the field suggests tags that start with what you typed, and you
   can create one that is not in the list. Press space to finish a tag as you typed it. Press Enter
   to add the highlighted row, which is the top suggestion unless you moved to another row. A tag is

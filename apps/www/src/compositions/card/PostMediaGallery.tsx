@@ -13,7 +13,8 @@ interface PostMediaGalleryProps {
   action?: (url: string | null, index: number) => ReactNode
   /** Drawn over an image's frame: its upload's state */
   overlay?: (index: number) => ReactNode
-  onImageLoad?: (index: number) => void
+  /** An image has drawn, or failed to: a preview it replaced can go */
+  onImageSettled?: (index: number) => void
   className?: string
 }
 
@@ -33,7 +34,7 @@ export function PostMediaGallery({
   alt,
   action,
   overlay,
-  onImageLoad,
+  onImageSettled,
   className,
 }: PostMediaGalleryProps) {
   if (urls.length === 0) return null
@@ -76,7 +77,8 @@ export function PostMediaGallery({
                 src={url}
                 alt={alt ? `${alt} media ${index + 1}` : ''}
                 className={cn(shape, 'object-cover')}
-                onLoad={onImageLoad && (() => onImageLoad(index))}
+                onLoad={onImageSettled && (() => onImageSettled(index))}
+                onError={onImageSettled && (() => onImageSettled(index))}
               />
             )}
             {overlay?.(index)}

@@ -1,12 +1,14 @@
 'use client'
 
 import { removable, srcOf, useImageSession, useImageViews } from '@/components/images/image-session'
-import type { ImageView } from '@/lib/uploads/images'
+import type { ImageRef, ImageView } from '@/lib/uploads/images'
 
 import { useTextEditor } from './TextEditorProvider'
 import { coverAfterChoosing, coverAfterRemoving } from './cover'
 
 export interface CoverControls {
+  /** The draft's cover reference, or `null` for none */
+  cover: ImageRef | null
   /** What the cover is now, or `null` for none */
   view: ImageView | null
   /** The address to draw, if the cover can be drawn */
@@ -18,8 +20,8 @@ export interface CoverControls {
   choose: (file: File | undefined) => void
   remove: () => void
   retry: (uploadId: string) => void
-  /** The drawn image has loaded: a ready upload's preview can go */
-  loaded: () => void
+  /** The drawn image has loaded, or failed to: a ready upload's preview can go */
+  imageSettled: () => void
 }
 
 /** The cover of the scope's draft, for the chip in the editor and the field on the publish step */
@@ -43,11 +45,12 @@ export function useCover(): CoverControls {
     updateDraft({ cover: coverAfterRemoving(draftRef.current.cover, images) })
   }
 
-  const loaded = () => {
+  const imageSettled = () => {
     if (view?.phase === 'upload') images?.imageLoaded(view.uploadId)
   }
 
   return {
+    cover,
     view,
     src: view ? srcOf(view) : null,
     canAdd,
@@ -55,6 +58,6 @@ export function useCover(): CoverControls {
     choose,
     remove,
     retry: (uploadId) => images?.retry(uploadId),
-    loaded,
+    imageSettled,
   }
 }

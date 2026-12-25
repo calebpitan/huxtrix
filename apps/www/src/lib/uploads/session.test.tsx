@@ -717,6 +717,48 @@ describe('cancel and retry', () => {
     expect(phase(h, id)).toBe('ready')
   })
 
+  test('a ready image no longer shown releases its preview and keeps its asset', async () => {
+    const h = harness()
+    const before = livePreviewCount()
+    const id = h.session.add(imageFile())
+    await tick()
+    expect(livePreviewCount()).toBe(before + 1)
+    h.session.cancel(id)
+    expect(h.session.state(id)).toMatchObject({
+      phase: 'ready',
+      preview: null,
+      assetId: expect.any(String) as string,
+    })
+    expect(livePreviewCount()).toBe(before)
+  })
+
+  test('a file refused for good stays refused when it leaves: no Retry, nothing asked again', async () => {
+    const h = harness()
+    h.fake.confirms.push(() => refused('asset-too-many-pixels'))
+    const id = h.session.add(imageFile())
+    await tick()
+    expect(uploadActions(h.session.state(id)!).retry).toBe(false)
+
+    h.session.cancel(id)
+    expect(h.session.state(id)).toMatchObject({ phase: 'failed', retryable: false, preview: null })
+    expect(uploadActions(h.session.state(id)!)).toEqual({ retry: false, remove: true })
+
+    h.session.retry(id)
+    await tick()
+    expect(h.fake.transport.confirm).toHaveBeenCalledTimes(1)
+    expect(phase(h, id)).toBe('failed')
+  })
+
+  test('a failure with a Retry still becomes canceled when it leaves, and Retry starts again', async () => {
+    const h = harness()
+    h.fake.confirms.push(() => refused('storage-unavailable'))
+    const id = h.session.add(imageFile())
+    await tick()
+    expect(h.session.state(id)).toMatchObject({ phase: 'failed', retryable: true })
+    h.session.cancel(id)
+    expect(phase(h, id)).toBe('canceled')
+  })
+
   test('an id the session never made resolves to nothing', () => {
     const h = harness()
     expect(h.session.state('up-from-another-tab')).toBeUndefined()

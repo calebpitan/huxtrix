@@ -21,6 +21,7 @@ export interface ImageStatusProps {
   view: ImageView
   /** Names the image in the controls and the progress bar: "cover", "image 2" */
   name: string
+  /** Retry was pressed. The button goes as the state leaves; the surface moves focus. */
   onRetry?: (uploadId: string) => void
   /** `compact` for a small tile: the line is left to the label and only the controls show */
   compact?: boolean
@@ -29,9 +30,9 @@ export interface ImageStatusProps {
 
 /**
  * What an image says over its frame: the upload's progress, processing, why it failed and Retry,
- * or why a stored one cannot be drawn. Nothing for an image that draws. A failure is said once,
- * in a polite live region; the progress bar has a value while bytes are sent and none while the
- * server processes them.
+ * or why a stored one cannot be drawn. Nothing for an image that draws. The lines are plain text:
+ * the surface's one `ImageAnnouncer` says each failure once. The progress bar has a value while
+ * bytes are sent and none while the server processes them.
  */
 export function ImageStatus({ view, name, onRetry, compact, className }: ImageStatusProps) {
   const body = statusBody(view, name, onRetry, compact)
@@ -118,21 +119,21 @@ function statusBody(
     case 'waiting-for-draft':
       return (
         <>
-          <p role="status">{upload.message}</p>
+          <p>{upload.message}</p>
           {retry}
         </>
       )
     case 'failed':
       return (
         <>
-          <p role="status">{upload.message}</p>
+          <p>{upload.message}</p>
           {retry}
         </>
       )
     case 'canceled':
       return (
         <>
-          {compact ? null : <p role="status">{IMAGE_STATUS_TEXT.canceled}</p>}
+          {compact ? null : <p>{IMAGE_STATUS_TEXT.canceled}</p>}
           {retry}
         </>
       )

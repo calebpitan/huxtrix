@@ -7,14 +7,23 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 
 import type { Value } from 'platejs'
 import { type PlateEditor, useEditorRef } from 'platejs/react'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
+import { PASTE_NOTE_MS } from '@/components/editor/ArticleImageNotes'
 import { ArticleEditor } from '@/compositions/editor/ArticleEditor'
 import { useDraftEditorId, useTextEditor } from '@/compositions/editor/TextEditorProvider'
+import { UploadCallError } from '@/lib/uploads/session'
 
 import { EditorTestProvider, readDraft } from '../../../test/editor'
 import { createTestTRPC } from '../../../test/trpc'
-import { controlledTransport, imageFile, storedImage, stubPreviews } from '../../../test/uploads'
+import {
+  announcements,
+  controlledTransport,
+  imageFile,
+  storedImage,
+  stubElementSize,
+  stubPreviews,
+} from '../../../test/uploads'
 import { CreatePlateController } from '../../app/create/plate-controller'
 
 // @platejs/math imports KaTeX's stylesheet, which Node cannot load; no test here needs math.
@@ -30,13 +39,14 @@ vi.mock('@platejs/math/react', () => ({
 }))
 
 let previews: ReturnType<typeof stubPreviews>
+const held: { editor: PlateEditor | null } = { editor: null }
 beforeEach(() => {
   previews = stubPreviews()
+  held.editor = null
 })
 afterEach(() => previews.restore())
 
 const p = (text: string) => ({ type: 'p', children: [{ text }] })
-const held: { editor: PlateEditor | null } = { editor: null }
 
 /** The editor as /create mounts it: its edits reach the draft */
 function Article() {
@@ -124,8 +134,8 @@ test('a pasted file uploads in place; removing its node cancels it; undo shows i
 
   act(() => editor().undo())
 
-  const status = await screen.findByText('Upload canceled.')
-  expect(status.getAttribute('role')).toBe('status')
+  const status = await screen.findByText('Upload canceled.', { selector: 'p:not([role])' })
+  expect(announcements()).toContain('Image: Upload canceled.')
   const frame = status.closest<HTMLElement>('[data-slate-node="element"]')!
   expect(within(frame).getByRole('button', { name: 'Retry image' })).toBeTruthy()
   // A canceled upload's preview is gone: the frame stays, empty.
@@ -150,4 +160,162 @@ test('a pasted fragment keeps the reference and never loads the address it carri
   )
   expect(document.body.innerHTML).not.toMatch(/elsewhere\.test/)
   expect(readDraft(screen.getByTestId('draft')).body).not.toMatch(/elsewhere\.test/)
+})
+
+/** Pastes one image file at the end of the first paragraph, once the editor is there */
+async function pasteImage() {
+  await waitFor(() => expect(held.editor).not.toBeNull())
+  act(() => {
+    editor().tf.select({ path: [0, 0], offset: 2 })
+    editor().tf.insertData({
+      types: ['Files'],
+      files: [imageFile()] as unknown as FileList,
+      getData: () => '',
+    } as unknown as DataTransfer)
+  })
+}
+
+const refusal = (reason: string, status = 422) =>
+  new UploadCallError({ kind: 'refused', reason, status })
+
+const bodyNow = () => readDraft(screen.getByTestId('draft')).body
+
+describe('a file refused for good stays refused, whatever leaves and returns', () => {
+  async function refusedImage() {
+    const uploads = renderArticle([p('Hi')] as Value)
+    await pasteImage()
+    await waitFor(() => expect(uploads.calls.put).toHaveBeenCalledTimes(1))
+    act(() => uploads.finishPut(1))
+    act(() => uploads.refuse(1, refusal('asset-too-many-pixels')))
+    await screen.findByText(/pixels/, { selector: 'p:not([role])' })
+    expect(screen.queryByRole('button', { name: 'Retry image' })).toBeNull()
+    return uploads
+  }
+
+  test('Remove, then Undo: the failure is back, with Remove and no Retry', async () => {
+    const uploads = await refusedImage()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove image' }))
+    await waitFor(() => expect(bodyNow()).not.toMatch(/uploadId/))
+
+    act(() => editor().undo())
+
+    await screen.findByText(/pixels/, { selector: 'p:not([role])' })
+    expect(screen.queryByText('Upload canceled.')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Retry image' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Remove image' })).toBeTruthy()
+    expect(uploads.calls.confirm).toHaveBeenCalledTimes(1)
+  })
+
+  test('cut, then paste: the failure is back, with no Retry', async () => {
+    const uploads = await refusedImage()
+    const node = editor().children.find((child) => child.type === 'img')!
+    act(() => editor().tf.removeNodes({ at: [editor().children.indexOf(node)] }))
+    await waitFor(() => expect(bodyNow()).not.toMatch(/uploadId/))
+
+    act(() => {
+      editor().tf.select({ path: [0, 0], offset: 2 })
+      editor().tf.insertFragment([node] as Value)
+    })
+
+    await screen.findByText(/pixels/, { selector: 'p:not([role])' })
+    expect(screen.queryByRole('button', { name: 'Retry image' })).toBeNull()
+    expect(uploads.calls.confirm).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a ready image lets its preview go', () => {
+  async function readyImage() {
+    const uploads = renderArticle([p('Hi')] as Value)
+    await pasteImage()
+    await waitFor(() => expect(uploads.calls.put).toHaveBeenCalledTimes(1))
+    act(() => uploads.finishPut(1))
+    act(() => uploads.confirm(1))
+    await waitFor(() =>
+      expect(document.querySelector('img')?.getAttribute('src')).toBe(storedImage('asset-1').url),
+    )
+    expect(previews.live()).toBe(1)
+  }
+
+  test('when its stored image draws', async () => {
+    await readyImage()
+    fireEvent.load(document.querySelector('img')!)
+    expect(previews.live()).toBe(0)
+  })
+
+  test('when its stored image fails to load', async () => {
+    await readyImage()
+    fireEvent.error(document.querySelector('img')!)
+    expect(previews.live()).toBe(0)
+  })
+
+  test('when it is removed before it drew', async () => {
+    await readyImage()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove image' }))
+    await waitFor(() => expect(bodyNow()).not.toMatch(/uploadId/))
+    expect(previews.live()).toBe(0)
+  })
+})
+
+test('Retry keeps focus with the image, on its Remove', async () => {
+  const uploads = renderArticle([p('Hi')] as Value)
+  await pasteImage()
+  await waitFor(() => expect(uploads.calls.put).toHaveBeenCalledTimes(1))
+  act(() => uploads.finishPut(1))
+  act(() => uploads.refuse(1, refusal('storage-unavailable', 503)))
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry image' }))
+
+  expect(document.activeElement?.getAttribute('aria-label')).toBe('Remove image')
+})
+
+test("a paste's note is said, then clears after a few seconds", async () => {
+  renderArticle([p('Hi')] as Value)
+  await waitFor(() => expect(held.editor).not.toBeNull())
+  vi.useFakeTimers()
+  try {
+    act(() => {
+      editor().tf.select({ path: [0, 0], offset: 2 })
+      editor().tf.insertData({
+        types: ['text/html', 'text/plain'],
+        files: [] as unknown as FileList,
+        getData: (type: string) =>
+          type === 'text/html' ? '<p>Look <img src="https://elsewhere.test/a.png"></p>' : 'Look',
+      } as unknown as DataTransfer)
+    })
+    const note = "Images from links can't be added. Upload the file instead."
+    expect(screen.getByText(note, { selector: 'p:not([role])' })).toBeTruthy()
+    expect(announcements()).toContain(note)
+
+    act(() => {
+      vi.advanceTimersByTime(PASTE_NOTE_MS)
+    })
+
+    expect(screen.queryByText(note, { selector: 'p:not([role])' })).toBeNull()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('the same image twice in a run is drawn twice, each with its own key', async () => {
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  const restoreSize = stubElementSize()
+  try {
+    renderArticle([
+      p('Hi'),
+      { type: 'img', assetId: 'A', children: [{ text: '' }] },
+      { type: 'img', assetId: 'A', children: [{ text: '' }] },
+    ] as Value)
+    await waitFor(() =>
+      expect(
+        [...document.querySelectorAll('img')].filter(
+          (img) => img.getAttribute('src') === storedImage('A').url,
+        ),
+      ).toHaveLength(2),
+    )
+    const keyWarnings = errors.mock.calls.filter((call) => String(call[0]).includes('same key'))
+    expect(keyWarnings).toEqual([])
+  } finally {
+    restoreSize()
+    errors.mockRestore()
+  }
 })

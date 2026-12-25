@@ -7,7 +7,13 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { UploadCallError } from '@/lib/uploads/session'
 
 import { EditorTestProvider, readDraft } from '../../../test/editor'
-import { controlledTransport, imageFile, storedImage, stubPreviews } from '../../../test/uploads'
+import {
+  announcements,
+  controlledTransport,
+  imageFile,
+  storedImage,
+  stubPreviews,
+} from '../../../test/uploads'
 import type { Draft } from './TextEditorProvider'
 import { CoverChip } from './cover-chip'
 
@@ -87,11 +93,13 @@ test('a refused file says why once, offers no Retry, and Remove clears it and ke
   choose()
   await waitFor(() => expect(uploads.calls.put).toHaveBeenCalledTimes(1))
   act(() => uploads.finishPut(1))
-  act(() => uploads.refuse(1, refused('asset-not-an-image')))
 
-  // Said in a polite live region, which appears once with the failure
-  const line = await screen.findByText(/isn't a JPEG, PNG/)
-  expect(line.getAttribute('role')).toBe('status')
+  // The chip's live region was there, empty, before the failure; the failure reaches it once.
+  expect(announcements()).toEqual([''])
+  act(() => uploads.refuse(1, refused('asset-not-an-image')))
+  const line = await screen.findByText(/isn't a JPEG, PNG/, { selector: 'span' })
+  expect(line.getAttribute('role')).toBeNull()
+  expect(announcements()).toEqual([expect.stringMatching(/^Cover: .*isn't a JPEG, PNG/)])
   expect(screen.queryByRole('button', { name: 'Retry cover' })).toBeNull()
 
   fireEvent.click(screen.getByRole('button', { name: 'Remove cover' }))
@@ -125,6 +133,8 @@ test('Retry after a failure that can pass sends the image again', async () => {
 
   fireEvent.click(await screen.findByRole('button', { name: 'Retry cover' }))
 
+  // The Retry button goes with the failure; focus stays with the cover.
+  expect(document.activeElement?.getAttribute('aria-label')).toBe('Remove cover')
   await waitFor(() => expect(uploads.calls.confirm).toHaveBeenCalledTimes(2))
 })
 
@@ -166,5 +176,47 @@ test('the preview is released once the uploaded image has drawn', async () => {
     expect(document.querySelector('img')?.getAttribute('src')).toContain('images.test'),
   )
   fireEvent.load(document.querySelector('img')!)
+  expect(previews.live()).toBe(0)
+})
+
+/** Brings a cover upload to ready, its stored image not drawn yet */
+async function readyCover(uploads: ReturnType<typeof controlledTransport>, n: number) {
+  await waitFor(() => expect(uploads.calls.put).toHaveBeenCalledTimes(n))
+  act(() => uploads.finishPut(n))
+  act(() => uploads.confirm(n))
+  await waitFor(() =>
+    expect(document.querySelector('img')?.getAttribute('src')).toBe(
+      `https://images.test/i/asset-${n}.webp`,
+    ),
+  )
+}
+
+test('a ready cover replaced before its image drew releases its preview', async () => {
+  const uploads = renderChip()
+  choose()
+  await readyCover(uploads, 1)
+  expect(previews.live()).toBe(1)
+
+  choose()
+  await waitFor(() => expect(uploads.calls.put).toHaveBeenCalledTimes(2))
+  // Only the new upload's preview is left.
+  expect(previews.live()).toBe(1)
+  expect(draftNow().cover).toMatchObject({ replaces: 'asset-1' })
+})
+
+test('a ready cover removed before its image drew releases its preview', async () => {
+  const uploads = renderChip()
+  choose()
+  await readyCover(uploads, 1)
+  fireEvent.click(screen.getByRole('button', { name: 'Remove cover' }))
+  expect(draftNow().cover).toBeNull()
+  expect(previews.live()).toBe(0)
+})
+
+test('a stored cover image that fails to load releases its preview', async () => {
+  const uploads = renderChip()
+  choose()
+  await readyCover(uploads, 1)
+  fireEvent.error(document.querySelector('img')!)
   expect(previews.live()).toBe(0)
 })

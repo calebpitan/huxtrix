@@ -1,5 +1,7 @@
 import type { ImageListing, ImageRef, SessionImages } from '@/lib/uploads/images'
 
+import { type LiveImages, liveImages } from './live-images'
+
 /**
  * The drafts the create routes hold in memory, one session per draft. No React here: the provider
  * owns one store for as long as the create layout stays mounted, and each route's `DraftScope`
@@ -200,7 +202,7 @@ export class DraftSession {
   private mounted = 0
   private everCommitted = false
   private listing: ImageListing | null
-  private sessionImages: SessionImages | null = null
+  private liveImages: LiveImages | null = null
   private readonly imagesFactory: SessionImagesFactory | undefined
 
   /**
@@ -221,18 +223,21 @@ export class DraftSession {
   }
 
   /**
-   * The draft's images: every image this session draws or uploads resolves here. Built on first
-   * use, and again after {@link disposeImages}. `null` when the store was given no factory.
+   * The draft's images: every image this session draws or uploads resolves here. One object for
+   * the session's life, whose images are built on first use and again after {@link disposeImages},
+   * so a surface that kept it never holds disposed ones. `null` when the store was given no factory.
    */
   get images(): SessionImages | null {
-    if (!this.sessionImages && this.imagesFactory) {
-      this.sessionImages = this.imagesFactory({
+    const factory = this.imagesFactory
+    if (!factory) return null
+    this.liveImages ??= liveImages(() =>
+      factory({
         session: this,
         listing: this.listing,
         onBodyChanged: () => this.set({ readyImages: this.snapshot.readyImages + 1 }),
-      })
-    }
-    return this.sessionImages
+      }),
+    )
+    return this.liveImages
   }
 
   /**
@@ -240,8 +245,7 @@ export class DraftSession {
    * create layout when it unmounts, the drafts list when a draft is deleted.
    */
   readonly disposeImages = () => {
-    this.sessionImages?.dispose()
-    this.sessionImages = null
+    this.liveImages?.end()
   }
 
   readonly subscribe = (listener: () => void) => {
@@ -304,7 +308,7 @@ export class DraftSession {
     this.snapshot = snapshotFrom(this.snapshot.draftId, copy)
     this.draftRef.current = this.snapshot.draft
     this.listing = listingOf(copy)
-    this.sessionImages?.setListing(this.listing)
+    this.liveImages?.setListing(this.listing)
   }
 
   private set(partial: Partial<DraftSessionSnapshot>) {

@@ -242,6 +242,12 @@ An image goes through `checking`, `waiting-for-draft`, `queued`, `uploading` (wi
 retryable failure, a canceled upload (an undo brings the node back canceled, and Retry starts it
 again), and the draft stops that the table below marks.
 
+`cancel(uploadId)` is called when nothing shows the upload any more. One in flight, waiting, or
+failed with a Retry stops, frees its slot, and becomes `canceled`. A ready one keeps its asset and a
+failure that cannot be retried stays that failure, so a refused file that comes back by undo or
+paste shows why it was refused, with Remove and no Retry, and never asks the server again. Both
+release their preview.
+
 - **Checks first.** The size against `MAX_UPLOAD_BYTES` and the type from the first `SNIFF_BYTES`,
   both from `@hux/content`. The sniffed type is what `createUpload` declares. Nothing is sent for a
   file that fails them.
@@ -382,20 +388,35 @@ belongs to the session it was added in, and lands there even while another draft
 the preview made in this tab while it uploads; a node's or a pasted fragment's own `url` never is.
 [`ImageStatus`](../../apps/www/src/components/images/ImageStatus.tsx) draws the rest over the frame:
 
-| State                     | Shows                                                               |
-| ------------------------- | ------------------------------------------------------------------- |
-| queued                    | "Waiting to upload…"                                                |
-| uploading                 | a `progressbar` named "Uploading <name>", with its value            |
-| processing                | a `progressbar` named "Processing <name>", no value, "Processing…"  |
-| waiting for the draft     | the wait's line in a polite `status`, Retry when the wait offers it |
-| failed                    | the failure's line in a polite `status`, Retry when it is retryable |
-| canceled                  | "Upload canceled.", Retry                                           |
-| missing, unknown, foreign | their line; Remove is offered for all but `unknown`                 |
+| State                     | Shows                                                              |
+| ------------------------- | ------------------------------------------------------------------ |
+| queued                    | "Waiting to upload…"                                               |
+| uploading                 | a `progressbar` named "Uploading <name>", with its value           |
+| processing                | a `progressbar` named "Processing <name>", no value, "Processing…" |
+| waiting for the draft     | the wait's line, Retry when the wait offers it                     |
+| failed                    | the failure's line, Retry when it is retryable                     |
+| canceled                  | "Upload canceled.", Retry                                          |
+| missing, unknown, foreign | their line; Remove is offered for all but `unknown`                |
 
 `<name>` is "cover" or "image N", so every bar and button says which image. The bar while processing
-pulses only when the reader allows motion (`motion-safe`). A failure's line appears once, when the
-upload fails, so a screen reader hears it once. Once a ready image has drawn (`load`), its preview
-is released.
+pulses only when the reader allows motion (`motion-safe`). The lines are plain text. Each surface
+(the cover chip, the publish cover field, the gallery, the article) has one
+[`ImageAnnouncer`](../../apps/www/src/components/images/ImageAnnouncer.tsx): a polite live region
+mounted empty with the surface, which receives each message once, as it happens ("Cover: …", "Image
+2: …"): a failure, a wait the author can act on, a cancel, and the surface's own note (the gallery's
+overflow, a paste's note, the publish field's one-cover note). What an image showed when the surface
+mounted is not said again. Retry moves focus to that image's Remove (the chip's, the field's, the
+tile's, the article frame's) before its button goes.
+
+**Previews.** Every preview the session makes is released: when the stored image has drawn (`load`)
+or failed to (`error`); when nothing shows the upload any more (Remove, a replaced cover, a cut);
+and when the session goes.
+
+**One session object.** A draft session hands every surface one `SessionImages` for its life
+([`live-images.ts`](../../apps/www/src/compositions/editor/live-images.ts)). The layout's unmount
+ends the uploads behind it; its next use builds new ones. React's strict mode, on under `next dev`,
+runs that unmount between its two mounts, and a scope that kept what it read would otherwise hand
+out disposed images until something else rendered it.
 
 **The cover and the gallery.** `Draft.cover` is `{ assetId }`, `{ uploadId, replaces }` or null, and
 `Draft.media` a list of `ImageRef`; a loaded draft's stored ids arrive as `{ assetId }`. The rules,
@@ -417,7 +438,9 @@ focus to the next tile's Remove. Every picker's `accept` is `IMAGE_ACCEPT`, buil
 `IMAGE_TYPES`.
 
 **The body's images.** An article's image node holds `{ assetId }` or `{ uploadId }` and nothing
-else. Every way in (the pickers, a drop, a paste of files) calls `insertImageUploads`, which starts
+else. Nothing on this branch saves the body yet: part B projects it for `draft.save`, keeping a
+ready upload as its asset and leaving out an `uploadId` that is not ready and a node with only a
+`url`. Every way in (the pickers, a drop, a paste of files) calls `insertImageUploads`, which starts
 one upload per file; a pasted fragment keeps a reference only when `dropsOnPaste` lets it, and never
 its `url`. The article editor cancels an upload once no node shows it, on any edit. See
 [Article editor](article-editor.md).

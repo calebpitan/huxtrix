@@ -10,7 +10,7 @@ import { ParagraphPlugin, Plate, createPlatePlugin, usePlateEditor } from 'plate
 import { LinkKit } from '@/components/editor/plugins/link-kit'
 import { CodeLeaf } from '@/components/ui/code-node'
 import { ParagraphElement } from '@/components/ui/paragraph-node'
-import { useDraftEditorId, useTextEditor } from '@/compositions/editor'
+import { useDraftEditorId, useTextEditor } from '@/compositions/editor/TextEditorProvider'
 
 import {
   flattenPostFragment,

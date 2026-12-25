@@ -17,13 +17,14 @@ interface ImageGridCellProps {
   label: string
   /** Drawn over the cell: the image's upload state */
   overlay?: ReactNode
-  onLoad?: (index: number) => void
+  /** The image has drawn, or failed to: a preview it replaced can go */
+  onSettled?: (index: number) => void
   size: number
   dragging: boolean
   dropTarget: boolean
   onOpen: (index: number) => void
   onRemove?: (index: number) => void
-  onDragStart?: (event: DragEvent<HTMLButtonElement>, index: number) => void
+  onDragStart?: (event: DragEvent<HTMLElement>, index: number) => void
   onDragOver?: (event: DragEvent<HTMLDivElement>, index: number) => void
   onDrop?: (event: DragEvent<HTMLDivElement>, index: number) => void
   onDragEnd?: () => void
@@ -34,7 +35,7 @@ export function ImageGridCell({
   url,
   label,
   overlay,
-  onLoad,
+  onSettled,
   size,
   dragging,
   dropTarget,
@@ -59,28 +60,39 @@ export function ImageGridCell({
       onDragOver={onDragOver && ((event) => onDragOver(event, index))}
       onDrop={onDrop && ((event) => onDrop(event, index))}
     >
-      <button
-        type="button"
-        draggable={!!onDragStart}
-        className="focus-visible:ring-ring relative size-full min-h-0 min-w-0 overflow-hidden border-0 bg-transparent p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset"
-        aria-label={label}
-        onMouseDown={onDragStart ? undefined : (event) => event.preventDefault()}
-        onDragStart={onDragStart && ((event) => onDragStart(event, index))}
-        onDragEnd={onDragEnd}
-        onClick={url === null ? undefined : () => onOpen(index)}
-      >
-        {url === null ? null : (
-          // Previews and the image host: next/image does not render a preview.
-          // eslint-disable-next-line @next/next/no-img-element
+      {url === null ? (
+        // Nothing to open: the cell is not a control, but it still moves with the run.
+        <div
+          role="img"
+          aria-label={label}
+          draggable={!!onDragStart}
+          className="relative size-full"
+          onDragStart={onDragStart && ((event) => onDragStart(event, index))}
+          onDragEnd={onDragEnd}
+        />
+      ) : (
+        <button
+          type="button"
+          draggable={!!onDragStart}
+          className="focus-visible:ring-ring relative size-full min-h-0 min-w-0 overflow-hidden border-0 bg-transparent p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset"
+          aria-label={label}
+          onMouseDown={onDragStart ? undefined : (event) => event.preventDefault()}
+          onDragStart={onDragStart && ((event) => onDragStart(event, index))}
+          onDragEnd={onDragEnd}
+          onClick={() => onOpen(index)}
+        >
+          {/* Previews and the image host: next/image does not render a preview. */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={url}
             alt=""
             draggable={false}
             className="absolute inset-0 h-full w-full object-cover"
-            onLoad={onLoad && (() => onLoad(index))}
+            onLoad={onSettled && (() => onSettled(index))}
+            onError={onSettled && (() => onSettled(index))}
           />
-        )}
-      </button>
+        </button>
+      )}
       {overlay}
       {onRemove && (
         <Button

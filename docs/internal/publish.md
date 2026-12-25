@@ -59,8 +59,10 @@ The form, top to bottom:
   [`ImageStatus`](../../apps/www/src/components/images/ImageStatus.tsx) over it: the progress bar,
   "Processing…", or why it failed with Retry. Replace keeps the cover a save writes until the new
   one is ready, and Remove on a replacement that never finished brings the earlier cover back.
-  Remove moves focus to Browse files. A draft whose body could not be opened shows no Browse files
-  and ignores a drop.
+  Remove moves focus to Browse files, Retry to Remove. A drop of several images uses the first and
+  says "A post has one cover. N other images weren't used." The field's live region says that and
+  the cover's failures once. A draft whose body could not be opened shows no Browse files and
+  ignores a drop.
 - [`tags-field.tsx`](../../apps/www/src/app/create/publish/tags-field.tsx) is a combobox. Chips sit
   in the field, and each has a remove button. Every tag goes through `normalizeTag` from
   `@hux/content`, so a chip holds the normalized value. Typing asks `tag.suggest` through

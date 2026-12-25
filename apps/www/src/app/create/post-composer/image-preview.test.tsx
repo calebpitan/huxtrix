@@ -2,12 +2,18 @@
 import { MEDIA_LIMIT } from '@hux/content'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
-import { afterEach, beforeEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 
 import { UploadCallError } from '@/lib/uploads/session'
 
 import { EditorTestProvider, readDraft } from '../../../../test/editor'
-import { controlledTransport, imageFile, storedImage, stubPreviews } from '../../../../test/uploads'
+import {
+  announcements,
+  controlledTransport,
+  imageFile,
+  storedImage,
+  stubPreviews,
+} from '../../../../test/uploads'
 import { PostImageButton } from './image-button'
 import { PostImagePreview } from './image-preview'
 
@@ -92,11 +98,68 @@ test(`past ${MEDIA_LIMIT} images, the rest are not added, and the note says how 
   renderGallery()
   pick(MEDIA_LIMIT + 2)
   expect(draftNow().media).toHaveLength(MEDIA_LIMIT)
-  expect(
-    screen.getByText(`A post holds up to ${MEDIA_LIMIT} images. 2 weren't added.`),
-  ).toBeTruthy()
+  const note = `A post holds up to ${MEDIA_LIMIT} images. 2 weren't added.`
+  expect(screen.getByText(note, { selector: 'span' })).toBeTruthy()
+  expect(announcements()).toContain(note)
   expect(screen.getByRole('button', { name: 'Image limit reached' })).toHaveProperty(
     'disabled',
     true,
   )
+})
+
+/** One picked image brought to ready; its stored image has not drawn yet */
+async function readyImage(uploads: ReturnType<typeof controlledTransport>) {
+  pick(1)
+  await waitFor(() => expect(uploads.calls.put).toHaveBeenCalledTimes(1))
+  act(() => uploads.finishPut(1))
+  act(() => uploads.confirm(1))
+  await waitFor(() =>
+    expect(document.querySelector('img')?.getAttribute('src')).toBe(
+      'https://images.test/i/asset-1.webp',
+    ),
+  )
+  expect(previews.live()).toBe(1)
+}
+
+describe('a ready image lets its preview go', () => {
+  test('when its stored image draws', async () => {
+    const uploads = renderGallery()
+    await readyImage(uploads)
+    fireEvent.load(document.querySelector('img')!)
+    expect(previews.live()).toBe(0)
+  })
+
+  test('when its stored image fails to load', async () => {
+    const uploads = renderGallery()
+    await readyImage(uploads)
+    fireEvent.error(document.querySelector('img')!)
+    expect(previews.live()).toBe(0)
+  })
+
+  test('when it is removed before it drew', async () => {
+    const uploads = renderGallery()
+    await readyImage(uploads)
+    fireEvent.click(screen.getByRole('button', { name: 'Remove image 1' }))
+    expect(draftNow().media).toEqual([])
+    expect(previews.live()).toBe(0)
+  })
+})
+
+test('Retry keeps focus with the image, on its Remove', async () => {
+  const uploads = renderGallery([{ assetId: 'A' }])
+  pick(1)
+  await waitFor(() => expect(uploads.calls.put).toHaveBeenCalledTimes(1))
+  act(() => uploads.finishPut(1))
+  act(() =>
+    uploads.refuse(
+      1,
+      new UploadCallError({ kind: 'refused', reason: 'storage-unavailable', status: 503 }),
+    ),
+  )
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry image 2' }))
+
+  // The Retry button goes with the failure; focus stays with the image.
+  expect(document.activeElement?.getAttribute('aria-label')).toBe('Remove image 2')
+  await waitFor(() => expect(uploads.calls.confirm).toHaveBeenCalledTimes(2))
 })

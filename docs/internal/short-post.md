@@ -47,9 +47,9 @@ existing floating link editor. Both use `Button`.
 picked file and appends its `{ uploadId }` to `draft.media`, up to `MEDIA_LIMIT` (10). The file
 input takes several images at once, in picker order, and offers only the types the server takes. A
 file that is not an image is still added and fails at the browser's check, with Remove. Files past
-10 are not uploaded, and a polite note says how many. Images still uploading, and failed ones not
-removed, count toward the 10. At 10 the button is disabled. A draft whose body could not be opened
-shows no button.
+10 are not uploaded, and a note says how many; the gallery's live region says it, and each image's
+failure, once. Images still uploading, and failed ones not removed, count toward the 10. At 10 the
+button is disabled. A draft whose body could not be opened shows no button.
 [`image-preview.tsx`](../../apps/www/src/app/create/post-composer/image-preview.tsx) shows them
 through [`PostMediaGallery`](../../apps/www/src/compositions/card/PostMediaGallery.tsx). One image
 is full width at 4:3. Two to four sit in a two-column grid of squares. Five or more scroll sideways:
@@ -57,8 +57,8 @@ each slide is about three quarters of the width, at 4:3, and snaps to its start.
 preview, then the stored image, with
 [`ImageStatus`](../../apps/www/src/components/images/ImageStatus.tsx) over it ("image N" in its bar
 and buttons). While editing, each image has a "Remove image N" control: it cancels the upload the
-gallery no longer shows and moves focus to the next Remove. See
-[Image uploads](uploads.md#the-editors-uploads).
+gallery no longer shows and moves focus to the next Remove. Retry moves focus to that image's
+Remove. See [Image uploads](uploads.md#the-editors-uploads).
 
 [`turn-into-article.tsx`](../../apps/www/src/app/create/post-composer/turn-into-article.tsx) sets
 `type` to `article` and sets `body` to every node of the body, then one image node per gallery

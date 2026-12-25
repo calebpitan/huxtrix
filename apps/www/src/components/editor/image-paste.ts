@@ -43,10 +43,23 @@ export function keepableFragment(
   return { fragment: walk(fragment), dropped }
 }
 
-/** Pasted HTML without its images: their text stays, an `<img>` is never turned into a node */
+/**
+ * Every element that draws an image from an address: `<img>` (the parser makes `<image>` one too),
+ * a `<picture>` and its `<source>`s, SVG's `<image>`, and an image button
+ */
+const IMAGE_ELEMENTS = 'img, image, picture, source, input[type="image" i]'
+
+/**
+ * Pasted HTML without its images: their text stays, and no image element is left to become a
+ * node. Read by the browser's own parser, in a document that loads nothing, so an attribute that
+ * holds `>` or a tag the parser renames cannot slip past.
+ */
 export function htmlWithoutImages(html: string): { html: string; removed: boolean } {
-  const stripped = html.replace(/<img\b[^>]*>/gi, '')
-  return { html: stripped, removed: stripped !== html }
+  const document = new DOMParser().parseFromString(html, 'text/html')
+  const found = document.querySelectorAll(IMAGE_ELEMENTS)
+  if (found.length === 0) return { html, removed: false }
+  for (const element of found) element.remove()
+  return { html: document.documentElement.outerHTML, removed: true }
 }
 
 /**

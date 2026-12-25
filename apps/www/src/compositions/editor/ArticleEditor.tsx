@@ -1,13 +1,21 @@
 'use client'
 
-import { ChangeEvent, ComponentProps, useCallback, useEffect, useMemo, useRef } from 'react'
+import {
+  ChangeEvent,
+  ComponentProps,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 
 import { SUBTITLE_MAX_LENGTH, TITLE_MAX_LENGTH } from '@hux/content'
 
 import { TrailingBlockPlugin, Value } from 'platejs'
 import { Plate, TPlateEditor, usePlateEditor } from 'platejs/react'
 
-import { ImagePasteNote } from '@/components/editor/ImagePasteNote'
+import { ArticleImageNotes } from '@/components/editor/ArticleImageNotes'
 import { cancelUploadsLeft, uploadIdsIn } from '@/components/editor/image-uploads-in'
 import { AutoformatKit } from '@/components/editor/plugins/autoformat-classic-kit'
 import { BasicNodesKit } from '@/components/editor/plugins/basic-nodes-kit'
@@ -98,6 +106,8 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
   // The uploads the document shows: one that leaves it, by any edit, is canceled.
   const shownUploadsRef = useRef<Set<string> | null>(null)
   shownUploadsRef.current ??= uploadIdsIn(value)
+  // The same, for the announcer: set only when the uploads shown change, not on every keystroke.
+  const [bodyUploads, setBodyUploads] = useState<readonly string[]>(() => [...uploadIdsIn(value)])
 
   const handleChange = useCallback<NonNullable<ComponentProps<typeof Plate>['onChange']>>(
     ({ value }) => {
@@ -105,6 +115,7 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
       if (imageSession.images && shownUploadsRef.current) {
         cancelUploadsLeft(shownUploadsRef.current, shown, imageSession.images)
       }
+      if (!sameIds(shownUploadsRef.current, shown)) setBodyUploads([...shown])
       shownUploadsRef.current = shown
       onChange?.(serializePlateBody(value))
     },
@@ -188,10 +199,16 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
               }
               data-editor-root={true}
             />
-            <ImagePasteNote />
+            <ArticleImageNotes uploads={bodyUploads} />
           </div>
         </EditorContainer>
       </Plate>
     </div>
   )
+}
+
+function sameIds(a: ReadonlySet<string> | null, b: ReadonlySet<string>): boolean {
+  if (a?.size !== b.size) return false
+  for (const id of a) if (!b.has(id)) return false
+  return true
 }

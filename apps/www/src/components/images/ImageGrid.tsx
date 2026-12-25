@@ -19,7 +19,8 @@ interface ImageGridProps {
   alt: string
   /** Drawn over a cell: its image's upload state */
   overlay?: (index: number) => ReactNode
-  onImageLoad?: (index: number) => void
+  /** An image has drawn, or failed to: a preview it replaced can go */
+  onImageSettled?: (index: number) => void
   /** Whether a cell offers Remove; every cell does when left out */
   removable?: (index: number) => boolean
   onRemove?: (index: number) => void
@@ -46,7 +47,7 @@ export function ImageGrid({
   keys: givenKeys,
   alt,
   overlay,
-  onImageLoad,
+  onImageSettled,
   removable,
   onRemove,
   onAdd,
@@ -92,7 +93,7 @@ export function ImageGrid({
     setIndex(urls.slice(0, cell).filter((url) => url !== null).length)
   }
 
-  const handleDragStart = (event: DragEvent<HTMLButtonElement>, cell: number) => {
+  const handleDragStart = (event: DragEvent<HTMLElement>, cell: number) => {
     event.stopPropagation()
     event.dataTransfer.effectAllowed = 'move'
     event.dataTransfer.setData('text/plain', String(cell))
@@ -154,7 +155,7 @@ export function ImageGrid({
                 url={url}
                 label={alt ? `${alt} ${cell + 1}` : `Image ${cell + 1}`}
                 overlay={overlay?.(cell)}
-                onLoad={onImageLoad}
+                onSettled={onImageSettled}
                 size={layout.cell}
                 dragging={dragging === cell}
                 dropTarget={over === cell && dragging !== null && dragging !== cell}

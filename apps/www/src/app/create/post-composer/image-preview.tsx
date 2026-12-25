@@ -38,9 +38,18 @@ export function PostImagePreview() {
     focusAfterRemove(containerRef.current, index)
   }
 
-  const handleRetry = (uploadId: string) => images?.retry(uploadId)
+  // Retry goes as the state leaves failed: focus stays with that image, on its Remove.
+  const handleRetry = (uploadId: string) => {
+    const index = draftRef.current.media.findIndex(
+      (ref) => 'uploadId' in ref && ref.uploadId === uploadId,
+    )
+    containerRef.current
+      ?.querySelector<HTMLButtonElement>(`[aria-label="Remove image ${index + 1}"]`)
+      ?.focus()
+    images?.retry(uploadId)
+  }
 
-  const handleImageLoad = (index: number) => {
+  const handleReleasePreview = (index: number) => {
     const view = views[index]
     if (view?.phase === 'upload') images?.imageLoaded(view.uploadId)
   }
@@ -51,7 +60,7 @@ export function PostImagePreview() {
         urls={views.map(srcOf)}
         keys={keys}
         alt=""
-        onImageLoad={handleImageLoad}
+        onImageSettled={handleReleasePreview}
         overlay={(index) => {
           const view = views[index]
           if (!view) return null

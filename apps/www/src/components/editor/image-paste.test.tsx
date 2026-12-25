@@ -12,7 +12,8 @@ import { cancelUploadsLeft, uploadIdsIn } from './image-uploads-in'
 import { DndKit } from './plugins/dnd-kit'
 import { ImageKit } from './plugins/image-kit'
 import { ImageSessionPlugin } from './plugins/image-session-kit'
-import { PASTE_NOTES } from './image-paste'
+import { insertImagesAfter } from './image-edit'
+import { PASTE_NOTES, htmlWithoutImages } from './image-paste'
 
 const add = vi.fn<SessionImages['add']>()
 const cancel = vi.fn<SessionImages['cancel']>()
@@ -155,4 +156,75 @@ test('an upload whose last node leaves the document is canceled; one still shown
   cancelUploadsLeft(before, after, session)
 
   expect(cancel.mock.calls).toEqual([['u1']])
+})
+
+test('an upload inside a list item or a quote counts as shown, and is canceled when it leaves', () => {
+  const session = fakeImages()
+  const nested = (uploadId: string, wrapper: 'ul' | 'blockquote') =>
+    wrapper === 'ul'
+      ? {
+          type: 'ul',
+          children: [{ type: 'li', children: [{ type: 'img', uploadId, children: [{ text: '' }] }] }],
+        }
+      : { type: 'blockquote', children: [{ type: 'img', uploadId, children: [{ text: '' }] }] }
+  const before = uploadIdsIn([nested('in-list', 'ul'), nested('in-quote', 'blockquote')])
+  expect([...before]).toEqual(['in-list', 'in-quote'])
+
+  cancelUploadsLeft(before, uploadIdsIn([nested('in-quote', 'blockquote')]), session)
+
+  expect(cancel.mock.calls).toEqual([['in-list']])
+})
+
+test("the frame's Add puts the picked files right after the run, in picker order", () => {
+  const editor = createPlateEditor({
+    plugins: [...ImageKit],
+    value: [
+      p('one'),
+      { type: 'img', assetId: 'A', children: [{ text: '' }] },
+      p('two'),
+    ] as Value,
+  })
+  editor.setOption(ImageSessionPlugin, 'session', { images: fakeImages(), canAdd: true })
+
+  insertImagesAfter(editor, [1], [photo(), photo(), photo()])
+
+  expect(editor.children.map((node) => node.uploadId ?? node.assetId ?? node.type)).toEqual([
+    'p',
+    'A',
+    'up-1',
+    'up-2',
+    'up-3',
+    'p',
+  ])
+})
+
+describe('pasted HTML loses every image element, read by the parser', () => {
+  test.for([
+    ['an attribute holding >', '<p>a<img alt=">" src="https://evil.test/11.png">b</p>'],
+    ['an <image> tag', '<p>a<image src="https://evil.test/12.png">b</p>'],
+    ['a picture and its sources', '<p>a<picture><source srcset="https://evil.test/13.webp"><img src="https://evil.test/13.png"></picture>b</p>'],
+    ['srcset', '<p>a<img srcset="https://evil.test/14.png 2x">b</p>'],
+    ['an SVG image', '<p>a<svg><image href="https://evil.test/15.png"></image></svg>b</p>'],
+    ['an image button', '<p>a<input type="image" src="https://evil.test/16.png">b</p>'],
+  ] as const)('%s', ([, html]) => {
+    const result = htmlWithoutImages(html)
+    expect(result.removed).toBe(true)
+    expect(result.html).not.toMatch(/evil\.test/)
+    expect(new DOMParser().parseFromString(result.html, 'text/html').body.textContent).toBe('ab')
+  })
+
+  test('HTML with no image is passed on as it came', () => {
+    const html = '<p>Look <a href="https://example.test">here</a></p>'
+    expect(htmlWithoutImages(html)).toEqual({ html, removed: false })
+  })
+
+  test('an <image> tag gets the note for links, not the one for other drafts', () => {
+    const editor = editorWith()
+    editor.tf.insertData(
+      transfer({ 'text/html': '<p>Look <image src="https://evil.test/12.png"> here</p>' }),
+    )
+    expect(images(editor.children)).toEqual([])
+    expect(editor.getOption(ImageSessionPlugin, 'note')).toBe(PASTE_NOTES.linked)
+    expect(JSON.stringify(editor.children)).not.toMatch(/evil\.test/)
+  })
 })

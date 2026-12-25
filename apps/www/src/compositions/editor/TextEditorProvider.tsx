@@ -159,8 +159,8 @@ export function TextEditorProvider({
     }
   })
 
-  // Uploads end with the layout: every PUT is aborted and every preview released. A session used
-  // again after this (strict mode mounts twice) builds new images.
+  // Uploads end with the layout: every PUT is aborted and every preview released. The images a
+  // scope handed out stay usable: their next use (strict mode mounts twice) builds new ones.
   useEffect(() => () => value.store.dispose(), [value])
 
   return <TextEditorProviderContext value={value}>{children}</TextEditorProviderContext>

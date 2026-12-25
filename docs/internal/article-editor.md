@@ -85,7 +85,7 @@ and then its stored image, an empty frame for a missing, unknown, or canceled on
 [`ImageStatus`](../../apps/www/src/components/images/ImageStatus.tsx) over it (the states are in
 [Image uploads](uploads.md#the-editors-uploads)). A node with no reference, a stored node from
 before uploads with only a `url`, is never drawn from that `url`: it shows "This image isn't
-uploaded and won't be kept." with Remove, and a save leaves it out.
+uploaded and won't be kept." with Remove; part B leaves it out of the save.
 [`image-run.ts`](../../apps/www/src/components/editor/image-run.ts) walks immediate sibling `img`
 nodes. The first node in a run draws the frame. Each later node draws an empty `PlateElement` with
 no height, so the run is one frame and the nodes stay in the document. One picture uses
@@ -124,12 +124,13 @@ node. It does not ask for a URL. Every way in goes through the session:
   `PlaceholderPlugin`'s insert transform, from a plugin the editor never mounted, so every file drop
   threw a TypeError; it now calls `insertImageUploads` at the drop target.
 - **A paste of files** uploads them, as a pick does (`ImageSessionPlugin`'s `insertData`).
-- **Pasted HTML** keeps its text and loses its `<img>`: they are taken out before Plate reads the
-  HTML ([`image-paste.ts`](../../apps/www/src/components/editor/image-paste.ts)), and a polite
-  status under the writing
-  ([`ImagePasteNote`](../../apps/www/src/components/editor/ImagePasteNote.tsx), 8 s) reads "Images
-  from links can't be added. Upload the file instead." A pasted address is a link, never an image
-  (`disableEmbedInsert`).
+- **Pasted HTML** keeps its text and loses every image element: `htmlWithoutImages`
+  ([`image-paste.ts`](../../apps/www/src/components/editor/image-paste.ts)) reads it with
+  `DOMParser`, in a document that loads nothing, and removes `img` (the parser makes `<image>` one),
+  `picture`, `source`, SVG's `image`, and `input type="image"` before Plate reads it. A line under
+  the writing ([`ArticleImageNotes`](../../apps/www/src/components/editor/ArticleImageNotes.tsx), 8
+  s) reads "Images from links can't be added. Upload the file instead.", and the article's live
+  region says it once. A pasted address is a link, never an image (`disableEmbedInsert`).
 - **A pasted fragment** (from this or another editor) keeps each image node as its reference only:
   its `url` is dropped, so the editor never loads an address a node carries. A node the session
   drops on paste (`dropsOnPaste`: an upload of another tab or page load, an image the complete
@@ -138,11 +139,14 @@ node. It does not ask for a URL. Every way in goes through the session:
 
 [`image-uploads-in.ts`](../../apps/www/src/components/editor/image-uploads-in.ts) compares the
 `uploadId`s the document shows before and after each change: an upload no node shows any more, by
-Remove, cut, or any other edit, is canceled (a ready one is left alone). Undo brings the node back
-showing its upload's state then: a canceled upload shows "Upload canceled." with Retry. From `lg`,
-that writing is inset `px-28`. [`SpaceChip`](../../apps/www/src/compositions/editor/SpaceChip.tsx)
-and [`CoverChip`](../../apps/www/src/compositions/editor/cover-chip.tsx) render while editing.
-Preview hides them and keeps the title, subtitle, and body on that same left edge. The body is
+Remove, cut, or any other edit, is canceled (a ready one keeps its asset and lets its preview go).
+The walk goes into every element, so an image inside a list or a quote counts. Undo brings the node
+back showing its upload's state then: a canceled upload shows "Upload canceled." with Retry, and a
+file refused for good shows why, with Remove and no Retry. `ArticleImageNotes` holds the article's
+one live region, fed the uploads the body shows. From `lg`, that writing is inset `px-28`.
+[`SpaceChip`](../../apps/www/src/compositions/editor/SpaceChip.tsx) and
+[`CoverChip`](../../apps/www/src/compositions/editor/cover-chip.tsx) render while editing. Preview
+hides them and keeps the title, subtitle, and body on that same left edge. The body is
 [`PlainEditor`](../../apps/www/src/compositions/editor/PlainEditor.tsx) with `variant="none"`, so
 the editor's centering padding is not applied. `ps-6` stays on the editor as the gutter for the
 existing drag handle. From `lg` the editor shifts back by that same 24px so the text still lines up
@@ -263,8 +267,8 @@ non-empty. Routes under `/create` stay inside the draft, so `/create/publish` do
   dashed. The remove control stays a ghost icon button.
 - **The cover uploads.** Choosing a file starts an upload and stores `{ uploadId, replaces }` on
   `cover`. The chip shows the preview, then a line that is the progress bar ("Uploading cover"),
-  "Processing…", or the failure in a polite status with Retry when it can help. Remove moves focus
-  to the chip. The rules for replacing and removing are in
+  "Processing…", or the failure with Retry when it can help; the chip's live region says the failure
+  once. Remove moves focus to the chip, Retry to Remove. The rules for replacing and removing are in
   [Image uploads](uploads.md#the-editors-uploads). A draft whose body could not be opened shows no
   Add cover.
 - **An image node keeps the body.** `serializePlateBody` stores `''` only when the plain text is
@@ -277,10 +281,11 @@ non-empty. Routes under `/create` stay inside the draft, so `/create/publish` do
 - **No image comes from an address.** An image by address alone could point anywhere, change, or
   vanish, and the stored post would load it for every reader. So a pasted `<img>` keeps only its
   text, a pasted image node keeps only its reference, and a stored node with only a `url` is shown
-  as not uploaded and left out of the next save.
+  as not uploaded; part B leaves it out of the save.
 - **Removing the last node of an upload cancels it.** The body is the only record that an upload is
   wanted. Undo is still undo: the node returns, and its canceled upload offers Retry rather than
-  starting again on its own.
+  starting again on its own. A file the server refused for good is never asked again: it returns
+  showing its refusal.
 - **Markdown shortcuts live on each plugin.** Plate 53 retired `@platejs/autoformat`. Headings,
   quotes, rules, marks, lists, code blocks, and links register `inputRules` on their own plugins in
   `components/editor/plugins/`. `AutoformatKit` keeps only the text substitutions: arrows,

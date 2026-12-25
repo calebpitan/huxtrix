@@ -20,7 +20,8 @@ export function isImageNode(node: unknown): node is TElement {
 
 /**
  * The reference an image node holds, or `null` for one that holds none (a stored node from before
- * uploads, with only a `url`): that one is never drawn from its `url`, and a save leaves it out.
+ * uploads, with only a `url`): that one is never drawn from its `url`; part B leaves it out of the
+ * save.
  */
 export function refOfImageNode(node: unknown): ImageRef | null {
   if (!isImageNode(node)) return null

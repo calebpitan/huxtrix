@@ -50,7 +50,8 @@ computer. Those join the same group. In a grid, drag a square onto another to ch
 Click a square to open it. A drag does not open it. Swipe, the arrow keys, or the arrows on either
 side move through the pictures in that group. Escape, the dark area, or Close dismisses it. A
 paragraph between pictures shows each one in its own frame. Removing a picture that is still
-uploading stops its upload. Undo brings it back, stopped, with Retry.
+uploading stops its upload. Undo brings it back, stopped, with Retry. A picture that was refused,
+for example one too large, comes back with the same reason and no Retry: add another file instead.
 
 An empty line reads “Type / to insert a heading, image, code block…”. Typing / opens the insert
 menu. A code block is a rounded panel with the language and a copy icon in its top corner. Copy

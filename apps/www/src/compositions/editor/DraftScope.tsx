@@ -95,7 +95,8 @@ function DraftScopeSession({ draftId, loaded, initial, page = false, children }:
     [controller, draftId, session, snapshot],
   )
 
-  // Built the first time a scope of the draft renders; the layout's unmount ends them.
+  // One object for the session's life; the layout's unmount ends the uploads behind it, and the
+  // next use (strict mode's second mount) builds new ones.
   const images = session.images
   const imageSession = useMemo<ImageSession>(
     () => ({ images, canAdd: images !== null && snapshot.bodyIssue === null }),

@@ -80,13 +80,14 @@ describe('choosing a cover', () => {
     expect(cancel).toHaveBeenCalledWith('up-1')
   })
 
-  test('over a ready upload, the upload replaces its asset, and nothing is canceled', () => {
+  test('over a ready upload, the upload replaces its asset, and the ready one is let go', () => {
     const { images, cancel } = imagesWith({ 'up-1': ready('NEW') })
     expect(coverAfterChoosing({ uploadId: 'up-1', replaces: 'OLD' }, 'up-2', images)).toEqual({
       uploadId: 'up-2',
       replaces: 'NEW',
     })
-    expect(cancel).not.toHaveBeenCalled()
+    // The session keeps a ready upload's asset on cancel, and releases its preview.
+    expect(cancel.mock.calls).toEqual([['up-1']])
   })
 })
 
@@ -111,11 +112,12 @@ describe('removing the cover', () => {
     ).toBeNull()
   })
 
-  test('a cover with no upload in flight is cleared: stored, or a ready upload', () => {
+  test('a cover with no upload in flight is cleared: stored, or a ready upload, let go', () => {
     const { images, cancel } = imagesWith({ 'up-1': ready('NEW') })
     expect(coverAfterRemoving({ assetId: 'OLD' }, images)).toBeNull()
-    expect(coverAfterRemoving({ uploadId: 'up-1', replaces: 'OLD' }, images)).toBeNull()
     expect(cancel).not.toHaveBeenCalled()
+    expect(coverAfterRemoving({ uploadId: 'up-1', replaces: 'OLD' }, images)).toBeNull()
+    expect(cancel.mock.calls).toEqual([['up-1']])
   })
 })
 

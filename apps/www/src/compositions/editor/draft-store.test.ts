@@ -191,6 +191,8 @@ test('a lazy copy is read only when the store uses it', () => {
   expect(store.open(ID).getSnapshot().draft.title).toBe('First')
 })
 
+const REF = { assetId: 'A' }
+
 describe("a session's images", () => {
   function fakeImages() {
     return {
@@ -217,8 +219,12 @@ describe("a session's images", () => {
     const listing = { images: [], complete: false }
     const session = store.open(ID, { ...copy({}, 2), images: listing })
 
+    // One object for the session's life; what is behind it is built when it is first used.
+    const images = session.images
+    expect(session.images).toBe(images)
     expect(built).toHaveLength(0)
-    expect(session.images).toBe(session.images)
+    images?.resolve(REF)
+    images?.resolve(REF)
     expect(built).toEqual([listing])
   })
 
@@ -228,8 +234,8 @@ describe("a session's images", () => {
       listings.push(listing)
       return fakeImages()
     })
-    void store.open(null).images
-    void store.open(ID, copy({}, 1)).images
+    store.open(null).images?.resolve(REF)
+    store.open(ID, copy({}, 1)).images?.resolve(REF)
     expect(listings).toEqual([{ images: [], complete: true }, null])
   })
 
@@ -240,7 +246,7 @@ describe("a session's images", () => {
       return fakeImages()
     })
     const session = store.open(ID, copy({}, 1))
-    void session.images
+    session.images?.resolve(REF)
     const listener = vi.fn()
     session.subscribe(listener)
 
@@ -258,12 +264,18 @@ describe("a session's images", () => {
       return images
     })
     const session = store.open(ID, copy({}, 1))
-    const first = session.images
+    const images = session.images
+    images?.resolve(REF)
+    const heard = vi.fn()
+    images?.subscribe(heard)
 
     store.dispose()
 
     expect(made[0]?.dispose).toHaveBeenCalledTimes(1)
-    expect(session.images).not.toBe(first)
+    // A surface that kept the object is told, and its next use reaches new images.
+    expect(heard).toHaveBeenCalledTimes(1)
+    expect(session.images).toBe(images)
+    images?.resolve(REF)
     expect(made).toHaveLength(2)
   })
 
@@ -271,7 +283,7 @@ describe("a session's images", () => {
     const images = fakeImages()
     const store = new DraftStore(() => images)
     const session = leftSession(store, copy({}, 1))
-    void session.images
+    session.images?.resolve(REF)
     const listing = { images: [], complete: true }
 
     store.open(ID, { ...copy({}, 2), images: listing })

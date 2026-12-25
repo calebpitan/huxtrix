@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
 
 import type { TElement } from 'platejs'
 import type { PlateElementProps } from 'platejs/react'
@@ -25,7 +25,7 @@ import { pickImageFiles } from './insert-image'
 
 /**
  * What a node that holds no reference shows (a stored node from before uploads, with only a
- * `url`): never drawn from that `url`, offered for Remove, and left out of a save.
+ * `url`): never drawn from that `url`, and offered for Remove. Part B leaves it out of the save.
  */
 const NOT_UPLOADED: ImageView = { phase: 'foreign', uploadId: '' }
 
@@ -34,6 +34,7 @@ export function ImageElement(props: PlateElementProps<TElement>) {
   const editor = useEditorRef()
   const valueVersion = useValueVersion()
   const { images, canAdd } = useImageSession()
+  const frameRef = useRef<HTMLDivElement>(null)
   const run = useMemo(
     () => imageRunAt(editor, props.element),
     // The run changes with the document, not with the element object alone.
@@ -78,12 +79,23 @@ export function ImageElement(props: PlateElementProps<TElement>) {
     moveImage(editor, fromPath, toPath)
   }
 
-  const handleRetry = (uploadId: string) => images?.retry(uploadId)
+  // Retry goes as the state leaves failed: focus stays with that image, on its Remove.
+  const handleRetry = (uploadId: string) => {
+    const index = views.findIndex((view) => view.phase === 'upload' && view.uploadId === uploadId)
+    frameRef.current
+      ?.querySelector<HTMLButtonElement>(`[aria-label="Remove ${nameOf(index)}"]`)
+      ?.focus()
+    images?.retry(uploadId)
+  }
 
-  const handleImageLoad = (index: number) => {
+  const handleReleasePreview = (index: number) => {
     const view = views[index]
     if (view?.phase === 'upload') images?.imageLoaded(view.uploadId)
   }
+
+  const handleReleaseSinglePreview = () => handleReleasePreview(0)
+
+  const handleRemoveSingle = () => handleRemove(0)
 
   const statusOf = (index: number) => {
     const view = views[index]
@@ -105,15 +117,15 @@ export function ImageElement(props: PlateElementProps<TElement>) {
 
   return (
     <PlateElement {...props} className="py-2.5">
-      <div contentEditable={false}>
+      <div ref={frameRef} contentEditable={false}>
         {single ? (
           <LandscapeImage
             src={views[0] ? srcOf(views[0]) : null}
             alt=""
             name="image"
             overlay={statusOf(0)}
-            onLoad={() => handleImageLoad(0)}
-            onRemove={removeOf(0) ? () => handleRemove(0) : undefined}
+            onSettled={handleReleaseSinglePreview}
+            onRemove={removeOf(0) ? handleRemoveSingle : undefined}
             onAdd={editing && canAdd ? handleAdd : undefined}
           />
         ) : (
@@ -122,7 +134,7 @@ export function ImageElement(props: PlateElementProps<TElement>) {
             keys={keysOf(refs)}
             alt=""
             overlay={statusOf}
-            onImageLoad={handleImageLoad}
+            onImageSettled={handleReleasePreview}
             onRemove={editing ? handleRemove : undefined}
             removable={removeOf}
             onAdd={editing && canAdd ? handleAdd : undefined}

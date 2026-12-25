@@ -226,9 +226,13 @@ export interface UploadSession {
   state(uploadId: string): UploadState | undefined
   /** Starts a new automatic run, reusing the open upload while its address has time left */
   retry(uploadId: string): void
-  /** Stops the upload and frees its slot. The record stays, canceled, for an undo. */
+  /**
+   * Nothing shows the upload any more. One in flight, waiting, or failed with a Retry stops, frees
+   * its slot and stays, canceled, for an undo. A ready one, or one refused for good, keeps its state
+   * and only releases its preview.
+   */
   cancel(uploadId: string): void
-  /** The ready image has drawn: the preview is no longer needed */
+  /** The ready image has drawn, or failed to: the preview is no longer needed */
   imageLoaded(uploadId: string): void
   subscribe(listener: () => void): () => void
   /** Stops every upload, frees every slot, releases every preview. The session is done. */
@@ -716,7 +720,17 @@ export function createUploadSession(options: UploadSessionOptions): UploadSessio
     },
     cancel(uploadId) {
       const record = records.get(uploadId)
-      if (!record || record.state.phase === 'ready' || record.state.phase === 'canceled') return
+      if (!record) return
+      const state = record.state
+      if (state.phase === 'canceled') return
+      if (state.phase === 'ready' || (state.phase === 'failed' && !state.retryable)) {
+        // Nothing runs to stop. A ready image keeps its asset, and a refused file stays refused:
+        // an undo brings back its failure, never a Retry of the same file. Only the preview goes.
+        if (!record.preview) return
+        releasePreview(record)
+        set(record, { ...state, preview: null })
+        return
+      }
       stopRun(record)
       releasePreview(record)
       set(record, { phase: 'canceled' })

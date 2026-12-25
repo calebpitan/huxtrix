@@ -3,8 +3,16 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import { afterEach, beforeEach, expect, test } from 'vitest'
 
+import { UploadCallError } from '@/lib/uploads/session'
+
 import { EditorTestProvider, readDraft } from '../../../../test/editor'
-import { controlledTransport, imageFile, storedImage, stubPreviews } from '../../../../test/uploads'
+import {
+  announcements,
+  controlledTransport,
+  imageFile,
+  storedImage,
+  stubPreviews,
+} from '../../../../test/uploads'
 import { PublishCoverField } from './cover-field'
 
 let previews: ReturnType<typeof stubPreviews>
@@ -57,4 +65,36 @@ test('a draft whose body could not be opened offers no way to add a cover', () =
   const zone = screen.getByText('16:9 works best').parentElement!
   fireEvent.drop(zone, { dataTransfer: { files: [imageFile()] } })
   expect(readDraft(screen.getByTestId('draft')).cover).toBeNull()
+})
+
+test('a drop of several images uses the first and says the rest were not used', async () => {
+  const uploads = renderField()
+  const zone = screen.getByText('16:9 works best').parentElement!
+  fireEvent.drop(zone, {
+    dataTransfer: { files: [imageFile('a.jpg'), imageFile('b.jpg'), imageFile('c.jpg')] },
+  })
+
+  await waitFor(() => expect(uploads.calls.createUpload).toHaveBeenCalledTimes(1))
+  const note = "A post has one cover. 2 other images weren't used."
+  expect(screen.getByText(note, { selector: 'p:not([role])' })).toBeTruthy()
+  expect(announcements()).toEqual([note])
+})
+
+test('Retry keeps focus with the cover, on its Remove', async () => {
+  const uploads = renderField()
+  const zone = screen.getByText('16:9 works best').parentElement!
+  fireEvent.drop(zone, { dataTransfer: { files: [imageFile()] } })
+  await waitFor(() => expect(uploads.calls.put).toHaveBeenCalledTimes(1))
+  act(() => uploads.finishPut(1))
+  act(() =>
+    uploads.refuse(
+      1,
+      new UploadCallError({ kind: 'refused', reason: 'storage-unavailable', status: 503 }),
+    ),
+  )
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry cover' }))
+
+  expect(document.activeElement?.getAttribute('aria-label')).toBe('Remove cover')
+  expect(announcements()[0]).toMatch(/^Cover: /)
 })
