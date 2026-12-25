@@ -8,5 +8,5 @@ import type { ErrorReason } from '../reasons'
  */
 export class DraftImageNotUsableError extends Data.TaggedError('DraftImageNotUsableError') {
   readonly reason: ErrorReason = 'draft-image-not-usable'
-  readonly message = "This image can't be used. Add it again."
+  readonly message = "An image in the cover or gallery can't be used. Remove it to keep saving."
 }

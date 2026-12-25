@@ -512,3 +512,51 @@ test('a post of pictures only: the local check passes, the uploads settle, the l
   await last?.answer(applied(last.request))
   await expect(flushed).resolves.toMatchObject({ ok: true, id: ID })
 })
+
+describe('a stored image the listing lacks', () => {
+  const GONE = '01JFGONE000000000000000000'
+  const ALSO_GONE = '01JFGONE000000000000000001'
+
+  test('is written as it is, in the cover, the gallery and the body, though the page draws it missing', async () => {
+    const { store, calls } = setup()
+    const session = store.open(ID, copy({}, 3))
+    // What a restored copy or another device can put in the draft: ids this page's listing lacks.
+    session.updateDraft({ cover: { assetId: GONE }, media: [{ assetId: ALSO_GONE }] })
+    session.setContent([{ type: 'img', id: 'n1', assetId: GONE, children: [{ text: '' }] }])
+    expect(session.images?.resolve({ assetId: GONE }).phase).toBe('missing')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+
+    // A listing can be older than the draft: the server decides, and its refusal can be fixed.
+    expect(calls[0]?.request.changes).toMatchObject({ coverAssetId: GONE, media: [ALSO_GONE] })
+    expect(calls[0]?.request.changes.body).toEqual([
+      { type: 'img', id: 'n1', assetId: GONE, children: [{ text: '' }] },
+    ])
+  })
+
+  test('the server refusing it stops saving; removing the picture resumes it', async () => {
+    const { store, calls, applied } = setup()
+    const session = store.open(
+      ID,
+      copy({ media: [{ assetId: GONE }] }, 3, { stored: { coverAssetId: null, media: [GONE] } }),
+    )
+    session.updateDraft({ title: 'Changed' })
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    await calls[0]?.answer({ kind: 'refused', reason: 'draft-image-not-usable' })
+    expect(session.getSnapshot().save).toMatchObject({
+      phase: 'stopped',
+      reason: 'draft-image-not-usable',
+    })
+
+    // Another change does not send: the same picture would be refused again.
+    session.updateDraft({ title: 'Changed again' })
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS * 4)
+    expect(calls).toHaveLength(1)
+
+    session.updateDraft({ media: [] })
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(calls).toHaveLength(2)
+    expect(calls[1]?.request.changes).toMatchObject({ media: [], title: 'Changed again' })
+    await calls[1]?.answer(applied(calls[1].request))
+    expect(session.getSnapshot().save).toMatchObject({ phase: 'saved' })
+  })
+})

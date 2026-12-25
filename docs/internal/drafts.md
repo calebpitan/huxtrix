@@ -384,16 +384,16 @@ removed it from anything that came over HTTP before superjson could make it a pr
 Each is a tagged error in `packages/trpc/src/server/errors/draft/`, with a fixed message and the
 reason in `data.reason`:
 
-| Error                      | Code (HTTP)                   | Reason                   | Message                                             |
-| -------------------------- | ----------------------------- | ------------------------ | --------------------------------------------------- |
-| `DraftNotFoundError`       | `NOT_FOUND` (404)             | `draft-not-found`        | Draft not found.                                    |
-| `DraftPublishedError`      | `NOT_FOUND` (404)             | `draft-published`        | This draft has been published.                      |
-| `DraftTooLargeError`       | `PAYLOAD_TOO_LARGE` (413)     | `draft-too-large`        | This draft is too large to save. The limit is 1 MB. |
-| `DraftBodyTooDeepError`    | `UNPROCESSABLE_CONTENT` (422) | `draft-body-too-deep`    | This draft is nested too deeply to save.            |
-| `DraftBodyInvalidError`    | `UNPROCESSABLE_CONTENT` (422) | `draft-body-invalid`     | This draft holds content that cannot be saved.      |
-| `DraftSpaceNotFoundError`  | `UNPROCESSABLE_CONTENT` (422) | `draft-space-not-found`  | This space no longer exists. Choose another.        |
-| `DraftImageNotUsableError` | `UNPROCESSABLE_CONTENT` (422) | `draft-image-not-usable` | This image can't be used. Add it again.             |
-| `DraftLimitReachedError`   | `UNPROCESSABLE_CONTENT` (422) | `draft-limit-reached`    | You have 200 drafts. Delete one to start another.   |
+| Error                      | Code (HTTP)                   | Reason                   | Message                                                                   |
+| -------------------------- | ----------------------------- | ------------------------ | ------------------------------------------------------------------------- |
+| `DraftNotFoundError`       | `NOT_FOUND` (404)             | `draft-not-found`        | Draft not found.                                                          |
+| `DraftPublishedError`      | `NOT_FOUND` (404)             | `draft-published`        | This draft has been published.                                            |
+| `DraftTooLargeError`       | `PAYLOAD_TOO_LARGE` (413)     | `draft-too-large`        | This draft is too large to save. The limit is 1 MB.                       |
+| `DraftBodyTooDeepError`    | `UNPROCESSABLE_CONTENT` (422) | `draft-body-too-deep`    | This draft is nested too deeply to save.                                  |
+| `DraftBodyInvalidError`    | `UNPROCESSABLE_CONTENT` (422) | `draft-body-invalid`     | This draft holds content that cannot be saved.                            |
+| `DraftSpaceNotFoundError`  | `UNPROCESSABLE_CONTENT` (422) | `draft-space-not-found`  | This space no longer exists. Choose another.                              |
+| `DraftImageNotUsableError` | `UNPROCESSABLE_CONTENT` (422) | `draft-image-not-usable` | An image in the cover or gallery can't be used. Remove it to keep saving. |
+| `DraftLimitReachedError`   | `UNPROCESSABLE_CONTENT` (422) | `draft-limit-reached`    | You have 200 drafts. Delete one to start another.                         |
 
 Bad input is `BAD_REQUEST` with no reason: the editor cannot produce it, so it means a bug. Over
 HTTP, a request over the byte cap is `request-too-large` and an input nested past 256 levels is
@@ -749,7 +749,9 @@ asset. Until a new cover has finished uploading, the saved cover is the one it r
 first save always carries `coverAssetId: null` and `media: []`: the server refuses a first save that
 names an image. An upload that becomes ready marks only the field that shows it. The schedule is
 never sent. A change of the mode makes no queue and is not an unsaved change. A save refused with
-`draft-image-not-usable` stops the queue until the cover or the gallery changes.
+`draft-image-not-usable` stops the queue until the cover or the gallery changes. A stored cover or
+gallery id is sent as it is even when the page's listing lacks it; no path in the app sends one the
+server does not hold today ([Uploads](uploads.md), `resolve` and Limits).
 
 **The body is never serialised per keystroke**
 ([`draft-body.ts`](../../apps/www/src/compositions/editor/draft-body.ts)). `Draft.body` is a
