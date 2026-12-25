@@ -1,8 +1,8 @@
 /**
  * A stand-in for `@silk-hq/components`' `Sheet`, for jsdom. The real sheet renders there (see
- * `silk-dom.ts`), but its travel never starts without layout, so it never focuses anything and
- * never closes. This one keeps the parts of Silk's contract a page relies on, read from its
- * source (0.9.11):
+ * `silk-dom.ts`), with its travels skipped, since without layout one never ends; so it never
+ * focuses anything on its own. This one keeps the parts of Silk's contract a page relies on, read
+ * from its source (0.9.11):
  *
  * - the view has `sheetRole` as its role, and is named and described by `Sheet.Title` and
  *   `Sheet.Description`;

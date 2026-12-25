@@ -2,10 +2,15 @@ import { render, screen } from '@testing-library/react'
 
 import { expect, test, vi } from 'vitest'
 
-import '../../../test/silk-dom'
 import { DeleteDraftDialog } from './DeleteDraftDialog'
 import type { DraftListItem } from './draft-list'
 
+// The real sheet, with `silk-dom` in place before Silk loads: Silk reads the reduced motion it
+// reports once, as its module loads, and then never starts a travel.
+vi.mock('@silk-hq/components', async (importOriginal) => {
+  await import('../../../test/silk-dom')
+  return importOriginal()
+})
 // A phone: the confirmation is Silk's bottom sheet, the real one.
 vi.mock('@/hooks/use-breakpoint', () => ({ useCurrentBreakpoint: () => 'base' }))
 vi.mock('@/hooks/use-mounted', () => ({ useMounted: () => true }))

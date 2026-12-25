@@ -665,7 +665,11 @@ a delete answered before then cannot focus the heading; the page focuses it in `
 instead, and focuses it at once only when the dialog has already closed. When the row's button is
 gone or disabled (its delete is on the way), the heading takes focus too. jsdom cannot run Silk's
 travel; `test/silk-sheet.tsx` stands in for the sheet with those rules, read from Silk's source, and
-`test/silk-dom.ts` lets the real sheet render for its role and name.
+`test/silk-dom.ts` lets the real sheet render for its role and name. Without layout a travel's
+distance is NaN and Silk's spring never settles (it runs to `RangeError: Invalid array length`), so
+`silk-dom.ts` also reports "prefers reduced motion", which Silk reads as it loads and then skips
+every travel. It is loaded from the test's `vi.mock('@silk-hq/components')` factory, so it runs
+before Silk whatever order the imports are sorted in.
 
 A save of the draft that was already waiting when the delete commits is an update, and an update
 never inserts: it answers `draft-not-found` and the draft stays gone (`race.test.ts` "a later save
