@@ -1,3 +1,5 @@
+import { POST_IMAGE_LIMIT } from '@hux/content'
+
 import { describe, expect, test } from 'vitest'
 
 import type { Draft } from '@/compositions/editor/TextEditorProvider'
@@ -122,6 +124,32 @@ describe('a short post', () => {
     expect(reasons(post({ spaceId: '01JF00000000000000000GONE1' }))).toEqual([
       'space space-not-found',
     ])
+  })
+})
+
+describe('the images of a post, all told: cover, gallery and body', () => {
+  const images = (n: number) =>
+    Array.from({ length: n }, (_, index) => ({
+      type: 'img',
+      assetId: `01JFASSET${String(index).padStart(17, '0')}`,
+      children: [{ text: '' }],
+    }))
+
+  test(`${POST_IMAGE_LIMIT} pass, one more is refused`, () => {
+    const at = article({ body: [paragraph('Words'), ...images(POST_IMAGE_LIMIT)] })
+    const over = article({ body: [paragraph('Words'), ...images(POST_IMAGE_LIMIT + 1)] })
+    expect(reasons(at)).toEqual([])
+    expect(reasons(over)).toEqual(['body body-too-many-images'])
+  })
+
+  test('the cover counts, and an image used twice counts once', () => {
+    const at = [paragraph('Words'), ...images(POST_IMAGE_LIMIT - 1)]
+    const over = [paragraph('Words'), ...images(POST_IMAGE_LIMIT)]
+    expect(reasons(article({ body: at, coverUrl: 'blob:cover' }))).toEqual([])
+    expect(reasons(article({ body: over, coverUrl: 'blob:cover' }))).toEqual([
+      'body body-too-many-images',
+    ])
+    expect(reasons(article({ body: [...over, ...images(1)] }))).toEqual([])
   })
 })
 

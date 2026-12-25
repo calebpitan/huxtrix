@@ -1,21 +1,18 @@
-import type { DraftBody } from './draft-body'
 import type { DraftSession } from './draft-store'
 
 /**
- * The drafts this tab is publishing, and what each composer shows. Held by the create layout's
- * provider, so every surface of a draft (the page, the app bar, the column header, the publish
+ * The drafts this tab is publishing. Held on the `TextEditorProvider` value, keyed by session,
+ * so every surface of a draft (the page, the app bar, the column header, the publish
  * step) reads the one state.
  *
  * - A locked session takes no write of a saved field from any scope (`DraftScope` drops it), and
  *   its editors are read-only (`useDraftReadOnly`). Publish locks a session first, before it saves
  *   or sends anything, so nothing typed can fall between its save and its request. A publish that
  *   succeeds never unlocks: the session is dropped, and the page leaves for the post.
- * - A short post's composer registers how to read its value, so publish saves exactly what the
- *   composer shows (an article switched to Post holds the article's body until typed in).
  */
 export class PublishLocks {
-  private readonly locked = new Set<DraftSession>()
-  private readonly composers = new Map<DraftSession, () => DraftBody>()
+  // Weak: a session the store dropped (a published draft stays locked) leaves with it.
+  private readonly locked = new WeakSet<DraftSession>()
   private readonly listeners = new Set<() => void>()
   private version = 0
 
@@ -38,24 +35,13 @@ export class PublishLocks {
   }
 
   unlock(session: DraftSession) {
-    if (this.locked.delete(session)) this.notify()
+    if (!this.locked.has(session)) return
+    this.locked.delete(session)
+    this.notify()
   }
 
   isLocked(session: DraftSession): boolean {
     return this.locked.has(session)
-  }
-
-  /** Registers the composer's reader for `session`; returns the unregister. */
-  registerComposer(session: DraftSession, read: () => DraftBody): () => void {
-    this.composers.set(session, read)
-    return () => {
-      if (this.composers.get(session) === read) this.composers.delete(session)
-    }
-  }
-
-  /** What the composer of `session` shows now, or `undefined` when none is mounted. */
-  composerValue(session: DraftSession): DraftBody | undefined {
-    return this.composers.get(session)?.()
   }
 
   private notify() {

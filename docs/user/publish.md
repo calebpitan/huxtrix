@@ -37,15 +37,19 @@ what beside that part and publishes nothing: a missing title, a missing space or
 exists, more than five tags, or something in the writing that cannot be published yet (such as a
 toggle list, a table or a link without a usable address). What is edited on the previous page, the
 title and the writing, is listed under the header. The cursor moves to the first thing to fix. When
-nothing is in the way, Publish asks “Publish this?”. Cancel leaves the draft as it is.
+nothing is in the way, Publish asks “Publish this?”. Cancel leaves the draft as it is. If you set a
+time in Schedule, the question also says that scheduling is not available yet and that confirming
+publishes now, not at the time you set.
 
 Confirming saves your latest changes first, then publishes. Every Publish button says Publishing…
 and nothing on the page can be changed until it is done. Then the page goes to the published
 article. The draft leaves your drafts. Going Back to it takes you to the article again.
 
-If your latest changes cannot be saved, or the server does not answer, nothing is published and the
-page says so. Publishing again is safe: it never publishes the article twice. If the draft was
-changed in another tab, review it first.
+If your latest changes cannot be saved, or the server does not answer, nothing is published, and the
+page says so above the form, with the cursor there. Publishing again is safe: it never publishes the
+article twice. Once your changes are saved again, that message goes. If the draft was changed in
+another tab or on another device, nothing is published: reload the page to see the latest version,
+then publish.
 
 On a wide window the right side shows the article as a feed card, then a checklist. Preview, beside
 “In the feed”, opens the article as it reads. The card uses the subtitle as the excerpt, or the
