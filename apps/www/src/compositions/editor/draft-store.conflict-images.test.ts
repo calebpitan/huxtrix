@@ -77,33 +77,87 @@ async function finishUpload(uploads: ReturnType<typeof controlledTransport>, n: 
   await settleTimers()
 }
 
-describe('J1a: Use the saved copy draws the images another device added, never as missing', () => {
-  test('before the page reads them again they are unknown, not missing; after, they are drawn', async () => {
-    const { session, images, saved } = await conflicted({})
+describe('J1a, R2: Use the saved copy draws what the page knew at once, and learns the rest', () => {
+  /** The other device's copy, with a picture this page knew beside the ones it never listed */
+  const withKnown = () =>
+    savedCopy(ID, {
+      title: 'Saved title',
+      body: [...storedBody('Saved text'), imageNode(KNOWN), imageNode(OTHER_BODY)],
+      coverAssetId: OTHER_COVER,
+      media: [KNOWN, OTHER_TILE],
+    })
+  const others = [OTHER_COVER, OTHER_TILE, OTHER_BODY]
+  const fullListing = () => ({ images: [KNOWN, ...others].map(storedImage), complete: true })
+
+  test('a picture the page knew is drawn with no placeholder; one it never knew is unknown, then drawn once read', async () => {
+    const { session, images, saved } = await conflicted({}, withKnown())
 
     await session.replaceWithCopy(copyFromSaved(saved), saved.updatedAt)
 
-    // Not in this page's listing, which was complete: still not missing, since it is not known.
-    for (const assetId of [OTHER_COVER, OTHER_TILE, OTHER_BODY]) {
-      expect(images.resolve({ assetId }).phase).toBe('unknown')
-    }
-    // The page reads the draft's images again: they are drawn.
-    const listing = {
-      images: [storedImage(OTHER_COVER), storedImage(OTHER_TILE), storedImage(OTHER_BODY)],
-      complete: true,
-    }
-    await session.relistImages(() => Promise.resolve(listing))
-    for (const assetId of [OTHER_COVER, OTHER_TILE, OTHER_BODY]) {
+    expect(images.resolve({ assetId: KNOWN })).toMatchObject({ phase: 'stored', assetId: KNOWN })
+    // Not in this page's listing: not known yet, so not missing, and offered no Remove.
+    for (const assetId of others) expect(images.resolve({ assetId }).phase).toBe('unknown')
+
+    await session.relistImages(() => Promise.resolve(fullListing()))
+    for (const assetId of [KNOWN, ...others]) {
       expect(images.resolve({ assetId })).toMatchObject({ phase: 'stored', assetId })
     }
   })
 
-  test('a read that fails, or answers after the draft was replaced again, changes nothing', async () => {
-    const { session, images, saved } = await conflicted({})
+  test('while the read is slow, and after it failed for good, what the page knew is still drawn', async () => {
+    const { session, images, saved } = await conflicted({}, withKnown())
     await session.replaceWithCopy(copyFromSaved(saved), saved.updatedAt)
 
-    await session.relistImages(() => Promise.reject(new Error('offline')))
+    const read = vi.fn(() => Promise.reject(new Error('offline')))
+    const done = session.relistImages(read)
+    expect(images.resolve({ assetId: KNOWN }).phase).toBe('stored')
+    await vi.advanceTimersByTimeAsync(60_000)
+    await done
+
+    expect(images.resolve({ assetId: KNOWN }).phase).toBe('stored')
     expect(images.resolve({ assetId: OTHER_COVER }).phase).toBe('unknown')
+  })
+
+  test('a failed read is tried again three times, after 1, 2 and 4 s, and no more', async () => {
+    const { session, saved } = await conflicted({}, withKnown())
+    await session.replaceWithCopy(copyFromSaved(saved), saved.updatedAt)
+
+    const read = vi.fn(() => Promise.reject(new Error('offline')))
+    const done = session.relistImages(read)
+    await settleTimers()
+    expect(read).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(999)
+    expect(read).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(read).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(read).toHaveBeenCalledTimes(3)
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(read).toHaveBeenCalledTimes(4)
+    await vi.advanceTimersByTimeAsync(60_000)
+    await done
+    expect(read).toHaveBeenCalledTimes(4)
+  })
+
+  test('one dropped read does not leave the other device’s picture undrawn: the retry draws it', async () => {
+    const { session, images, saved } = await conflicted({}, withKnown())
+    await session.replaceWithCopy(copyFromSaved(saved), saved.updatedAt)
+
+    const read = vi
+      .fn<() => Promise<ReturnType<typeof fullListing>>>()
+      .mockRejectedValueOnce(new Error('dropped'))
+      .mockResolvedValue(fullListing())
+    const done = session.relistImages(read)
+    await vi.advanceTimersByTimeAsync(1000)
+    await done
+
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(images.resolve({ assetId: OTHER_COVER }).phase).toBe('stored')
+  })
+
+  test('an answer after the draft was replaced again is not taken, nor is a retry made for it', async () => {
+    const { session, images, saved } = await conflicted({}, withKnown())
+    await session.replaceWithCopy(copyFromSaved(saved), saved.updatedAt)
 
     let answer: (listing: { images: []; complete: true }) => void = () => undefined
     const late = session.relistImages(() => new Promise((resolve) => (answer = resolve)))
@@ -112,6 +166,15 @@ describe('J1a: Use the saved copy draws the images another device added, never a
     await late
     // An empty, complete listing taken in would have made the copy's images missing.
     expect(images.resolve({ assetId: OTHER_COVER }).phase).toBe('unknown')
+    expect(images.resolve({ assetId: KNOWN }).phase).toBe('stored')
+
+    const read = vi.fn(() => Promise.reject(new Error('offline')))
+    const failing = session.relistImages(read)
+    await settleTimers()
+    await session.replaceWithCopy(copyFromSaved(saved), saved.updatedAt)
+    await vi.advanceTimersByTimeAsync(60_000)
+    await failing
+    expect(read).toHaveBeenCalledTimes(1)
   })
 })
 

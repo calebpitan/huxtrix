@@ -64,12 +64,16 @@ side of a change. Nothing is lost until you choose:
   is saved.
 - **Use the saved copy** shows the saved copy here; what only this device had is discarded. Its
   pictures (the cover, the gallery and the images in the text) are kept, including ones added on the
-  other device; they may say they can't be shown for a moment while the page fetches them. Pictures
-  you added here that the saved copy doesn't have are dropped, and an upload still on its way is
-  stopped.
+  other device. A picture this page was already showing stays as it was; one added on the other
+  device may say it can't be shown right now until the page has fetched it. Pictures you added here
+  that the saved copy doesn't have are dropped, and an upload still on its way is stopped.
 - **Keep both as two drafts** keeps this version here and saves the saved copy as a separate draft,
   titled "Copy of …". Its images, cover and gallery are not copied. This version keeps its own
   pictures.
+
+If this browser kept changes that never got saved, and the draft was then changed in another tab or
+on another device, opening the draft here brings your changes back and shows this same dialog. Use
+the saved copy also removes the changes this browser kept, so they don't come back the next time.
 
 The pictures you added here are part of "this version": Keep this version saves them. The dialog
 says when the cover or the gallery differs, in words ("Cover changed", how many images each side

@@ -30,7 +30,7 @@ export async function showLatestAfterPublishConflict(
   const draft = answer.status === 'draft' ? readSavedCopy(answer.draft) : null
   if (draft?.id !== id || session.hasUnsavedChanges) return false
   const result = await session.replaceWithCopy(copyFromSaved(draft), draft.updatedAt)
-  // The copy came without its images' listing: they are drawn as unknown, never missing, until read.
+  // The copy came without its images' listing: one this page never knew is unknown until read.
   if (result.ok) void session.relistImages(() => readImages(id))
   return result.ok
 }

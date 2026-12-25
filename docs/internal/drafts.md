@@ -1154,13 +1154,21 @@ When no editor answers, the editable itself is focused.
   fresh load of it: the #70 notice, and no queue. Its pictures (#76):
   - The copy's cover, gallery and body images are shown and kept (a save writes a stored id as it
     is, `saved-images.ts`). The copy comes with no listing of the draft's images (`copyFromSaved`,
-    `images: null`), so each of them is `unknown` (drawn as "can't be shown right now", with no
-    Remove), never `missing`: a picture added on another device that this page's listing never held
-    does not read "This image is no longer available." with a Remove that would take it out of the
-    draft. The page then reads the draft's images again (`session.relistImages`, from
-    `asset.listForDraft`) and hands the listing to the session, which draws them. A read that fails
-    changes nothing; one that answers after the draft was replaced again (`contentEpoch`) is not
+    `images: null`), so `takeCopy` keeps the listing the session has, marked not complete: a ready
+    image of a draft is never removed while the draft exists, so every id it holds is still drawn,
+    at once and with no placeholder; only its `complete` is not trusted. An id of the copy it does
+    not hold is `unknown` (drawn as "can't be shown right now", with no Remove), never `missing`: a
+    picture added on another device does not read "This image is no longer available." with a Remove
+    that would take it out of the draft. The page then reads the draft's images again
+    (`session.relistImages`, from `asset.listForDraft`) and hands the listing to the session, which
+    draws them. A failed read is tried again three times, after 1, 2 and 4 s (React Query's default,
+    which the app's reads use); after that the unknown ones stay unknown until the next load. An
+    answer, or a retry, for a draft replaced again meanwhile (`contentEpoch`) or dropped is not
     taken. Publish's own `publish-conflict` reload does the same.
+  - The recovery copy (#73) is removed (`session.discardRecoveryCopy()`, before `takeCopy` disposes
+    the writer): it holds the text just discarded, and left in place the next load would restore it
+    and stop on this conflict again. The writer stays ready, so the next change that cannot be saved
+    writes a copy again. Publish's reload goes through `replaceWithCopy` too.
   - This device's own pictures the copy does not have are discarded: each upload the replaced draft
     showed is canceled (`images.cancel`), so one on its way never lands in the draft later; a ready
     one is no longer named.
@@ -1311,19 +1319,19 @@ after two awaited IndexedDB steps (open, then get; one where the page has opened
 already). With a copy restored, the scope is drawn again with the copy's text. `/create/<id>` with
 no row is handled by the same scope, with `loaded` undefined.
 
-| #   | The browser holds                                                 | The server holds       | Result                                                                                                |
-| --- | ----------------------------------------------------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------- |
-| 1   | no usable copy (none, invalid, another account's, past the bound) | anything               | as without copies (the record and its wait)                                                           |
-| 2   | a copy at base B, nothing pending                                 | the row at B           | restored and saved at B                                                                               |
-| 3   | a copy at B with a request R                                      | the row at B           | R is sent again first, with its save id                                                               |
-| 4   | a copy at B with R                                                | B+1, written by R      | the resend is answered `saved` (a repeated save id); no conflict                                      |
-| 5   | a copy at B                                                       | moved on by others     | the save stops on a conflict; #72's dialog; its "use the saved version" calls `discardRecoveryCopy()` |
-| 6   | a copy holding the server's text                                  | anything               | the copy is removed, the server's copy loads, the record resets                                       |
-| 7   | a copy at base 0                                                  | no row                 | restored as a new draft at that id                                                                    |
-| 8   | a copy at base 1 or more                                          | no row                 | deleted elsewhere: the copy is removed                                                                |
-| 9   | anything                                                          | published              | the server redirects to the post                                                                      |
-| 10  | dropped in this tab                                               | (deleted or published) | the copy is removed at `drop()`                                                                       |
-| 11  | a session in memory with changes of its own                       | anything               | drawn at once; another page's copy is left as it is, this page load's is superseded                   |
+| #   | The browser holds                                                 | The server holds       | Result                                                                                       |
+| --- | ----------------------------------------------------------------- | ---------------------- | -------------------------------------------------------------------------------------------- |
+| 1   | no usable copy (none, invalid, another account's, past the bound) | anything               | as without copies (the record and its wait)                                                  |
+| 2   | a copy at base B, nothing pending                                 | the row at B           | restored and saved at B                                                                      |
+| 3   | a copy at B with a request R                                      | the row at B           | R is sent again first, with its save id                                                      |
+| 4   | a copy at B with R                                                | B+1, written by R      | the resend is answered `saved` (a repeated save id); no conflict                             |
+| 5   | a copy at B                                                       | moved on by others     | the save stops on a conflict; #72's dialog; Use the saved copy calls `discardRecoveryCopy()` |
+| 6   | a copy holding the server's text                                  | anything               | the copy is removed, the server's copy loads, the record resets                              |
+| 7   | a copy at base 0                                                  | no row                 | restored as a new draft at that id                                                           |
+| 8   | a copy at base 1 or more                                          | no row                 | deleted elsewhere: the copy is removed                                                       |
+| 9   | anything                                                          | published              | the server redirects to the post                                                             |
+| 10  | dropped in this tab                                               | (deleted or published) | the copy is removed at `drop()`                                                              |
+| 11  | a session in memory with changes of its own                       | anything               | drawn at once; another page's copy is left as it is, this page load's is superseded          |
 
 **Row 11 and the page load.** Copies carry their writer: one name per page load (`PAGE_WRITER`,
 module scope, as the handover is). A session holding changes of its own wins over a copy. If this
@@ -1337,12 +1345,17 @@ a change never waits with no writer while the header says "Saved on this device"
 queue is disposed has no writer and the word goes.
 
 **Row 5 and the saved version.** A copy on an older base than the server's restores on every load
-and stops on the conflict again, until the author settles it in #72's dialog. When they choose the
-saved version, the session takes the server's text and the status goes to saved; `removeIfHolds`
-would then leave the copy, which holds other text, for the next load to restore. So that choice
-calls `session.discardRecoveryCopy()`: through the writer and the gate it removes the copy whatever
-it holds, turns `onDevice` off, and leaves the writer ready, so the next change writes a copy again.
-Nothing calls it before #72 is in.
+and stops on the conflict again, until the author settles it in #72's dialog, where "this version"
+is the restored copy's text and pictures. Use the saved copy (and publish's reload, both through
+`replaceWithCopy`): the session takes the server's text and the status goes to saved;
+`removeIfHolds` would then leave the copy, which holds other text, for the next load to restore. So
+`replaceWithCopy` calls `session.discardRecoveryCopy()`: through the writer and the gate it removes
+the copy whatever it holds, turns `onDevice` off, and leaves the writer ready, so the next change
+writes a copy again. Keep this version saves the restored text at the server's revision, and the
+copy goes once that is saved, by the ordinary rule. Keep both saves the server's text as the new
+draft, whose session (a manual queue) has no copy writer, so no copy of it is ever written; then
+this version is saved, and its copy goes the same way. `draft-store.conflict-recovery.test.ts` runs
+each choice through the real store and copies.
 
 **The restore** (`DraftStore.takeRecovery`, then `DraftSession.prepareRestore` and `startRestore`).
 In render, the session takes the copy's fields over the server's and the copy's body, on the copy's

@@ -86,7 +86,8 @@ export function copyFromLoaded(loaded: LoadedDraft): DraftCopy {
 
 /**
  * The session copy of a saved copy a conflict handed back (#72): it comes with no listing of the
- * draft's images, so each of its images is `unknown` (never drawn as `missing`, with a Remove)
+ * draft's images. The session then keeps the listing it has, as not complete, so an image it knew
+ * is drawn as before and one it never knew is `unknown` (never drawn as `missing`, with a Remove)
  * until the page reads them again (`DraftSession.relistImages`).
  */
 export function copyFromSaved(copy: SavedCopy): DraftCopy {

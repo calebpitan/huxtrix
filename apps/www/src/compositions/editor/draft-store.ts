@@ -250,6 +250,12 @@ function snapshotFrom(draftId: string | null, copy: DraftCopy | undefined): Draf
   }
 }
 
+/** How many times a failed read of the draft's images is tried again (`relistImages`) */
+const RELIST_RETRIES = 3
+
+/** The wait before try `failures + 1` of a read: React Query's default, 1, 2, 4 s */
+const relistDelayMs = (failures: number) => Math.min(1000 * 2 ** failures, 30_000)
+
 /** A new draft holds no stored image; a copy says what the server listed, or nothing is known. */
 function listingOf(copy: DraftCopy | undefined): ImageListing | null {
   if (!copy) return { images: [], complete: true }
@@ -665,21 +671,29 @@ export class DraftSession {
 
   /**
    * Reads the draft's images again after a copy with no listing replaced the draft (a conflict's
-   * saved copy, #72): until the answer, every stored image of the copy is `unknown`, drawn as
-   * "can't be shown right now" with no Remove, never as missing, since it may have been added on
-   * another device this page never listed. A failed read, or a draft replaced again meanwhile,
-   * changes nothing.
+   * saved copy, #72). Until the answer, the page's own listing stands, marked not complete
+   * (`takeCopy`): an image it knew is drawn as before, and one it never knew (added on another
+   * device) is `unknown`, "can't be shown right now" with no Remove, never missing. A failed read is
+   * tried again, three times, after 1, 2 and 4 s, as the app's reads are (React Query's default).
+   * An answer for a draft replaced again meanwhile, or dropped, is not taken.
    */
   async relistImages(read: () => Promise<ImageListing | null>): Promise<void> {
     const epoch = this.snapshot.contentEpoch
-    let listing: ImageListing | null
-    try {
-      listing = await read()
-    } catch {
+    const current = () => !this.dropped && this.snapshot.contentEpoch === epoch
+    for (let failures = 0; ; failures += 1) {
+      let listing: ImageListing | null
+      try {
+        listing = await read()
+      } catch {
+        if (failures >= RELIST_RETRIES) return
+        await new Promise((resolve) => setTimeout(resolve, relistDelayMs(failures)))
+        if (!current()) return
+        continue
+      }
+      if (listing === null || !current()) return
+      this.setImageListing(listing)
       return
     }
-    if (listing === null || this.snapshot.contentEpoch !== epoch) return
-    this.setImageListing(listing)
   }
 
   /**
@@ -1036,7 +1050,9 @@ export class DraftSession {
     if (this.paused) queue.pause()
     this.queue = queue
     this.unsubscribeQueue = queue.subscribe(this.handleQueueStatus)
-    this.writer = this.host.copyWriter(this, id, draftId === null)
+    // The Keep both copy's session (a manual queue) writes no recovery copy: it holds the server's
+    // text, sent by its one press; a copy of it would be restored as a draft that may never exist.
+    this.writer = this.manual ? null : this.host.copyWriter(this, id, draftId === null)
     this.writerHost = this.writer ? this.host : null
     if (draftId === null) saving.onMinted?.(this, id)
     return queue
@@ -1129,6 +1145,10 @@ export class DraftSession {
     // This device's pictures the copy replaces: an upload on its way is canceled, so it never
     // lands in the draft later; a ready one is simply no longer named.
     const shown = shownUploads(this.draftRef.current)
+    // The recovery copy (#73) holds this device's text, just discarded: left there, the next load
+    // would restore it over the saved copy and stop on this conflict again. Removed before the
+    // copy is taken, while the session still has its writer (`takeCopy` disposes it).
+    this.discardRecoveryCopy()
     this.takeCopy(copy)
     for (const { uploadId } of shown) this.liveImages?.cancel(uploadId)
     for (const listener of this.listeners) listener()
@@ -1236,7 +1256,13 @@ export class DraftSession {
     const contentEpoch = this.snapshot.contentEpoch + 1
     this.snapshot = { ...snapshotFrom(this.snapshot.draftId, copy), contentEpoch }
     this.draftRef.current = this.snapshot.draft
-    this.setImageListing(listingOf(copy))
+    // A copy with no listing of its own (a conflict's saved copy) keeps what this page knows: a
+    // draft's ready image is never removed while the draft exists. Only its completeness is not
+    // trusted, so an image of the copy the page never listed is unknown, not missing.
+    const known = this.listing
+    this.setImageListing(
+      listingOf(copy) ?? (known === null ? null : { images: known.images, complete: false }),
+    )
   }
 
   private set(partial: Partial<DraftSessionSnapshot>) {

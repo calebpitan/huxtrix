@@ -182,8 +182,8 @@ export function DraftConflictDialog({
   const handleUseSavedCopy = () => {
     const takeSavedCopy = async () => {
       const result = await session.replaceWithCopy(copyFromSaved(copy), copy.updatedAt)
-      // The copy came without its images' listing: each is unknown ("can't be shown right now",
-      // never "no longer available") until the page has read the draft's images again.
+      // The copy came without its images' listing: an image this page never knew is unknown
+      // ("can't be shown right now", never "no longer available") until it reads them again.
       if (result.ok && draftId !== null) {
         void session.relistImages(() =>
           client.asset.listForDraft.query({ draftId }).then(listingOf),
