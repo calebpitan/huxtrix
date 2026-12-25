@@ -81,6 +81,23 @@ describe('createKeepaliveFetch', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(4)
   })
 
+  test('beside a request in flight, the bytes count: a body whose length fits the room left and whose bytes do not is refused', async () => {
+    const { fetchImpl, pending } = deferredFetch()
+    const keepaliveFetch = createKeepaliveFetch(fetchImpl, 100)
+
+    const first = keepaliveFetch(URL_, { body: 'x'.repeat(60) })
+    // 30 characters, 60 bytes: the length fits the 40 left, the bytes do not, nor the budget alone.
+    const multiByte = 'é'.repeat(30)
+    await expect(keepaliveFetch(URL_, { body: multiByte })).rejects.toMatchObject({
+      bytes: 60,
+      inFlightBytes: 60,
+    })
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+
+    pending[0]?.resolve()
+    await first
+  })
+
   test('a body longer than the room left is refused without encoding it', async () => {
     const { fetchImpl } = deferredFetch()
     const keepaliveFetch = createKeepaliveFetch(fetchImpl, 100)

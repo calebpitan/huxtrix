@@ -10,6 +10,9 @@ export interface FakeCall {
   answer: (outcome: SaveOutcome) => Promise<void>
 }
 
+/** The server's time of every save the fake applies. */
+export const SAVED_AT = new Date('2026-12-18T10:00:00.000Z')
+
 /** Lets promise callbacks run, and the timers due now (with fake timers). */
 export const settleTimers = () => vi.advanceTimersByTimeAsync(0)
 
@@ -63,6 +66,7 @@ export function createFakeSaving(options: { keepaliveMaxBytes?: number; online?:
     id: request.id,
     revision,
     created: request.baseRevision === 0,
+    savedAt: SAVED_AT,
   })
 
   /** The browser goes back online: `online` fires. */

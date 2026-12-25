@@ -106,7 +106,7 @@ export type StopReason =
 
 /** What the transport makes of one attempt. It never throws: a throw counts as no answer. */
 export type SaveOutcome =
-  | { kind: 'saved'; id: string; revision: number; created: boolean }
+  | { kind: 'saved'; id: string; revision: number; created: boolean; savedAt: Date }
   /** No answer, a timeout, 5xx, 408, 429 or 499: the same request may be sent again */
   | { kind: 'retry' }
   /** The server refused the request and applied nothing */
@@ -151,7 +151,7 @@ export interface DraftSaveQueueOptions {
   keepaliveMaxBytes: number
   /** The tab's record of saved revisions; updated as requests go and are answered */
   record?: SavedRevisions
-  onSaved?: (answer: { id: string; revision: number; created: boolean }) => void
+  onSaved?: (answer: SavedAnswer) => void
 }
 
 export type DraftSavePhase =
@@ -173,11 +173,38 @@ export interface DraftSaveStatus {
   readonly revision: number
   /** Something is not saved yet: changes waiting, a request in flight, or one to retry */
   readonly unsaved: boolean
+  /**
+   * The problem saving has had since the last confirmed save, kept through the retries in between
+   * (their `saving` phases included) until a save is confirmed: `stopped` while stopped. Absent
+   * when there is none. What the author is shown and told about a failure reads this, so a retry
+   * neither hides the notice nor announces it again.
+   */
+  readonly trouble?: SaveTrouble
+}
+
+/** See `DraftSaveStatus.trouble`. */
+export type SaveTrouble = 'failed' | 'offline' | 'stopped'
+
+/** A confirmed save, as the queue tells its owner. */
+export interface SavedAnswer {
+  id: string
+  revision: number
+  /** A first save (revision 0 to 1), as far as the client can tell */
+  created: boolean
+  /** The server's time of the save */
+  savedAt: Date
+  /** The saved fields the server now holds, this save's changes applied */
+  confirmed: SavedFields
 }
 
 export type FlushResult =
   | { ok: true }
-  | { ok: false; reason: 'failed' | 'offline' | 'stopped' | 'timeout' }
+  | { ok: false; reason: 'stopped'; stop: StopReason }
+  /**
+   * `paused`: saving is paused (`pause`); `disposed`: the queue was dropped with something unsaved,
+   * which it will never send
+   */
+  | { ok: false; reason: 'failed' | 'offline' | 'timeout' | 'paused' | 'disposed' }
 
 /** Refusals the author fixes by editing: the queue resumes when one of these fields changes */
 const RESUMED_BY: Partial<Record<StopReason, readonly SavedFieldName[]>> = {
@@ -234,6 +261,11 @@ export class DraftSaveQueue {
   private readonly listeners = new Set<() => void>()
   private waiters: FlushWaiter[] = []
   private disposed = false
+  /** `pause` was called and `resume` not yet */
+  private paused = false
+  private idleWaiters: Array<() => void> = []
+  /** A request failed or the browser went offline since the last confirmed save */
+  private lastTrouble: 'failed' | 'offline' | null = null
   /** `requestStored` was called: a first save goes even when the draft holds nothing */
   private storeEvenEmpty = false
 
@@ -328,8 +360,51 @@ export class DraftSaveQueue {
     this.unsubscribeOnline = undefined
     this.listeners.clear()
     for (const waiter of [...this.waiters]) {
-      this.settleWaiter(waiter, this.flushResultNow() ?? { ok: false, reason: 'failed' })
+      this.settleWaiter(waiter, this.flushResultNow() ?? { ok: false, reason: 'disposed' })
     }
+    this.answerIdleWaiters()
+  }
+
+  /**
+   * Stops sending until `resume`: no timer sends, and neither does a flush, a retry, `online` or
+   * `requestStored`. A request already in flight is left to be answered (see `whenIdle`). Changes
+   * are still taken in (`markChanged`) and stay unsaved.
+   */
+  pause(): void {
+    if (this.paused || this.disposed) return
+    this.paused = true
+    clearTimeout(this.sendTimer)
+    this.sendTimer = undefined
+    this.clearRetryTimer()
+    this.update()
+  }
+
+  /** Goes on as before `pause`: a request to retry is sent, unsent changes at their due time. */
+  resume(): void {
+    if (!this.paused || this.disposed) return
+    this.paused = false
+    if (this.stop || this.inFlight) {
+      this.update()
+      return
+    }
+    if (this.retryRequest) this.sendRetry()
+    else if (this.dirty && !this.offline) this.armSendTimer()
+    this.update()
+  }
+
+  /** Resolves once no request is in flight: at once when none is. Never rejects. */
+  whenIdle(): Promise<void> {
+    if (!this.inFlight || this.disposed) return Promise.resolve()
+    return new Promise((resolve) => {
+      this.idleWaiters.push(resolve)
+    })
+  }
+
+  private answerIdleWaiters() {
+    if (this.inFlight && !this.disposed) return
+    const waiting = this.idleWaiters
+    this.idleWaiters = []
+    for (const resolve of waiting) resolve()
   }
 
   /** What `leaveRisk` and `pendingBytes` measure, or `stop` when a build now would stop. */
@@ -374,6 +449,10 @@ export class DraftSaveQueue {
 
   /** Sends now, or right after the request in flight is answered, and reports how that went. */
   flush(options: { timeoutMs?: number } = {}): Promise<FlushResult> {
+    // Dropped or paused: nothing will be sent, so the answer is now.
+    if (this.disposed || this.paused) {
+      return Promise.resolve(this.flushResultNow() ?? { ok: false, reason: 'paused' })
+    }
     if (this.hasUnsaved() && !this.stop && !this.inFlight) {
       if (this.retryRequest) {
         this.clearRetryTimer()
@@ -484,6 +563,12 @@ export class DraftSaveQueue {
   }
 
   private computeStatus(): DraftSaveStatus {
+    const status = this.computePhase()
+    const trouble: SaveTrouble | null = this.stop ? 'stopped' : this.lastTrouble
+    return trouble ? { ...status, trouble } : status
+  }
+
+  private computePhase(): DraftSaveStatus {
     const unsaved = this.hasUnsaved()
     const revision = this.currentRevision
 
@@ -497,7 +582,9 @@ export class DraftSaveQueue {
       }
     }
     if (this.offline) return { phase: 'offline', revision, unsaved }
-    if (this.inFlight) return { phase: 'saving', revision, unsaved }
+    // A retry going out clears nothing: from the first failed attempt until a save is confirmed,
+    // the draft is failed for the header, the notice, the announcer and the leave checks.
+    if (this.inFlight) return { phase: this.lastTrouble ? 'failed' : 'saving', revision, unsaved }
     if (this.retryRequest) return { phase: 'failed', revision, unsaved }
     if (this.dirty) return { phase: 'waiting', revision, unsaved }
     return { phase: revision > 0 ? 'saved' : 'new', revision, unsaved }
@@ -512,7 +599,8 @@ export class DraftSaveQueue {
       next.reason !== previous.reason ||
       next.conflict !== previous.conflict ||
       next.revision !== previous.revision ||
-      next.unsaved !== previous.unsaved
+      next.unsaved !== previous.unsaved ||
+      next.trouble !== previous.trouble
 
     if (changed) {
       this.status = next
@@ -526,7 +614,9 @@ export class DraftSaveQueue {
   /** What a flush reports now, or `undefined` while it must wait */
   private flushResultNow(): FlushResult | undefined {
     if (!this.hasUnsaved()) return { ok: true }
-    if (this.stop) return { ok: false, reason: 'stopped' }
+    if (this.disposed) return { ok: false, reason: 'disposed' }
+    if (this.stop) return { ok: false, reason: 'stopped', stop: this.stop.reason }
+    if (this.paused && !this.inFlight) return { ok: false, reason: 'paused' }
     if (this.offline) return { ok: false, reason: 'offline' }
     if (this.retryRequest && !this.inFlight) return { ok: false, reason: 'failed' }
     return undefined
@@ -542,7 +632,7 @@ export class DraftSaveQueue {
 
   private armSendTimer() {
     clearTimeout(this.sendTimer)
-    if (this.disposed) return
+    if (this.disposed || this.paused) return
     const dueAt = Math.min(
       this.lastChangeAt + SAVE_DELAY_MS,
       (this.firstDirtyAt ?? this.lastChangeAt) + SAVE_MAX_WAIT_MS,
@@ -565,6 +655,7 @@ export class DraftSaveQueue {
   private sendNow() {
     clearTimeout(this.sendTimer)
     this.sendTimer = undefined
+    if (this.disposed || this.paused) return
     if (this.inFlight || this.retryRequest || this.stop || !this.dirty) return
 
     const outcome = this.build()
@@ -593,7 +684,7 @@ export class DraftSaveQueue {
 
   private sendRetry() {
     const built = this.retryRequest
-    if (!built || this.inFlight || this.stop) return
+    if (!built || this.inFlight || this.stop || this.paused || this.disposed) return
     if (!this.options.env.isOnline()) {
       this.goOffline()
       return
@@ -677,6 +768,7 @@ export class DraftSaveQueue {
 
   private goOffline() {
     this.offline = true
+    this.lastTrouble = 'offline'
     if (this.disposed) return
     this.unsubscribeOnline ??= this.options.env.onOnline(this.handleOnline)
     this.update()
@@ -727,10 +819,12 @@ export class DraftSaveQueue {
     // An answer to an attempt that timed out is too late: its retry is the same request.
     if (this.inFlight !== attempt) return
     this.inFlight = null
+    this.answerIdleWaiters()
     const { request, bodyJson } = attempt.built
 
     if (outcome.kind === 'saved') {
       this.attempts = 0
+      this.lastTrouble = null
       this.currentRevision = outcome.revision
       this.confirmed = applyChanges(this.confirmed, request.changes)
       if (bodyJson !== undefined) this.confirmedBodyJson = bodyJson
@@ -739,6 +833,8 @@ export class DraftSaveQueue {
         id: outcome.id,
         revision: outcome.revision,
         created: outcome.created,
+        savedAt: outcome.savedAt,
+        confirmed: this.confirmed,
       })
       // A flush waiting on this answer sends what changed meanwhile now; otherwise at its due time.
       if (this.waiters.length > 0) this.sendNow()
@@ -748,6 +844,7 @@ export class DraftSaveQueue {
     }
 
     if (outcome.kind === 'retry') {
+      this.lastTrouble = 'failed'
       this.retryRequest = attempt.built
       this.attempts += 1
       this.scheduleRetry()
@@ -770,7 +867,7 @@ export class DraftSaveQueue {
 
   private scheduleRetry() {
     this.clearRetryTimer()
-    if (this.disposed) return
+    if (this.disposed || this.paused) return
     const base = Math.min(RETRY_BASE_MS * 2 ** (this.attempts - 1), RETRY_MAX_MS)
     const jitter = 1 + (this.options.env.random() * 2 - 1) * RETRY_JITTER
     this.retryTimer = setTimeout(() => {

@@ -166,8 +166,8 @@ test('the identical request sent twice answers the same revision and writes once
     await transport.send(first, { signal: new AbortController().signal }),
   ]
   expect(answers).toEqual([
-    { kind: 'saved', id, revision: 1, created: true },
-    { kind: 'saved', id, revision: 1, created: true },
+    { kind: 'saved', id, revision: 1, created: true, savedAt: expect.any(Date) as Date },
+    { kind: 'saved', id, revision: 1, created: true, savedAt: expect.any(Date) as Date },
   ])
   expect(await stored(client, id)).toMatchObject({ revision: 1, title: 'Once' })
 })
@@ -201,7 +201,11 @@ test(`a body of ${DRAFT_BODY_MAX_DEPTH} levels is saved; one more is stopped her
   over.source.body = bodyOfDepth(DRAFT_BODY_MAX_DEPTH + 1)
   over.queue.markChanged('body')
   const sentBefore = requests.length
-  await expect(over.queue.flush()).resolves.toEqual({ ok: false, reason: 'stopped' })
+  await expect(over.queue.flush()).resolves.toEqual({
+    ok: false,
+    reason: 'stopped',
+    stop: 'draft-body-too-deep',
+  })
   expect(over.queue.getStatus()).toMatchObject({ phase: 'stopped', reason: 'draft-body-too-deep' })
   expect(requests).toHaveLength(sentBefore)
   expect(over.saveIdsTaken()).toBe(0)
@@ -230,7 +234,11 @@ test(`a body of ${DRAFT_BODY_MAX_BYTES} bytes is saved; one byte more is stopped
   over.source.body = bodyOfBytes(DRAFT_BODY_MAX_BYTES + 1)
   over.queue.markChanged('body')
   const sentBefore = requests.length
-  await expect(over.queue.flush()).resolves.toEqual({ ok: false, reason: 'stopped' })
+  await expect(over.queue.flush()).resolves.toEqual({
+    ok: false,
+    reason: 'stopped',
+    stop: 'draft-too-large',
+  })
   expect(over.queue.getStatus()).toMatchObject({ phase: 'stopped', reason: 'draft-too-large' })
   expect(requests).toHaveLength(sentBefore)
 
@@ -350,7 +358,11 @@ test('the store: a draft deleted elsewhere stops with draft-not-found and is not
   })
 
   session.updateDraft({ title: 'Edited after the delete' })
-  await expect(store.flushAll()).resolves.toEqual({ ok: false, reason: 'stopped' })
+  await expect(store.flushAll()).resolves.toEqual({
+    ok: false,
+    reason: 'stopped',
+    stop: 'draft-not-found',
+  })
   expect(session.getSnapshot().save).toMatchObject({ phase: 'stopped', reason: 'draft-not-found' })
   expect(await client.draft.get.query({ id })).toEqual({ status: 'none' })
 })
@@ -370,6 +382,10 @@ test('the store: a draft published from its id stops with draft-published', asyn
   })
 
   session.updateDraft({ title: 'Edited after publishing' })
-  await expect(store.flushAll()).resolves.toEqual({ ok: false, reason: 'stopped' })
+  await expect(store.flushAll()).resolves.toEqual({
+    ok: false,
+    reason: 'stopped',
+    stop: 'draft-published',
+  })
   expect(session.getSnapshot().save).toMatchObject({ phase: 'stopped', reason: 'draft-published' })
 })

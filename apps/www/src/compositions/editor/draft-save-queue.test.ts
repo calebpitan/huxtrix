@@ -174,7 +174,7 @@ function createHarness(
       return call
     },
     saved(revision: number, created = false): SaveOutcome {
-      return { kind: 'saved', id: ID, revision, created }
+      return { kind: 'saved', id: ID, revision, created, savedAt: new Date(0) }
     },
   }
 }
@@ -345,7 +345,8 @@ describe('the identical retry', () => {
     expect(harness.last().request).toBe(first.request)
 
     await first.answer(harness.saved(9))
-    expect(harness.queue.getStatus().phase).toBe('saving')
+    // The retry is still out, after a failure: failed until a save is confirmed.
+    expect(harness.queue.getStatus().phase).toBe('failed')
     expect(harness.queue.revision).toBe(1)
   })
 
@@ -587,7 +588,9 @@ describe('what is sent', () => {
       },
     })
     await harness.last().answer(harness.saved(1, true))
-    expect(harness.onSaved).toHaveBeenCalledWith({ id: ID, revision: 1, created: true })
+    expect(harness.onSaved).toHaveBeenCalledWith(
+      expect.objectContaining({ id: ID, revision: 1, created: true, savedAt: new Date(0) }),
+    )
 
     harness.change('subtitle', 'Sub')
     await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
@@ -725,7 +728,13 @@ describe('a transport that throws before it returns', () => {
         send: (request) => {
           sends.push(request)
           if (sends.length === 1) throw new Error('thrown before a promise')
-          return Promise.resolve({ kind: 'saved', id: ID, revision: 2, created: false })
+          return Promise.resolve({
+            kind: 'saved',
+            id: ID,
+            revision: 2,
+            created: false,
+            savedAt: new Date(0),
+          })
         },
       },
       env: {
@@ -873,7 +882,11 @@ describe('flush', () => {
     harness.setOnline(true)
     await settle()
     await harness.last().answer({ kind: 'refused', reason: 'bad-input' })
-    await expect(harness.queue.flush()).resolves.toEqual({ ok: false, reason: 'stopped' })
+    await expect(harness.queue.flush()).resolves.toEqual({
+      ok: false,
+      reason: 'stopped',
+      stop: 'bad-input',
+    })
 
     const slow = savedDraft()
     harness = slow
@@ -903,7 +916,7 @@ describe('status', () => {
       'waiting',
       'saving',
       'failed',
-      'saving',
+      // The retry going out changes nothing the author sees: still failed until it is answered.
       'waiting',
       'saving',
       'saved',
@@ -1016,7 +1029,7 @@ describe('leaveRisk', () => {
     expect(harness.queue.leaveRisk()).toBe(true)
 
     await vi.advanceTimersByTimeAsync(RETRY_BASE_MS)
-    expect(harness.queue.getStatus().phase).toBe('saving')
+    expect(harness.queue.getStatus().phase).toBe('failed')
     expect(harness.queue.leaveRisk()).toBe(true)
     await harness.last().answer(harness.saved(2))
     expect(harness.queue.leaveRisk()).toBe(false)
@@ -1173,7 +1186,8 @@ describe('dispose', () => {
 
     harness.queue.dispose()
 
-    await expect(flushed).resolves.toEqual({ ok: false, reason: 'failed' })
+    // Dropped with the change unsaved: it will never be sent, and the flush says so.
+    await expect(flushed).resolves.toEqual({ ok: false, reason: 'disposed' })
     await harness.last().answer({ kind: 'retry' })
     await vi.advanceTimersByTimeAsync(10 * RETRY_MAX_MS)
     harness.change('title', 'two')
@@ -1227,5 +1241,150 @@ describe('dispose', () => {
     harness.setOnline(false)
     await harness.queue.flush()
     expect(harness.onlineListeners).toBe(0)
+  })
+})
+
+describe('after a recovery', () => {
+  test('the next failure waits the first interval again, not the doubled one', async () => {
+    harness = savedDraft()
+    harness.change('title', 'A')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    await harness.last().answer({ kind: 'retry' })
+    await vi.advanceTimersByTimeAsync(RETRY_BASE_MS)
+    await harness.last().answer({ kind: 'retry' })
+    await vi.advanceTimersByTimeAsync(RETRY_BASE_MS * 2)
+    expect(harness.calls).toHaveLength(3)
+    await harness.last().answer(harness.saved(2))
+
+    harness.change('title', 'B')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.calls).toHaveLength(4)
+    await harness.last().answer({ kind: 'retry' })
+    await vi.advanceTimersByTimeAsync(RETRY_BASE_MS)
+    expect(harness.calls).toHaveLength(5)
+  })
+})
+
+describe('a dropped queue', () => {
+  test('a flush after dispose sends nothing and says the change will not be sent', async () => {
+    harness = savedDraft()
+    harness.change('title', 'A')
+    harness.queue.dispose()
+    await expect(harness.queue.flush()).resolves.toEqual({ ok: false, reason: 'disposed' })
+    await vi.advanceTimersByTimeAsync(SAVE_MAX_WAIT_MS)
+    expect(harness.calls).toHaveLength(0)
+  })
+
+  test('with nothing unsaved, a flush after dispose is ok', async () => {
+    harness = savedDraft()
+    harness.queue.dispose()
+    await expect(harness.queue.flush()).resolves.toEqual({ ok: true })
+  })
+})
+
+describe('pause', () => {
+  test('sends nothing until resume: not the due change, not a retry, not a flush', async () => {
+    harness = savedDraft()
+    harness.change('title', 'A')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    await harness.last().answer({ kind: 'retry' })
+    harness.queue.pause()
+    harness.change('subtitle', 'B')
+
+    await vi.advanceTimersByTimeAsync(SAVE_MAX_WAIT_MS)
+    await expect(harness.queue.flush()).resolves.toEqual({ ok: false, reason: 'paused' })
+    expect(harness.calls).toHaveLength(1)
+    expect(harness.queue.getStatus().unsaved).toBe(true)
+
+    harness.queue.resume()
+    await settle()
+    // The request to retry goes first, unchanged; the change made meanwhile follows it.
+    expect(harness.calls).toHaveLength(2)
+    expect(harness.calls[1]?.sent).toEqual(harness.calls[0]?.sent)
+    await harness.last().answer(harness.saved(2))
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.calls).toHaveLength(3)
+    expect(harness.last().sent.changes).toMatchObject({ subtitle: 'B' })
+  })
+
+  test('whenIdle waits for the request in flight, and resolves at once when there is none', async () => {
+    harness = savedDraft()
+    await harness.queue.whenIdle()
+    harness.change('title', 'A')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    harness.queue.pause()
+    let idle = false
+    void harness.queue.whenIdle().then(() => {
+      idle = true
+    })
+    await settle()
+    expect(idle).toBe(false)
+    await harness.last().answer(harness.saved(2))
+    expect(idle).toBe(true)
+  })
+
+  test('a request never answered: idle once it times out, and its retry is not sent while paused', async () => {
+    harness = savedDraft()
+    harness.change('title', 'A')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    harness.queue.pause()
+    let idle = false
+    void harness.queue.whenIdle().then(() => {
+      idle = true
+    })
+    await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS)
+    expect(idle).toBe(true)
+    await vi.advanceTimersByTimeAsync(RETRY_MAX_MS * 4)
+    expect(harness.calls).toHaveLength(1)
+  })
+})
+
+describe('a retry in flight', () => {
+  async function failedThenRetrying() {
+    harness = savedDraft()
+    harness.change('title', 'A')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    await harness.last().answer({ kind: 'retry' })
+    expect(harness.queue.getStatus().phase).toBe('failed')
+    // The backoff sends the retry; it hangs.
+    await vi.advanceTimersByTimeAsync(RETRY_BASE_MS)
+    expect(harness.calls).toHaveLength(2)
+  }
+
+  test('is still failed for everything: the status, the trouble, and both leave checks', async () => {
+    await failedThenRetrying()
+    expect(harness.queue.getStatus()).toMatchObject({ phase: 'failed', trouble: 'failed' })
+    expect(harness.queue.sendBlocked()).toBe(true)
+    expect(harness.queue.leaveRisk()).toBe(true)
+  })
+
+  test('the attempt succeeding clears it', async () => {
+    await failedThenRetrying()
+    await harness.last().answer(harness.saved(2))
+    const status = harness.queue.getStatus()
+    expect(status.phase).toBe('saved')
+    expect(status.trouble).toBeUndefined()
+    expect(harness.queue.sendBlocked()).toBe(false)
+    expect(harness.queue.leaveRisk()).toBe(false)
+  })
+
+  test('a flush during the attempt resolves with its outcome, either way', async () => {
+    await failedThenRetrying()
+    const failing = harness.queue.flush()
+    await harness.last().answer({ kind: 'retry' })
+    await expect(failing).resolves.toEqual({ ok: false, reason: 'failed' })
+
+    await vi.advanceTimersByTimeAsync(RETRY_BASE_MS * 2)
+    const saving = harness.queue.flush()
+    await harness.last().answer(harness.saved(2))
+    await expect(saving).resolves.toEqual({ ok: true })
+  })
+
+  test('the first attempt, before any failure, is saving', async () => {
+    harness = savedDraft()
+    harness.change('title', 'A')
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    expect(harness.queue.getStatus().phase).toBe('saving')
+    expect(harness.queue.sendBlocked()).toBe(false)
   })
 })

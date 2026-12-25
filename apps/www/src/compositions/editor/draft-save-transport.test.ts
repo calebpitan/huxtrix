@@ -22,6 +22,9 @@ const SAVE_ID = '01KCZZZZZZZZZZZZZZZZZZZZ01'
 /** One reply of the fake network: a tRPC result or error, and its HTTP status */
 type Reply = { status: number; body: unknown } | { network: true } | { raw: string; status: number }
 
+/** The server's `savedAt` in every saved reply, as the transport reads it back. */
+const SAVED_AT = new Date('2026-12-17T00:00:00.000Z')
+
 const savedReply = (revision: number): Reply => ({
   status: 200,
   body: {
@@ -118,7 +121,13 @@ describe('the request on the wire', () => {
     const { transport, sent } = harness(savedReply(4))
     const outcome = await transport.send(sentRequest, { signal: signal() })
 
-    expect(outcome).toEqual({ kind: 'saved', id: ID, revision: 4, created: false })
+    expect(outcome).toEqual({
+      kind: 'saved',
+      id: ID,
+      revision: 4,
+      created: false,
+      savedAt: SAVED_AT,
+    })
     expect(sent).toHaveLength(1)
     expect(sent[0]?.init?.keepalive).toBeUndefined()
     expect(sent[0]?.body).toBe(JSON.stringify({ 0: { json: sentRequest } }))
@@ -152,12 +161,14 @@ describe('answers', () => {
       id: ID,
       revision: 1,
       created: true,
+      savedAt: SAVED_AT,
     })
     await expect(transport.send(request(), { signal: signal() })).resolves.toEqual({
       kind: 'saved',
       id: ID,
       revision: 5,
       created: false,
+      savedAt: SAVED_AT,
     })
   })
 
