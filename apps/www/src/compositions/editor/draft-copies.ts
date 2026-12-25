@@ -376,12 +376,15 @@ export interface DraftCopies {
   /**
    * Stores `copy` unless the stored one is on a newer revision or of a newer version. A first copy
    * of a draft may remove the account's oldest beyond `COPY_LIMIT`.
+   *
+   * `blind` (the page is being hidden): the put is issued at once, with no read before it and no
+   * trim, and the transaction committed, so it can finish before the page goes. The page knows the
+   * slot's base and version from its own read at load; what it gives up is another tab moving the
+   * slot to a newer base in that same second.
    */
-  write(copy: CopyWrite): Promise<CopyWriteOutcome>
+  write(copy: CopyWrite, options?: { blind?: boolean }): Promise<CopyWriteOutcome>
   /** Removes the copy of `draftId` if it holds `content` (the server now holds the same). */
   removeIfHolds(draftId: string, content: CopyContent): Promise<void>
-  /** Removes the copy of `draftId` if it is the one `writer` wrote at `writtenAt`. */
-  removeIfWritten(draftId: string, writer: string, writtenAt: number): Promise<void>
   /** Removes the copy of `draftId`, whatever it holds. */
   remove(draftId: string): Promise<void>
   /** Removes every account's copies older than `COPY_MAX_AGE_MS`. */
@@ -395,7 +398,6 @@ const NO_COPIES = (userId: string): DraftCopies => ({
   read: () => Promise.resolve({ kind: 'none' }),
   write: () => Promise.resolve({ kind: 'failed' }),
   removeIfHolds: () => Promise.resolve(),
-  removeIfWritten: () => Promise.resolve(),
   remove: () => Promise.resolve(),
   prune: () => Promise.resolve(),
   clear: () => Promise.resolve(),
@@ -453,25 +455,30 @@ export function createDraftCopies(options: {
         { kind: 'none' },
       ),
 
-    write: (copy) =>
+    write: (copy, options = {}) =>
       inTransaction<CopyWriteOutcome>(
         async (store) => {
+          const stamped = () => {
+            const writtenAt = now()
+            store.put({
+              v: COPY_VERSION,
+              userId,
+              draftId: copy.draftId,
+              baseRevision: copy.baseRevision,
+              writtenAt,
+              writer: copy.writer,
+              fields: copy.fields,
+              bodyJson: copy.bodyJson,
+              pendingJson: copy.pending ? JSON.stringify(copy.pending) : null,
+            })
+            return writtenAt
+          }
+          if (options.blind) return { kind: 'written', writtenAt: stamped() }
           const stored: unknown = await result(store.get([userId, copy.draftId]))
           if (isUnknownVersion(stored)) return { kind: 'kept' }
           const base = storedBase(stored)
           if (base !== null && base > copy.baseRevision) return { kind: 'kept' }
-          const writtenAt = now()
-          store.put({
-            v: COPY_VERSION,
-            userId,
-            draftId: copy.draftId,
-            baseRevision: copy.baseRevision,
-            writtenAt,
-            writer: copy.writer,
-            fields: copy.fields,
-            bodyJson: copy.bodyJson,
-            pendingJson: copy.pending ? JSON.stringify(copy.pending) : null,
-          })
+          const writtenAt = stamped()
           if (stored === undefined) {
             const index = store.index(BY_ACCOUNT)
             const count = await result(index.count(accountRange()))
@@ -490,22 +497,6 @@ export function createDraftCopies(options: {
         if (isUnknownVersion(stored)) return
         const held = rawContent(stored)
         if (held && copyHolds(held, content)) store.delete(key)
-      }, undefined),
-
-    removeIfWritten: (draftId, writer, writtenAt) =>
-      inTransaction(async (store) => {
-        const key = [userId, draftId]
-        const stored: unknown = await result(store.get(key))
-        if (
-          typeof stored === 'object' &&
-          stored !== null &&
-          'writer' in stored &&
-          stored.writer === writer &&
-          'writtenAt' in stored &&
-          stored.writtenAt === writtenAt
-        ) {
-          store.delete(key)
-        }
       }, undefined),
 
     remove: (draftId) =>

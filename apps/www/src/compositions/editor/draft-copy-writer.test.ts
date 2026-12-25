@@ -1,3 +1,4 @@
+import { IDBObjectStore, IDBTransaction } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { copyWrite, memoryCopyBackend, putRawCopy, rawCopies } from '../../../test/draft-copies'
@@ -10,6 +11,7 @@ import {
   createDraftCopies,
 } from './draft-copies'
 import { COPY_WRITE_INTERVAL_MS } from './draft-copy-writer'
+import { showsOnDevice } from './draft-save-copy'
 import { SAVE_DELAY_MS } from './draft-save-queue'
 import { COPY_READ_BOUND_MS, type DraftCopy, DraftStore, initialDraft } from './draft-store'
 
@@ -65,7 +67,7 @@ function storeOn(backend: CopyBackend, wrap: (copies: DraftCopies) => DraftCopie
 
 /** The stored draft at `revision`, its copy read first (as its scope does). */
 async function openStored(store: DraftStore, revision = 3) {
-  store.readCopy(STORED)
+  store.readRecovery(STORED)
   await drain()
   return store.open(STORED, copyOf('Stored', revision))
 }
@@ -127,7 +129,7 @@ describe('when a copy is written', () => {
     expect((await storedValues(backend))[0]).toMatchObject({ fields: { title: 'Hidden' } })
   })
 
-  test('"on this device" once written, not after a change, not after a failed write', async () => {
+  test('"on this device" once written, still after a change (a write is due), not after a failed write', async () => {
     const backend = memoryCopyBackend()
     const { store, copies } = storeOn(backend)
     const session = await openStored(store)
@@ -136,10 +138,36 @@ describe('when a copy is written', () => {
     expect(session.getSnapshot().onDevice).toBe(true)
 
     session.updateDraft({ title: 'Two' })
-    expect(session.getSnapshot().onDevice).toBe(false)
+    expect(session.getSnapshot().onDevice).toBe(true)
     vi.spyOn(copies, 'write').mockResolvedValue({ kind: 'failed' })
     await advance(COPY_WRITE_INTERVAL_MS)
     expect(session.getSnapshot().onDevice).toBe(false)
+  })
+
+  test('the word stays steady while the author types with a failing save (R3)', async () => {
+    const backend = memoryCopyBackend()
+    const { store, fake } = storeOn(backend)
+    const session = await openStored(store)
+    session.updateDraft({ title: 'Typed' })
+    await advance(SAVE_DELAY_MS)
+    const call = fake.calls[0]
+    if (!call) throw new Error('nothing was sent')
+    await call.answer({ kind: 'retry' })
+    await advance(COPY_WRITE_INTERVAL_MS)
+    const word = () => {
+      const { save, onDevice } = session.getSnapshot()
+      return save !== null && showsOnDevice(save, onDevice)
+    }
+    expect(word()).toBe(true)
+
+    const seen: boolean[] = []
+    for (let key = 0; key < 20; key++) {
+      session.updateDraft({ title: `Typed ${String(key)}` })
+      seen.push(word())
+      await advance(300)
+      seen.push(word())
+    }
+    expect(seen.every(Boolean)).toBe(true)
   })
 })
 
@@ -256,9 +284,9 @@ describe('a copy this page has not read is never replaced or removed', () => {
     const before = await storedValues(backend)
     const slow = slowReads()
     const { store, copies } = storeOn(backend, slow.wrap)
-    store.readCopy(STORED)
+    store.readRecovery(STORED)
     await advance(COPY_READ_BOUND_MS)
-    expect(store.copyReadOf(STORED)).toEqual({ kind: 'late' })
+    expect(store.recoveryReadOf(STORED)).toEqual({ kind: 'late' })
 
     const session = store.open(STORED, copyOf('Stored', 3))
     const write = vi.spyOn(copies, 'write')
@@ -266,7 +294,7 @@ describe('a copy this page has not read is never replaced or removed', () => {
     await advance(COPY_WRITE_INTERVAL_MS)
     slow.release()
     await drain()
-    expect(store.copyGateOf(STORED)).toBe('blocked')
+    expect(store.recoveryGateOf(STORED)).toBe('blocked')
     session.updateDraft({ title: 'Typed after the read' })
     store.writeCopiesNow()
     await advance(SAVE_DELAY_MS)
@@ -280,15 +308,33 @@ describe('a copy this page has not read is never replaced or removed', () => {
     expect(read.kind === 'copy' && read.copy.fields.title).toBe('Left')
   })
 
-  test('a read still going: nothing is written until it finishes, then the copy is written', async () => {
+  test('a read still going: the draft takes no change meanwhile', async () => {
+    const backend = memoryCopyBackend()
+    const slow = slowReads()
+    const { store } = storeOn(backend, slow.wrap)
+    store.readRecovery(STORED)
+    const session = store.open(STORED, copyOf('Stored', 3))
+    expect(session.getSnapshot().awaitingRecovery).toBe(true)
+    session.updateDraft({ title: 'Dropped' })
+    expect(session.getSnapshot().draft.title).toBe('Stored')
+
+    slow.release()
+    await drain()
+    expect(session.getSnapshot().awaitingRecovery).toBe(false)
+    session.updateDraft({ title: 'Taken' })
+    expect(session.getSnapshot().draft.title).toBe('Taken')
+  })
+
+  test('a read still going for a session with changes of its own: nothing is written until it finishes', async () => {
     const backend = memoryCopyBackend()
     const slow = slowReads()
     const { store, copies } = storeOn(backend, slow.wrap)
-    store.readCopy(STORED)
     const session = store.open(STORED, copyOf('Stored', 3))
-    const write = vi.spyOn(copies, 'write')
     session.updateDraft({ title: 'Waiting' })
-    await advance(COPY_WRITE_INTERVAL_MS / 2)
+    store.readRecovery(STORED)
+    const write = vi.spyOn(copies, 'write')
+    session.updateDraft({ title: 'Still waiting' })
+    await advance(COPY_WRITE_INTERVAL_MS)
     expect(write).not.toHaveBeenCalled()
 
     slow.release()
@@ -308,7 +354,7 @@ describe('a copy this page has not read is never replaced or removed', () => {
     await putRawCopy(backend, newer)
     const { store, copies } = storeOn(backend)
     const session = await openStored(store)
-    expect(store.copyGateOf(STORED)).toBe('blocked')
+    expect(store.recoveryGateOf(STORED)).toBe('blocked')
     const write = vi.spyOn(copies, 'write')
     session.updateDraft({ title: 'Typed here' })
     await advance(SAVE_DELAY_MS)
@@ -418,5 +464,144 @@ describe('published elsewhere while this page held the draft', () => {
     await call.answer({ kind: 'refused', reason: 'draft-not-found' })
     await drain()
     expect(await storedValues(backend)).toEqual([])
+  })
+})
+
+describe('the write on hide (R2)', () => {
+  test('puts in the hide task with no read before it, commits, and holds the request the flush made; a reload resends it and ends saved', async () => {
+    const backend = memoryCopyBackend()
+    const { store, fake } = storeOn(backend)
+    const session = await openStored(store)
+    session.updateDraft({ title: 'Typed, then reload' })
+
+    // A spy calls through: the reads still happen, and are counted.
+    const get = vi.spyOn(IDBObjectStore.prototype, 'get')
+    const put = vi.spyOn(IDBObjectStore.prototype, 'put')
+    const commit = vi.spyOn(IDBTransaction.prototype, 'commit')
+
+    // The hide handler, as `DraftAutosave` runs it: the copy, then the flush, in one task.
+    store.writeCopiesNow()
+    void store.flushAll()
+    // Only microtasks of that task: no request has been answered.
+    for (let turn = 0; turn < 5; turn++) await Promise.resolve()
+    expect(get).not.toHaveBeenCalled()
+    expect(put.mock.calls.length).toBeGreaterThanOrEqual(1)
+    expect(commit).toHaveBeenCalled()
+    vi.restoreAllMocks()
+
+    const call = fake.calls[0]
+    if (!call) throw new Error('the flush sent nothing')
+    await drain()
+    const stored = await storedValues(backend)
+    expect(stored[0]).toMatchObject({ baseRevision: 3, pendingJson: JSON.stringify(call.request) })
+
+    // The page goes. Reloaded, the keepalive save having landed (the server is at 4 with that
+    // text): the copy holds what the server holds, so it goes, and nothing conflicts.
+    const landedStore = storeOn(backend)
+    landedStore.store.readRecovery(STORED)
+    await drain()
+    const landed = copyOf('Typed, then reload', 4)
+    expect(landedStore.store.takeRecovery(STORED, { revision: 4, read: () => landed })).toBe(
+      'removed',
+    )
+    await drain()
+    expect(await storedValues(backend)).toEqual([])
+  })
+
+  test('the keepalive save did not land: the reload sends the same request again and ends saved', async () => {
+    const backend = memoryCopyBackend()
+    const { store, fake } = storeOn(backend)
+    const session = await openStored(store)
+    session.updateDraft({ title: 'Typed, then reload' })
+    store.writeCopiesNow()
+    void store.flushAll()
+    await drain()
+    const call = fake.calls[0]
+    if (!call) throw new Error('the flush sent nothing')
+
+    const next = storeOn(backend)
+    next.store.readRecovery(STORED)
+    await drain()
+    const server = { revision: 3, read: () => copyOf('Stored', 3) }
+    expect(next.store.takeRecovery(STORED, server)).toBe('restored')
+    next.store.get(STORED)?.startRestore()
+    await drain()
+    const resent = next.fake.calls[0]
+    if (!resent) throw new Error('nothing was resent')
+    expect(resent.request.saveId).toBe(call.request.saveId)
+    await resent.answer(next.fake.applied(resent.request))
+    await drain()
+    expect(next.store.get(STORED)?.getSnapshot().save).toMatchObject({ phase: 'saved' })
+    expect(next.fake.calls).toHaveLength(1)
+  })
+})
+
+describe('a session of this page load (S3)', () => {
+  test('taken over from the handover: its own copy is superseded by it, and it goes on writing', async () => {
+    const backend = memoryCopyBackend()
+    const handover = new Map()
+    const copies = createDraftCopies({ backend, userId: USER, now: () => Date.now() })
+    const first = new DraftStore({ copies, handover })
+    first.enableSaving(createFakeSaving().saving)
+    first.readRecovery(STORED)
+    await drain()
+    const session = first.open(STORED, copyOf('Stored', 3))
+    session.updateDraft({ title: 'Before leaving' })
+    await advance(COPY_WRITE_INTERVAL_MS)
+    expect(titlesOf(await storedValues(backend))).toEqual(['Before leaving'])
+    first.disableSaving(SAVE_AFTER_LEAVE_MS)
+
+    // Back into the create routes in the same tab: a new store takes the session over.
+    const second = new DraftStore({ copies, handover })
+    second.enableSaving(createFakeSaving().saving)
+    second.readRecovery(STORED)
+    await drain()
+    const source = { revision: 3, read: () => copyOf('Stored', 3) }
+    const taken = second.open(STORED, source)
+    expect(taken).toBe(session)
+    second.claim(taken)
+    expect(second.takeRecovery(STORED, source)).toBe('none')
+    expect(second.recoveryGateOf(STORED)).toBe('free')
+
+    taken.updateDraft({ title: 'After coming back' })
+    await advance(COPY_WRITE_INTERVAL_MS)
+    expect(titlesOf(await storedValues(backend))).toEqual(['After coming back'])
+  })
+
+  test('taken over: the new store gate governs it, so a copy from another tab found meanwhile is left alone', async () => {
+    const backend = memoryCopyBackend()
+    const handover = new Map()
+    const copies = createDraftCopies({ backend, userId: USER, now: () => Date.now() })
+    const first = new DraftStore({ copies, handover })
+    first.enableSaving(createFakeSaving().saving)
+    first.readRecovery(STORED)
+    await drain()
+    const session = first.open(STORED, copyOf('Stored', 3))
+    session.updateDraft({ title: 'Before leaving' })
+    await advance(COPY_WRITE_INTERVAL_MS)
+    first.disableSaving(SAVE_AFTER_LEAVE_MS)
+
+    // Another tab wrote the slot since.
+    await createDraftCopies({ backend, userId: USER }).write(
+      copyWrite(STORED, {
+        baseRevision: 3,
+        writer: 'another-tab',
+        fields: { ...copyWrite(STORED).fields, title: 'Another tab' },
+      }),
+    )
+    const second = new DraftStore({ copies, handover })
+    second.enableSaving(createFakeSaving().saving)
+    second.readRecovery(STORED)
+    await drain()
+    const source = { revision: 3, read: () => copyOf('Stored', 3) }
+    const taken = second.open(STORED, source)
+    second.claim(taken)
+    expect(second.takeRecovery(STORED, source)).toBe('none')
+    expect(second.recoveryGateOf(STORED)).toBe('blocked')
+
+    taken.updateDraft({ title: 'After coming back' })
+    second.writeCopiesNow()
+    await advance(COPY_WRITE_INTERVAL_MS)
+    expect(titlesOf(await storedValues(backend))).toEqual(['Another tab'])
   })
 })

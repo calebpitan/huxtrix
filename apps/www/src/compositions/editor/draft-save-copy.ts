@@ -5,7 +5,7 @@
  */
 import { DRAFT_BODY_MAX_BYTES, DRAFT_LIMIT } from '@hux/content'
 
-import type { DraftSavePhase, StopReason } from './draft-save-queue'
+import { type DraftSavePhase, type StopReason, isFinalStop } from './draft-save-queue'
 
 /**
  * A byte limit as an author reads it, in decimal units: 1,000,000 is `1 MB`, 64,000 is `64 KB`, and
@@ -161,12 +161,6 @@ export const OFFLINE_ON_DEVICE_COPY: SaveAlertCopy = {
   action: null,
 }
 
-/** Stops after which nothing will save the draft: the label stays as it is, copy or not. */
-const FINAL_STOP_REASONS: ReadonlySet<StopReason> = new Set<StopReason>([
-  'draft-published',
-  'draft-not-found',
-])
-
 /**
  * Whether the label reads `ON_DEVICE_WORD`: failing, offline or stopped (not for good) while the
  * browser holds the latest text. `waiting` and `saving` keep their words, so nothing flickers.
@@ -177,10 +171,8 @@ export function showsOnDevice(
 ): boolean {
   if (!onDevice) return false
   if (status.phase === 'failed' || status.phase === 'offline') return true
-  return (
-    status.phase === 'stopped' &&
-    (status.reason === undefined || !FINAL_STOP_REASONS.has(status.reason))
-  )
+  // After a final stop the label stays as it is, copy or not.
+  return status.phase === 'stopped' && !isFinalStop(status)
 }
 
 export const TRY_AGAIN_LABEL = 'Try again'

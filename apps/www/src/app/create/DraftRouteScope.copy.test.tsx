@@ -1,11 +1,20 @@
+import { useEffect } from 'react'
+
 import { act, render, screen } from '@testing-library/react'
 
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
+import { type Root, hydrateRoot } from 'react-dom/client'
+import { renderToString } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
-import { TextEditorProvider, useTextEditor } from '@/compositions/editor/TextEditorProvider'
+import {
+  TextEditorProvider,
+  useDraftReadOnly,
+  useTextEditor,
+} from '@/compositions/editor/TextEditorProvider'
 import { type CopyBackend, createDraftCopies } from '@/compositions/editor/draft-copies'
 import type { SaveRequest } from '@/compositions/editor/draft-save-queue'
+import { COPY_READ_BOUND_MS } from '@/compositions/editor/draft-store'
 import type { LoadedDraft } from '@/compositions/editor/loaded-draft'
 
 import { copyWrite, fieldsWith, paragraphJson, rawCopies } from '../../../test/draft-copies'
@@ -36,6 +45,7 @@ beforeEach(() => {
   vi.stubGlobal('indexedDB', factory)
   vi.stubGlobal('IDBKeyRange', IDBKeyRange)
   backend = { factory, keyRange: IDBKeyRange }
+  mounts = 0
   drafts += 1
   STORED = `01JFR0WS${String(drafts).padStart(18, '0')}`
   setNavigation({ pathname: `/create/${STORED}` })
@@ -58,9 +68,37 @@ async function drain() {
   })
 }
 
+/** How many times a scope's children mounted, since the test began. */
+let mounts = 0
+
 function DraftProbe() {
-  const { draft, draftId } = useTextEditor()
-  return <output data-testid="draft">{`${draftId ?? 'new'}:${draft.title}`}</output>
+  const { draft, draftId, updateDraft } = useTextEditor()
+  const readOnly = useDraftReadOnly()
+  useEffect(() => {
+    mounts += 1
+  }, [])
+  const handleType = () => {
+    updateDraft({ title: 'Typed' })
+  }
+  return (
+    <>
+      <output data-testid="draft">{`${draftId ?? 'new'}:${draft.title}`}</output>
+      <output data-testid="read-only">{String(readOnly)}</output>
+      <button type="button" onClick={handleType}>
+        Type
+      </button>
+    </>
+  )
+}
+
+function readOnly(): boolean {
+  return screen.getByTestId('read-only').textContent === 'true'
+}
+
+function type() {
+  act(() => {
+    screen.getByRole('button', { name: 'Type' }).click()
+  })
 }
 
 function renderScope(props: { loaded?: LoadedDraft; userId?: string }) {
@@ -119,11 +157,66 @@ function sentRequest(fake: ReturnType<typeof createFakeSaving>, index = 0): Save
 }
 
 describe('the browser holds no copy (row 1)', () => {
-  test('nothing is drawn while the page reads, then the server copy is drawn', async () => {
+  test('an in-app open: the server copy is drawn at once, read-only until the read answers; the children mount once', async () => {
     renderScope({ loaded: loadedAt(3) })
-    expect(drawn()).toBeNull()
-    await drain()
     expect(drawn()).toBe(`${STORED}:On the server`)
+    expect(readOnly()).toBe(true)
+    type()
+    expect(drawn()).toBe(`${STORED}:On the server`)
+
+    await drain()
+    expect(readOnly()).toBe(false)
+    expect(mounts).toBe(1)
+    type()
+    expect(drawn()).toBe(`${STORED}:Typed`)
+  })
+
+  test('a full load: hydrated with the server copy, read-only until the read answers; the children mount once', async () => {
+    const view = (
+      <TextEditorProvider key={USER} userId={USER}>
+        <StoreProbe />
+        <DraftRouteScope draftId={STORED} loaded={loadedAt(3)} page>
+          <DraftProbe />
+        </DraftRouteScope>
+      </TextEditorProvider>
+    )
+    // The server has no IndexedDB.
+    vi.stubGlobal('indexedDB', undefined)
+    const container = document.createElement('div')
+    container.innerHTML = renderToString(view)
+    document.body.append(container)
+    vi.stubGlobal('indexedDB', backend.factory)
+    let root: Root | undefined
+    act(() => {
+      root = hydrateRoot(container, view)
+    })
+    expect(readOnly()).toBe(true)
+    type()
+    expect(drawn()).toBe(`${STORED}:On the server`)
+    await drain()
+    expect(readOnly()).toBe(false)
+    expect(mounts).toBe(1)
+    act(() => {
+      root?.unmount()
+    })
+    container.remove()
+  })
+
+  test('a read that never answers: editable once the bound passes, the children mounted once', async () => {
+    class Hanging extends IDBFactory {
+      override open(name: string): IDBOpenDBRequest {
+        // A request whose events never fire, as a store that does not answer.
+        void name
+        return {} as IDBOpenDBRequest
+      }
+    }
+    vi.stubGlobal('indexedDB', new Hanging())
+    renderScope({ loaded: loadedAt(3) })
+    expect(readOnly()).toBe(true)
+    await act(() => vi.advanceTimersByTimeAsync(COPY_READ_BOUND_MS))
+    expect(readOnly()).toBe(false)
+    expect(drawn()).toBe(`${STORED}:On the server`)
+    expect(mounts).toBe(1)
   })
 
   test("another account's copy is never shown", async () => {
@@ -139,7 +232,11 @@ describe('the browser holds a copy', () => {
   test('row 2, on the revision the server holds: restored, then saved on that revision', async () => {
     await storeCopy({ baseRevision: 3 })
     renderScope({ loaded: loadedAt(3) })
+    // The server copy, read-only, until the copy is swapped in.
+    expect(drawn()).toBe(`${STORED}:On the server`)
+    expect(readOnly()).toBe(true)
     await drain()
+    expect(readOnly()).toBe(false)
     expect(drawn()).toBe(`${STORED}:From the copy`)
 
     const fake = enableSaving()
@@ -280,7 +377,7 @@ describe('the browser holds a copy', () => {
     await drain()
     expect(drawn()).toBe(`${STORED}:Typed here`)
     expect(await rawCopies(backend)).toEqual(before)
-    expect(heldStore().copyGateOf(STORED)).toBe('blocked')
+    expect(heldStore().recoveryGateOf(STORED)).toBe('blocked')
   })
 })
 

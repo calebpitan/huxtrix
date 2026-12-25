@@ -1023,9 +1023,14 @@ replaced.
 **When it is written.** At most once a second while the author types, and about a second after the
 last change. At once when the queue has a new request to send: the status change that announces it
 runs before the request leaves, in the same task, so the copy holds that request. In the hide
-handlers, before `flushAll`, in the same task and never awaited. Nothing is written while nothing is
-unsaved. A draft never stored that holds nothing (typed, then emptied) has no copy. A copy on an
-older base revision never replaces one on a newer.
+handlers (`writeCopiesNow`, then `flushAll`, in one task, never awaited), every write is blind: the
+put is issued in that task's microtasks with no read before it and the transaction committed
+(`commit()`), so it can finish when the page really goes, and the flush's own write holds the
+request it made. The read a blind write skips guards two rules this page knows already from its read
+at load (an older base never replaces a newer; a newer version's copy is left alone); what is given
+up is another tab moving the slot to a newer base in that same second. Nothing is written while
+nothing is unsaved. A draft never stored that holds nothing (typed, then emptied) has no copy. A
+copy on an older base revision never replaces one on a newer.
 
 **When it is removed.** Once the server holds the same text, if the copy holds that text. At the
 store's `drop()`, the one place delete (#74) and publish (#78) both end; publish waits for the
@@ -1046,28 +1051,38 @@ minted on this page needs no read. A usable copy that answers after the 1 s boun
 label never says "Saved on this device" for it.
 
 **The read.** `StoredDraftRouteScope` starts it on its first render, alongside the editor's chunk.
-The server and the hydrating render have no copy; after that the client draws nothing until the read
-answers or the bound passes, unless the session holds changes of its own. With no copy, that adds
-two awaited IndexedDB steps (open, then get; one where the page has opened the database already) and
-one render before the first draw. `/create/<id>` with no row is handled by the same scope, with
-`loaded` undefined.
+The server and the hydrating render have no copy. Until the read answers or the bound passes, the
+server's copy stays drawn and read-only: the session's `awaitingRecovery` makes `updateDraft` drop
+every change, and `useDraftReadOnly` makes the editors and the publish controls read-only (not on
+the hydrating render, which matches the server). A session holding changes of its own is never held
+so. With no copy, nothing is drawn again: the scope's children mount once, and the draft is editable
+after two awaited IndexedDB steps (open, then get; one where the page has opened the database
+already). With a copy restored, the scope is drawn again with the copy's text. `/create/<id>` with
+no row is handled by the same scope, with `loaded` undefined.
 
-| #   | The browser holds                                                 | The server holds       | Result                                                           |
-| --- | ----------------------------------------------------------------- | ---------------------- | ---------------------------------------------------------------- |
-| 1   | no usable copy (none, invalid, another account's, past the bound) | anything               | as without copies (the record and its wait)                      |
-| 2   | a copy at base B, nothing pending                                 | the row at B           | restored and saved at B                                          |
-| 3   | a copy at B with a request R                                      | the row at B           | R is sent again first, with its save id                          |
-| 4   | a copy at B with R                                                | B+1, written by R      | the resend is answered `saved` (a repeated save id); no conflict |
-| 5   | a copy at B                                                       | moved on by others     | the save stops on a conflict; #72's dialog                       |
-| 6   | a copy holding the server's text                                  | anything               | the copy is removed, the server's copy loads, the record resets  |
-| 7   | a copy at base 0                                                  | no row                 | restored as a new draft at that id                               |
-| 8   | a copy at base 1 or more                                          | no row                 | deleted elsewhere: the copy is removed                           |
-| 9   | anything                                                          | published              | the server redirects to the post                                 |
-| 10  | dropped in this tab                                               | (deleted or published) | the copy is removed at `drop()`                                  |
-| 11  | a session in memory with changes of its own                       | anything               | drawn at once; the copy is left as it is                         |
+| #   | The browser holds                                                 | The server holds       | Result                                                                              |
+| --- | ----------------------------------------------------------------- | ---------------------- | ----------------------------------------------------------------------------------- |
+| 1   | no usable copy (none, invalid, another account's, past the bound) | anything               | as without copies (the record and its wait)                                         |
+| 2   | a copy at base B, nothing pending                                 | the row at B           | restored and saved at B                                                             |
+| 3   | a copy at B with a request R                                      | the row at B           | R is sent again first, with its save id                                             |
+| 4   | a copy at B with R                                                | B+1, written by R      | the resend is answered `saved` (a repeated save id); no conflict                    |
+| 5   | a copy at B                                                       | moved on by others     | the save stops on a conflict; #72's dialog                                          |
+| 6   | a copy holding the server's text                                  | anything               | the copy is removed, the server's copy loads, the record resets                     |
+| 7   | a copy at base 0                                                  | no row                 | restored as a new draft at that id                                                  |
+| 8   | a copy at base 1 or more                                          | no row                 | deleted elsewhere: the copy is removed                                              |
+| 9   | anything                                                          | published              | the server redirects to the post                                                    |
+| 10  | dropped in this tab                                               | (deleted or published) | the copy is removed at `drop()`                                                     |
+| 11  | a session in memory with changes of its own                       | anything               | drawn at once; another page's copy is left as it is, this page load's is superseded |
 
-**The restore** (`DraftStore.takeCopy`, then `DraftSession.prepareRestore` and `startRestore`). In
-render, the session takes the copy's fields over the server's and the copy's body, on the copy's
+**Row 11 and the page load.** Copies carry their writer: one name per page load (`PAGE_WRITER`,
+module scope, as the handover is). A session holding changes of its own wins over a copy. If this
+page load wrote that copy (a session taken over from the handover, whose old store wrote it a moment
+before), the session supersedes it: the gate opens and it goes on writing. Another page's copy is
+left alone (the gate stays shut). A taken-over session writes through the new store's writer
+(`adoptHost`).
+
+**The restore** (`DraftStore.takeRecovery`, then `DraftSession.prepareRestore` and `startRestore`).
+In render, the session takes the copy's fields over the server's and the copy's body, on the copy's
 base revision, without notifying anyone; the scope draws a new `DraftScope` keyed by the restore. An
 effect then builds the queue on that base, with the copy's request to send again first (the queue's
 `resend`), marks every saved field changed, and flushes. If saving is not on yet, `enableSaving`
@@ -1079,10 +1094,12 @@ conflict.
 is. Its scope shows it at that address while the id is still only minted.
 
 **The label.** "Saved on this device" (`ON_DEVICE_WORD`), with no dot, while the save is failing,
-offline or stopped (not for good) and the session's `onDevice` is true: the copy was written and
-nothing changed since. A keystroke turns it off until the next write. The narrow alert has its own
-words for failing and offline with a copy. The announcer says it once per trouble episode. After a
-final stop (`draft-published`, `draft-not-found`) the label stays as it was, copy or not.
+offline or stopped (not for good) and the session's `onDevice` is true: the copy was written and the
+writer keeps up. It stays through keystrokes (the copy is then at most a second behind, the
+mechanism's own tolerance) and goes when a write fails or is kept, when the text is too large to
+copy, or when the server holds the text. The narrow alert has its own words for failing and offline
+with a copy. The announcer says it once per trouble episode. After a final stop (`draft-published`,
+`draft-not-found`) the label stays as it was, copy or not.
 
 Tests: `draft-copies.test.ts` (the module, on fake-indexeddb), `draft-copy-writer.test.ts` (when it
 writes and removes, the gates, two tabs, the drop on both paths, a published-elsewhere stop),

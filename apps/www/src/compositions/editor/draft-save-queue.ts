@@ -104,6 +104,23 @@ export type StopReason =
   /** A refusal with no reason: invalid input, which only a defect in the page sends */
   | 'bad-input'
 
+/** Stops that end a draft for good: nothing will save it from this page again. */
+export const FINAL_STOP_REASONS: ReadonlySet<StopReason> = new Set<StopReason>([
+  'draft-published',
+  'draft-not-found',
+])
+
+/** Whether `status` is stopped for good (see `FINAL_STOP_REASONS`). */
+export function isFinalStop(
+  status: { phase: DraftSavePhase; reason?: StopReason } | null,
+): boolean {
+  return (
+    status?.phase === 'stopped' &&
+    status.reason !== undefined &&
+    FINAL_STOP_REASONS.has(status.reason)
+  )
+}
+
 /** What the transport makes of one attempt. It never throws: a throw counts as no answer. */
 export type SaveOutcome =
   | { kind: 'saved'; id: string; revision: number; created: boolean; savedAt: Date }

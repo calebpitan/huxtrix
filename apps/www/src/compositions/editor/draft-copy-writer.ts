@@ -5,34 +5,26 @@
  * - Written at most once a second while the author types, and about a second after the last change.
  * - Written at once when the queue has a new request to send, before it leaves (the status change
  *   that tells of it comes first, in the same task), so the copy holds that request (`pending`).
- * - Written at once when the page is hidden (`writeNow`), before the flush on hide.
+ * - Written at once when the page is hidden (`writeNow`), and again by the flush on hide when it
+ *   makes a request: blind puts, issued in that task, so they can commit before the page goes.
  * - Only while something is unsaved. Once the server holds what the editor holds, the copy is
  *   removed if it holds the same.
  * - Never before this page's own read of the draft's copy has finished (`CopyGates`): a copy this
  *   page has not read is neither replaced nor removed.
- * - A draft that stopped for good (published, or no longer there) has its copy removed and gets no
- *   other; a draft never stored that holds nothing has none.
+ * - A draft no longer there has its copy removed and gets no other. A draft published elsewhere
+ *   keeps the copy of the words typed here while the page holds it. A draft never stored that holds
+ *   nothing has none.
+ * - `onDevice` stays true from the first copy of an unsaved change while the writer keeps up (a
+ *   write is due or done): a keystroke does not turn it off. A failed or kept write, text too large
+ *   to copy, or the server holding the text does.
  */
 import type { CopyContent, DraftCopies } from './draft-copies'
-import type { DraftSaveStatus, SaveRequest, StopReason } from './draft-save-queue'
+import { type DraftSaveStatus, type SaveRequest, isFinalStop } from './draft-save-queue'
 import { type SavedBodyLimits, isEmptyBody, toSavedBody } from './saved-body'
 import { type SavedFieldsWithoutBody, holdsContent } from './saved-fields'
 
 /** The shortest time between two writes while the author types, and the wait after a change. */
 export const COPY_WRITE_INTERVAL_MS = 1_000
-
-/** Stops that end a draft for good: nothing will save it again. */
-const FINAL_STOPS: ReadonlySet<StopReason> = new Set<StopReason>([
-  'draft-published',
-  'draft-not-found',
-])
-
-/** Whether a stop ends the draft for good. */
-export function isFinalStop(status: Pick<DraftSaveStatus, 'phase' | 'reason'> | null): boolean {
-  return (
-    status?.phase === 'stopped' && status.reason !== undefined && FINAL_STOPS.has(status.reason)
-  )
-}
 
 /**
  * Whether this page may write or remove a draft's copy. `unread`: its read of the copy has not
@@ -83,11 +75,11 @@ interface Content extends CopyContent {
 export class DraftCopyWriter {
   private readonly options: DraftCopyWriterOptions
   private timer: ReturnType<typeof setTimeout> | undefined
-  /** Bumped on each change, so a write answered after a later change does not claim it */
-  private version = 0
   /** The request the last write carried */
   private lastPending: SaveRequest | null = null
   private wroteOnce = false
+  /** Inside the hide handler's task: writes are blind (see `writeNow`) */
+  private hiding = false
   private final = false
   /** Stopped at `draft-published` with the copy kept: removed at `dispose` */
   private keptAtStop = false
@@ -103,8 +95,7 @@ export class DraftCopyWriter {
   /** A saved field changed. */
   changed(): void {
     if (this.final || this.disposed) return
-    this.version += 1
-    this.options.source.setOnDevice(false)
+    // `onDevice` stays as it is: the write due in a second keeps the copy at most that far behind.
     this.timer ??= setTimeout(() => {
       this.timer = undefined
       this.write()
@@ -157,10 +148,20 @@ export class DraftCopyWriter {
     if (pending && pending !== this.lastPending) this.write()
   }
 
-  /** Writes now, whatever the throttle: the page is being hidden. */
+  /**
+   * Writes now, whatever the throttle: the page is being hidden. Every write until this task ends
+   * (this one, and the one the flush on hide makes when it builds a request) is blind: a put in
+   * this task with no read first, committed, so it can finish before the page goes.
+   */
   writeNow(): void {
     if (this.final || this.disposed) return
     if (!this.options.source.status().unsaved) return
+    if (!this.hiding) {
+      this.hiding = true
+      setTimeout(() => {
+        this.hiding = false
+      }, 0)
+    }
     this.write()
   }
 
@@ -168,8 +169,9 @@ export class DraftCopyWriter {
    * The session is let go of (the author left the create routes, or the draft was dropped). A copy
    * kept at a `draft-published` stop goes now: nothing will show it again.
    */
-  dispose(): void {
+  dispose(options: { keepCopy?: boolean } = {}): void {
     if (
+      !options.keepCopy &&
       this.keptAtStop &&
       !this.disposed &&
       this.options.gates.get(this.options.source.id) === 'free'
@@ -240,24 +242,27 @@ export class DraftCopyWriter {
     // Read now, in this task: the request about to leave is the one the copy holds.
     const pending = source.pending()
     this.lastPending = pending
-    const issued = this.version
+    const blind = this.hiding
     this.whenFree(() => {
       void copies
-        .write({
-          draftId: source.id,
-          baseRevision: revision,
-          writer: this.options.writer,
-          fields: content.fields,
-          bodyJson: content.bodyJson,
-          pending,
-        })
+        .write(
+          {
+            draftId: source.id,
+            baseRevision: revision,
+            writer: this.options.writer,
+            fields: content.fields,
+            bodyJson: content.bodyJson,
+            pending,
+          },
+          { blind },
+        )
         .then((outcome) => {
           if (this.disposed || this.final) return
           if (outcome.kind !== 'written') {
             source.setOnDevice(false)
             return
           }
-          if (issued === this.version && source.status().unsaved) source.setOnDevice(true)
+          if (source.status().unsaved) source.setOnDevice(true)
           if (!this.wroteOnce) {
             this.wroteOnce = true
             this.options.onFirstWrite?.()

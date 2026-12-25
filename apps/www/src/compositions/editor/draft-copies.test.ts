@@ -1,4 +1,4 @@
-import { IDBFactory, IDBKeyRange, IDBObjectStore } from 'fake-indexeddb'
+import { IDBFactory, IDBKeyRange, IDBObjectStore, IDBTransaction } from 'fake-indexeddb'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import {
@@ -108,15 +108,28 @@ describe('a copy', () => {
     })
     expect(await copies.read(DRAFT)).toEqual({ kind: 'none' })
   })
+})
 
-  test('is removed by its writer and stamp only', async () => {
-    const copies = createDraftCopies({ backend: memoryCopyBackend(), userId: A, now: () => 7 })
-    await copies.write(copyWrite(DRAFT, { writer: 'mine' }))
-    await copies.removeIfWritten(DRAFT, 'another', 7)
-    await copies.removeIfWritten(DRAFT, 'mine', 6)
-    expect((await copies.read(DRAFT)).kind).toBe('copy')
-    await copies.removeIfWritten(DRAFT, 'mine', 7)
-    expect(await copies.read(DRAFT)).toEqual({ kind: 'none' })
+describe('a write on hide (blind)', () => {
+  test('puts at once with no read before it, and commits the transaction itself', async () => {
+    const copies = createDraftCopies({ backend: memoryCopyBackend(), userId: A })
+    // The database is open already: the page read the slot at load.
+    await copies.read(DRAFT)
+    const get = vi.spyOn(IDBObjectStore.prototype, 'get')
+    const put = vi.spyOn(IDBObjectStore.prototype, 'put')
+    const commit = vi.spyOn(IDBTransaction.prototype, 'commit')
+
+    const written = copies.write(copyWrite(DRAFT, { pending: pending() }), { blind: true })
+    // Issued before the task that called it ends: only microtasks have run.
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(put).toHaveBeenCalledOnce()
+    expect(get).not.toHaveBeenCalled()
+    expect(commit).toHaveBeenCalledOnce()
+    expect((await written).kind).toBe('written')
+    vi.restoreAllMocks()
+    const read = await copies.read(DRAFT)
+    expect(read.kind === 'copy' && read.copy.pending).toEqual(pending())
   })
 })
 

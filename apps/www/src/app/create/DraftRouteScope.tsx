@@ -6,7 +6,11 @@ import { usePathname, useRouter } from 'next/navigation'
 
 import { DraftScope } from '@/compositions/editor/DraftScope'
 import { useDraftStore } from '@/compositions/editor/TextEditorProvider'
-import { type DraftCopySource, type DraftStore, NO_COPY } from '@/compositions/editor/draft-store'
+import {
+  type DraftCopySource,
+  type DraftStore,
+  NO_RECOVERY,
+} from '@/compositions/editor/draft-store'
 import { type LoadedDraft, copyFromLoaded } from '@/compositions/editor/loaded-draft'
 import { decideCopy, getSavedRevisions } from '@/compositions/editor/saved-revisions'
 import { useMounted } from '@/hooks/use-mounted'
@@ -33,11 +37,13 @@ export interface DraftRouteScopeProps {
  * - The new draft's scope at a draft's address (Back to the entry its first save re-addressed)
  *   when the store does not hold that draft as the new one: the page asks the server for the
  *   address, which checks the id.
- * - A stored draft whose session has nothing the copy may not (`holdsMoreThanCopy`), while this
- *   page reads the browser's recovery copy of it (#73, at most `COPY_READ_BOUND_MS`): a copy found
- *   decides (`DraftStore.takeCopy`), restored over the server's copy or removed.
  * - A stored draft whose session has nothing the copy may not, whose copy may be older than a save
  *   this tab sent: the page reads it again (`decideCopy`), then loads it.
+ *
+ * While the page reads the browser's recovery copy of a stored draft (#73, at most
+ * `COPY_READ_BOUND_MS`), the server's copy is drawn read-only (`awaitingRecovery` on the session):
+ * with no copy the scope's children mount once. A copy found decides (`DraftStore.takeRecovery`):
+ * restored over the server's copy (the scope is drawn again with its text) or removed.
  */
 export function DraftRouteScope({ draftId, loaded, page = false, children }: DraftRouteScopeProps) {
   const store = useDraftStore()
@@ -243,7 +249,7 @@ interface LoadedOnce {
   revision: number
 }
 
-const noCopy = () => NO_COPY
+const noRecovery = () => NO_RECOVERY
 
 /** The server's copy as `DraftScope` opens it (see `DraftScope`'s `sourceOf`). */
 function sourceOfLoaded(loaded: LoadedDraft | undefined): DraftCopySource | undefined {
@@ -285,30 +291,31 @@ function StoredDraftRouteScope({
   const latched = loadedOnce?.draftId === draftId ? loadedOnce : null
   const mounted = useMounted()
   // The recovery copy (#73): read from the first render, alongside the editor's chunk. The server
-  // and the hydrating render have none; the client then waits for the read, drawing nothing,
-  // unless the session holds something of its own.
-  store.readCopy(draftId)
-  const copyRead = useSyncExternalStore(
-    store.subscribeCopyReads,
-    () => store.copyReadOf(draftId),
-    noCopy,
+  // and the hydrating render have none. Meanwhile the server's copy stays drawn and read-only
+  // (unless the session holds something of its own), and the scope does not latch.
+  store.readRecovery(draftId)
+  const recoveryRead = useSyncExternalStore(
+    store.subscribeRecoveryReads,
+    () => store.recoveryReadOf(draftId),
+    noRecovery,
   )
-  const awaitingCopy =
-    mounted && !latched && copyRead.kind === 'reading' && !holdsMoreThanCopy(store, draftId)
-  const taken = mounted && !awaitingCopy ? store.takeCopy(draftId, sourceOfLoaded(loaded)) : 'none'
+  const awaitingRecovery =
+    mounted && !latched && recoveryRead.kind === 'reading' && !holdsMoreThanCopy(store, draftId)
+  const recovery =
+    mounted && !awaitingRecovery ? store.takeRecovery(draftId, sourceOfLoaded(loaded)) : 'none'
   // A copy found decides over the tab's record: restored, or removed (the record goes with it).
-  const fromCopy =
-    taken === 'restored' ? 'load' : taken === 'removed' && loaded ? 'load-and-reset' : null
+  const fromRecovery =
+    recovery === 'restored' ? 'load' : recovery === 'removed' && loaded ? 'load-and-reset' : null
   const live = useSyncExternalStore(
     subscribeRecord,
     () =>
       latched
         ? 'load'
-        : (fromCopy ?? copyDecisionKey(store, draftId, revision, reads, lastAnswered)),
+        : (fromRecovery ?? copyDecisionKey(store, draftId, revision, reads, lastAnswered)),
     () => 'load',
   )
   // Not on the hydrating render: it draws what the server sent, before the client has decided.
-  if (!latched && mounted && !awaitingCopy && (live === 'load' || live === 'load-and-reset')) {
+  if (!latched && mounted && !awaitingRecovery && (live === 'load' || live === 'load-and-reset')) {
     setLoadedOnce({ draftId, decision: live, revision })
   }
   const decision = latched ? latched.decision : live
@@ -322,8 +329,8 @@ function StoredDraftRouteScope({
 
   useEffect(() => {
     // The restored copy saves now: its own request first, then the rest on what that confirms.
-    if (page && taken === 'restored') store.get(draftId)?.startRestore()
-  }, [draftId, page, store, taken])
+    if (page && recovery === 'restored') store.get(draftId)?.startRestore()
+  }, [draftId, page, store, recovery])
 
   useEffect(() => {
     if (!page) return
@@ -341,13 +348,12 @@ function StoredDraftRouteScope({
     return () => clearTimeout(timer)
   }, [decision, page, router])
 
-  if (awaitingCopy) return null
   if (decision !== 'load' && decision !== 'load-and-reset') return null
   return (
     // Keyed by the restore: a scope drawn with the server's copy (the hydrating render) is drawn
     // again with the copy's text, its editor with it.
     <DraftScope
-      key={taken === 'restored' ? 'restored' : 'server'}
+      key={recovery === 'restored' ? 'restored' : 'server'}
       draftId={draftId}
       loaded={loaded}
       page={page}
