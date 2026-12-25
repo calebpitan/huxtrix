@@ -23,10 +23,12 @@ export const PANEL_DRAFTS = 3
  */
 export function ArticleDrafts() {
   const pathname = usePathname()
-  const { scopeKey } = useTextEditor()
+  const { scopeKey, draftId } = useTextEditor()
   const joins = useDraftListJoins()
   const { state, drafts, retry } = useDraftList()
-  const others = drafts.filter((draft) => draft.id !== scopeKey)
+  // The session's id, not the scope's key: a draft made on this page keeps the key `null` after its
+  // first save gives it an id.
+  const others = drafts.filter((draft) => draft.id !== draftId)
   const none = state === 'ready' && drafts.length === 0
 
   const handleViewAll = () => rememberDraftsReturn(pathname)
