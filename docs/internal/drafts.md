@@ -1425,9 +1425,11 @@ constraint's name.
 - A conflict asks the author (#72): no field is merged on its own. Keep both puts the saved copy in
   the new draft and leaves this version where the author is, so the page, its address and its editor
   stay. The copy drops its images, cover and gallery: an asset belongs to one draft, and copying it
-  on the server is a follow-up.
+  on the server is deferred (follow-up: “feat: keep both copies the draft's images to the new
+  draft”).
 - A save of this tab's own that landed but whose answer was lost shows as a conflict too: telling it
-  apart (by save id) is a follow-up, and the dialog shows nothing to choose when the copy matches.
+  apart (by save id) is deferred (follow-up: “feat: tell this browser's own late save from
+  another's”), and the dialog shows nothing to choose when the copy matches.
 
 - The recovery copy (#73) is in IndexedDB, not `localStorage`: a body can be large, writes do not
   block the page, and a write and a removal are ordered transactions. The module uses the API
