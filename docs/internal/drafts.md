@@ -782,8 +782,8 @@ before it sends (`toSavedBody`), and it measures more strictly: the server clean
 surrogates first. So the queue may stop a body the server would have taken, never the reverse.
 
 **Switching between article and post.** Choosing Post on an article and then typing in the post
-composer replaces the article's body with the post's paragraph, and the next save sends it. The
-article's body is not kept aside.
+composer replaces the paragraph the composer shows with the post's paragraph, keeps every other node
+of the body (`postBodyNodes` in `app/create/post-composer/body.ts`), and the next save sends it.
 
 **A new draft's id.** The queue of the new draft (`null`) mints its id with `ulid()` (upper case)
 when it is made, and sends its first save with it. The session takes the id, and the store files the
@@ -1496,7 +1496,8 @@ constraint's name.
 - A soft-deleted space is accepted at save (the foreign key holds) and refused at publish.
 - The per-author cap is soft: two first saves at 199 drafts in parallel can both pass. The overshoot
   is bounded by the author's own concurrency.
-- No rate limiter: one author can hold several pooled connections with parallel saves. A follow-up.
+- No rate limiter: one author can hold several pooled connections with parallel saves (follow-up:
+  “feat: limit how fast one author can save drafts”).
 - The stored revision is an int4. It reaches its limit after 68 years of a save every second.
 - On Vercel the platform refuses a request over 4.5 MB itself, with a 413 that is not shaped as a
   tRPC answer.
@@ -1530,7 +1531,12 @@ constraint's name.
   3 s, before it shows it (`decideCopy`). A save sent from another tab is not in this tab's record.
 - `last_save_id` recognises only the last save applied. A retried save whose first attempt was
   applied, with another save applied in between (from a second tab), answers `stale`: a conflict the
-  author did not cause. It is rare, and the editor (#72) shows it as a normal conflict.
+  author did not cause. It is rare, and the editor (#72) shows it as a normal conflict. The same
+  holds for this browser's own late save after a reload when no copy is kept in the browser: the
+  reload reads again at 0.4, 1.0 and 2.0 s and waits up to 1 s for the last answer
+  (`saved-revisions.ts`), and a save answered after that is shown as the saved copy in the next
+  save's conflict. With a copy kept, the reloaded page shows the copy and nothing is seen
+  (follow-up: “feat: tell this browser's own late save from another's”).
 - Four foreign keys have no index on the referencing column: `drafts.space_id`, `posts.space_id`,
   `drafts.post_id`, and `post_tags.tag_id`. Deleting a space, a post, or a tag would scan the
   referencing table. Their parents are never hard-deleted today; index them with the feature that
@@ -1556,13 +1562,24 @@ constraint's name.
   sends one request at a time, so the flush has nothing new to send and the ordinary request would
   be cancelled. The refusal over the budget comes from the link before anything is sent, so the
   fallback costs no round trip.
-- A folded run of unchanged paragraphs in the conflict dialog cannot be opened to read it. A
-  follow-up.
+- A folded run of unchanged paragraphs in the conflict dialog cannot be opened to read it
+  (follow-up: “feat: open a folded run of unchanged paragraphs in the conflict comparison”).
+- The comparison shows an image as a labelled placeholder, and the cover and gallery in words only
+  (follow-up: “feat: show images in the conflict comparison”).
+- Keep both makes the new draft without its images: no cover, no gallery, and the body's image nodes
+  dropped, because the server refuses a draft that names another draft's asset (follow-up: “feat:
+  keep both copies the draft's images to the new draft”).
+- After Use the saved copy, a failed read of the draft's pictures is tried three times, after 1, 2
+  and 4 s (`relistImages` in `draft-store.ts`), and then not again until the draft is replaced or
+  the page loads, so a picture added on another device can stay "can't be shown right now" for the
+  rest of the visit (follow-up: “feat: read a draft's pictures again after the first reads fail”).
+- No tab is told live that another tab saved the draft: the conflict dialog shows at the second
+  tab's next save (follow-up: “feat: warn a tab live when the draft is saved in another”).
+- Nothing removes an account's browser copies at sign-out: `clearCopies(userId)` exists and no
+  control calls it (follow-up: “feat: signing out clears the drafts kept in this browser”).
 - Keep both's step 1 sent, with no answer yet, and then another choice: the request may still land,
   and leave a "Copy of …" draft beside this one. Nothing of it is sent again, and the draft lists
   show it if it lands.
-- Choosing Post on an article and typing in the composer replaces the article's body; it is not kept
-  aside.
 - A draft whose body could not be opened is never saved, and the page offers no control that edits
   it.
 - In a browser without the Navigation API, a new draft whose first save was answered behind the
@@ -1590,6 +1607,15 @@ constraint's name.
   handed over; turning it on needs this reworked.
 - The entry's draft is recorded in `history.state`. A tab whose state is lost (a new tab opened on
   the address) has no record, and `/create` there opens an empty draft.
+- The leave prompt's words are chosen when it opens and do not follow what happens after: a save or
+  an upload that finishes while it is open leaves it saying the changes or the image would be lost
+  (follow-up: “bug: the leave prompt keeps its words after what it warned about has saved or
+  uploaded”).
+- Closing the tab while a save is on its way, with a change typed after it was sent, asks with the
+  browser's prompt (`leaveRisk` in `draft-save-queue.ts`); the copy written on hide keeps that text
+  in this browser (follow-up: “feat: closing the tab with a save on its way sends the newer text
+  without asking”).
+- Real-time collaboration is not a goal. It would need a different sync design.
 - In development the leave prompt does not open for link clicks (#53: `next-navigation-guard` 0.2.0
   sets its click listener up once and StrictMode's simulated unmount removes it). Production builds
   guard links.
