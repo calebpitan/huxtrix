@@ -308,6 +308,18 @@ describe('collapseUnchanged (M2)', () => {
     expect(shape(collapseUnchanged(compared(saved, device))).join(' | ')).not.toContain('fold')
   })
 
+  test('m3: a run of one unchanged block between two shown ones is kept, not folded', () => {
+    const saved = paragraphs(5)
+    const device = paragraphs(5)
+    device[0] = p('Paragraph 0, edited')
+    device[4] = p('Paragraph 4, edited')
+
+    const drawn = shape(collapseUnchanged(compared(saved, device)))
+    // Blocks 1 and 3 sit beside a change; block 2 alone is the run, and it is shown as it is.
+    expect(drawn.join(' | ')).not.toContain('fold')
+    expect(drawn).toContain('Paragraph 2')
+  })
+
   test('nothing changed: nothing is folded', () => {
     const nodes = paragraphs(6) as unknown as Descendant[]
     expect(collapseUnchanged(nodes)).toBe(nodes)

@@ -112,6 +112,25 @@ describe('Keep this version', () => {
     expect(calls).toHaveLength(2)
   })
 
+  test('s17: once the queue has saved past the copy, Keep this version with it again is a plain flush', async () => {
+    const { session, calls, applied } = await conflicted()
+    const saved = savedCopy(ID)
+    const first = session.keepThisVersion(saved)
+    await vi.advanceTimersByTimeAsync(0)
+    const save = calls[1]
+    await save?.answer(applied(save.request))
+    await expect(first).resolves.toEqual({ ok: true })
+    expect(session.getSnapshot().revision).toBe(6)
+
+    // The same copy again (a second press of a dialog drawn before it closed): nothing is unsaved.
+    await expect(session.keepThisVersion(saved)).resolves.toEqual({ ok: true })
+    await vi.advanceTimersByTimeAsync(SAVE_MAX_WAIT_MS)
+
+    expect(session.getSnapshot().revision).toBe(6)
+    expect(calls).toHaveLength(2)
+    expect(calls.some((call) => call.request.baseRevision === 5 && call !== save)).toBe(false)
+  })
+
   test('a second conflict answers stopped and holds the newer copy', async () => {
     const { session, calls } = await conflicted()
     const newer = savedCopy(ID, { revision: 6, title: 'Changed again elsewhere' })

@@ -190,3 +190,37 @@ test.for(['closed by its own button', 'closed with Escape'] as const)(
     expect(document.activeElement).toBe(opener)
   },
 )
+
+test('a7: a float dialog with a trigger leaves the return of focus to Radix: the trigger gets it, though something else had focus as it opened', async () => {
+  function WithTrigger() {
+    const [open, setOpen] = useState(false)
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>
+          Elsewhere
+        </button>
+        <AppDialog.Root
+          type="float"
+          open={open}
+          onOpenChange={setOpen}
+          title="Choose one"
+          Trigger={<AppDialog.Trigger variant="float">The trigger</AppDialog.Trigger>}
+        >
+          <button type="button" onClick={() => setOpen(false)}>
+            Cancel
+          </button>
+        </AppDialog.Root>
+      </>
+    )
+  }
+  render(<WithTrigger />)
+  const elsewhere = screen.getByRole('button', { name: 'Elsewhere' })
+  elsewhere.focus()
+  fireEvent.click(elsewhere)
+  const dialog = await screen.findByRole('dialog', { name: 'Choose one' })
+
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'The trigger' }))
+})

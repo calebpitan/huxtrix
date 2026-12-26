@@ -65,6 +65,22 @@ test('an empty line only on one side says it is one, not an empty mark', async (
   expect(added.join(' | ')).toContain(`${CONFLICT_COPY.onlyDevice}: ${CONFLICT_COPY.emptyBlock}`)
 })
 
+test.for([
+  ['an image', { type: 'img', url: 'https://cdn.example/a.jpg', children: [{ text: '' }] }],
+  ['a rule', { type: 'hr', children: [{ text: '' }] }],
+  ['an equation', { type: 'equation', texExpression: 'x^2', children: [{ text: '' }] }],
+] as const)(
+  'k1: a block added that holds only %s does not say it is an empty line',
+  async ([, block]) => {
+    render(<DraftBodyDiff saved={[p('Shared')]} device={[p('Shared'), block]} />)
+    const body = await compared()
+
+    const added = [...body.querySelectorAll('ins')].map((element) => element.textContent)
+    expect(added.length).toBeGreaterThan(0)
+    expect(added.join(' | ')).not.toContain(CONFLICT_COPY.emptyBlock)
+  },
+)
+
 test('400 paragraphs with one change show it, its neighbours, and two folded runs', async () => {
   const saved = Array.from({ length: 400 }, (_, i) => p(`Paragraph number ${i}.`))
   const device = saved.map((block, i) => (i === 200 ? p('Paragraph number 200, edited.') : block))
