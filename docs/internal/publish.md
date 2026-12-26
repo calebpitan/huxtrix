@@ -531,3 +531,6 @@ the form.
   "Publishing…" (follow-up: “feat: say that publish is waiting for an image while it waits”).
 - The announcer keeps its last words after the message it repeated has gone (follow-up: “bug: the
   publish announcer keeps saying what is no longer true”).
+- The checklist ticks “Cover image (optional)” as soon as a cover is chosen, also while its upload
+  has failed or is unfinished: the row reads `draft.cover`, not the upload's state (follow-up: “bug:
+  the publish checklist ticks the cover while its upload has failed or is unfinished”).
