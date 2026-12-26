@@ -361,9 +361,11 @@ step, the author, the title, the body and the gallery; on a short post's page, e
 body. After any outcome that leaves something to read, focus goes to the first problem's control on
 the page, in the server's field order, or to the summary: a refusal with no field on the page, and
 every notice (nothing saved, no answer, a conflict). The summary is a `region` named “Why this
-wasn’t published”, so the move says what it is. A problem is shown only while every value its check
-read is still the draft's: the view keeps a `ProblemBasis` (the type, and each checked field's
-value) taken when the refusal is shown, and `usePublishView()` filters with `liveProblems`
+wasn’t published”, so the move says what it is. Focus moves once per outcome: a later change of what
+is shown (the texts following the uploads, a view that leaves, another draft's) never moves it. A
+problem is shown only while every value its check read is still the draft's: the view keeps a
+`ProblemBasis` (the type, and each checked field's value) taken when the refusal is shown, and
+`usePublishView()` filters with `liveProblems`
 ([`problem-basis.ts`](../../apps/www/src/app/create/publish/problem-basis.ts)). Every check reads
 the type, so a change of `type` removes every problem. Otherwise a problem reads its own field's
 value, except for these reasons, which read a second value (`valuesRead`):

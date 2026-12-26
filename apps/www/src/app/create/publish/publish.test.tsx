@@ -128,6 +128,16 @@ function EditProbe() {
   )
 }
 
+/** The second draft's publish, while its scope is the page's (`otherIsPage`) */
+function OtherPublishProbe() {
+  const { requestPublish } = usePublishRequest()
+  return (
+    <button type="button" onClick={requestPublish}>
+      Request publish of the other draft
+    </button>
+  )
+}
+
 /** Holds the composer's Plate editor, to type into it as the author does. */
 const composer: { editor: PlateEditor | null } = { editor: null }
 function ComposerProbe() {
@@ -144,6 +154,8 @@ interface PageOptions {
   composer?: boolean
   /** The publish step's space field, as on an article's step */
   space?: boolean
+  /** The second draft's scope is the page's: its publish is the one requested */
+  otherIsPage?: boolean
 }
 
 interface SetupOptions extends PageOptions {
@@ -177,12 +189,17 @@ function renderPublish(draft: Partial<Draft>, options: SetupOptions = {}) {
   const { StoreProbe, heldStore } = createStoreProbe()
   const initial = draftCopy({ type: 'post', ...draft })
 
-  const tree = ({ page = true, composer = false, space = options.space }: PageOptions) => (
+  const tree = ({
+    page = true,
+    composer = false,
+    space = options.space,
+    otherIsPage = false,
+  }: PageOptions) => (
     <TextEditorProvider uploads={options.imageUploads}>
       <StoreProbe />
       <UploadsFor uploads={options.uploads}>
         <PublishRequestProvider>
-          <DraftScope draftId={ID} initial={initial} page>
+          <DraftScope draftId={ID} initial={initial} page={!otherIsPage}>
             {page ? (
               <>
                 <CreatorAppBar />
@@ -206,8 +223,12 @@ function renderPublish(draft: Partial<Draft>, options: SetupOptions = {}) {
             <DraftProbe />
           </DraftScope>
           {options.other ? (
-            <DraftScope draftId={OTHER} initial={draftCopy({ type: 'post', body: words('Other') })}>
-              {null}
+            <DraftScope
+              draftId={OTHER}
+              initial={draftCopy({ type: 'post', body: words('Other') })}
+              page={otherIsPage}
+            >
+              <OtherPublishProbe />
             </DraftScope>
           ) : null}
         </PublishRequestProvider>
@@ -606,6 +627,50 @@ describe('publish waits for the uploads, through the real provider', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^Confirm/ }))
     await waitFor(() => expect(announcer()).toBe(uploadFailedText('body', 'article')))
     expect(uploadFailedText('body', 'article')).not.toBe(UPLOAD_FAILED_TEXT)
+  })
+
+  test('the texts following the uploads later leave focus where the author put it', async () => {
+    const uploads = controlledTransport()
+    const context = renderPublish(
+      {
+        type: 'article',
+        title: 'An article',
+        spaceId: '01JF0000000000000000SPACE1',
+        body: words('Hello'),
+      },
+      { imageUploads: uploads.deps },
+    )
+    const session = context.store.get(ID)
+    const images = session?.images
+    if (!session || !images) throw new Error('expected the session and its images')
+    const cover = images.add(imageFile())
+    const inBody = images.add(imageFile())
+    act(() => {
+      session.updateDraft({ cover: { uploadId: cover, replaces: null } })
+      session.setContent([
+        ...words('Hello'),
+        { type: 'img', id: 'n1', uploadId: inBody, children: [{ text: '' }] },
+      ])
+    })
+    await waitFor(() => expect(uploads.calls.put).toHaveBeenCalledTimes(2))
+    for (const n of [1, 2]) {
+      act(() => uploads.finishPut(n))
+      act(() => uploads.refuse(n, refusedFile()))
+    }
+    await act(() => Promise.resolve())
+    fireEvent.click(screen.getByRole('button', { name: 'Request publish' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Confirm/ }))
+    // The outcome moves focus once: to the summary, the page having no cover control.
+    await waitFor(() => expect(document.activeElement).toBe(summary()))
+
+    const elsewhere = screen.getByRole('button', { name: 'Change the title' })
+    act(() => elsewhere.focus())
+    // The cover's failed picture removed: the texts follow, and focus stays.
+    act(() => session.updateDraft({ cover: null }))
+    await waitFor(() => expect(session.uploadState()?.unready).toEqual(['body']))
+    await act(() => vi.advanceTimersByTimeAsync(1_000))
+    expect(pageText(uploadFailedText('body', 'article'))).toHaveLength(1)
+    expect(document.activeElement).toBe(elsewhere)
   })
 
   test('with a failed upload, it says so and sends nothing', async () => {
@@ -1234,6 +1299,32 @@ test('a save of another draft leaves this draft’s notice that its changes coul
   await act(() => save.answer(fake.applied(save.request)))
 
   expect(summary()?.textContent).toMatch(/nothing was published/)
+})
+
+test('another draft’s view changing leaves focus where the author put it', async () => {
+  const { trpc, store, rerender } = renderPublish({ body: words('Hello') }, { other: true })
+  // The other draft was the page's, and its publish left it a view; its controls are not here.
+  rerender({ otherIsPage: true })
+  press('Request publish of the other draft')
+  fireEvent.click(await screen.findByRole('button', { name: /^Confirm/ }))
+  await waitFor(() => expect(publishCalls(trpc)).toHaveLength(1))
+  expect(publishCalls(trpc)[0]?.input).toMatchObject({ draftId: OTHER })
+  act(() => publishCalls(trpc)[0]?.reject('Failed to fetch'))
+  await act(() => Promise.resolve())
+
+  // This draft's page again: its outcome takes focus once.
+  rerender({ otherIsPage: false })
+  await confirmFrom(pageButton())
+  await waitFor(() => expect(publishCalls(trpc)).toHaveLength(2))
+  act(() => publishCalls(trpc)[1]?.reject('Failed to fetch'))
+  await waitFor(() => expect(document.activeElement).toBe(summary()))
+
+  const elsewhere = screen.getByRole('button', { name: 'Change the title' })
+  act(() => elsewhere.focus())
+  // The other draft dropped: its view goes, and this draft's messages stay where they are.
+  await act(async () => (await store.pauseSaving(OTHER)).drop())
+  expect(summary()?.textContent).toMatch(/it won’t publish twice/)
+  expect(document.activeElement).toBe(elsewhere)
 })
 
 test('dropping another draft leaves this draft’s problems and notice', async () => {
