@@ -66,7 +66,8 @@ export function DraftConflict({ focusPage }: DraftConflictProps) {
         setChangedAgain(active !== null || afterSave !== null)
         setActive(copy)
         setShown(copy)
-        setDone('')
+        // The line a choice is waiting to say is not said: this conflict is answered first. With it
+        // cleared, the rule above clears a line already said, as the conflict's save is unsaved.
         setAfterSave(null)
       }
     }
