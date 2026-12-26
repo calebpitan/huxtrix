@@ -827,6 +827,26 @@ describe('publish waits for the uploads, through the real provider', () => {
     expect(document.activeElement).toBe(trigger)
   })
 
+  test('in the float form, a target gone by the close leaves the close to give focus back', async () => {
+    const { uploads, store } = await withUpload()
+    act(() => uploads.finishPut(1))
+    act(() => uploads.refuse(1, refusedFile()))
+    await act(() => Promise.resolve())
+
+    const trigger = pageButton()
+    act(() => trigger.focus())
+    await confirmFrom(trigger)
+    // The outcome's focus lands at once, while the exit runs.
+    await waitFor(() => expect(document.activeElement).toBe(summary()))
+    // The failed picture removed before the exit is over: the summary leaves, and focus with it.
+    act(() => store.get(ID)?.updateDraft({ media: [] }))
+    await waitFor(() => expect(summary()).toBeNull())
+    expect(document.activeElement).toBe(document.body)
+
+    await act(() => vi.advanceTimersByTimeAsync(CONFIRM_EXIT_MS * 2))
+    expect(document.activeElement).toBe(trigger)
+  })
+
   test('with a failed upload, it says so and sends nothing', async () => {
     const { trpc, uploads } = await withUpload()
     act(() => uploads.finishPut(1))
