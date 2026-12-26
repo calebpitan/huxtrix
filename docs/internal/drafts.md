@@ -1278,20 +1278,23 @@ too: the restore saves on the copy's base, so a newer cover from another device 
 never a blind write.
 
 **When it is written.** At most once a second while the author types, and about a second after the
-last change. At once when the queue has a new request to send: the status change that announces it
-runs before the request leaves, in the same task, so the copy holds that request. In the hide
-handlers (`writeCopiesNow`, then `flushAll`, in one task, never awaited), every write is blind: the
-put is issued in that task's microtasks with no read before it and the transaction committed
-(`commit()`), so it can finish when the page really goes, and the flush's own write holds the
-request it made. The read a blind write skips guards two rules (an older base never replaces a
-newer; a newer version's copy is left alone). What a blind write gives up is any copy another page
-wrote since this page's last write, or since its read if it has not written yet: on hide, that copy
-is replaced, whatever its base or version. A page whose last write was answered `kept` (it found the
-slot on a newer base or version) does not write blind: it reads first and keeps that copy again. A
-blind write does not trim either; the account's next ordinary write does (every ordinary write
-removes the oldest beyond 25), so it may hold 26 until then. Nothing is written while nothing is
-unsaved. A draft never stored that holds nothing (typed, then emptied) has no copy. A copy on an
-older base revision never replaces one on a newer.
+last change. An upload the draft shows becoming ready counts as a change (`handleImageReady`): what
+a save writes now names its asset, so the copy follows a second later, also while saves fail and the
+request waiting to be sent again stays as it was. One the draft no longer shows changes nothing. At
+once when the queue has a new request to send: the status change that announces it runs before the
+request leaves, in the same task, so the copy holds that request. In the hide handlers
+(`writeCopiesNow`, then `flushAll`, in one task, never awaited), every write is blind: the put is
+issued in that task's microtasks with no read before it and the transaction committed (`commit()`),
+so it can finish when the page really goes, and the flush's own write holds the request it made. The
+read a blind write skips guards two rules (an older base never replaces a newer; a newer version's
+copy is left alone). What a blind write gives up is any copy another page wrote since this page's
+last write, or since its read if it has not written yet: on hide, that copy is replaced, whatever
+its base or version. A page whose last write was answered `kept` (it found the slot on a newer base
+or version) does not write blind: it reads first and keeps that copy again. A blind write does not
+trim either; the account's next ordinary write does (every ordinary write removes the oldest beyond
+25), so it may hold 26 until then. Nothing is written while nothing is unsaved. A draft never stored
+that holds nothing (typed, then emptied) has no copy. A copy on an older base revision never
+replaces one on a newer.
 
 **When it is removed.** Once the server holds the same text, if the copy holds that text. At the
 store's `drop()`, the one place delete (#74) and publish (#78) both end; publish waits for the

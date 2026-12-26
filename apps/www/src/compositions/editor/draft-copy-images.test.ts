@@ -293,9 +293,11 @@ async function finish(uploads: ReturnType<typeof controlledTransport>, n: number
 
 /**
  * A stored draft whose new cover, two new gallery pictures and body image have finished uploading
- * while every save failed; the copy written then, as stored.
+ * while every save failed; the copy as stored then. Each upload that becomes ready writes the copy
+ * a second later, as any change does; with `hide`, the page is then hidden too (the hide handler
+ * writes at once), and without it the test lets the write interval pass.
  */
-async function copyWithReadyImages() {
+async function copyWithReadyImages({ hide = true }: { hide?: boolean } = {}) {
   const backend = memoryCopyBackend()
   const uploads = controlledTransport()
   const copies = createDraftCopies({ backend, userId: USER, now: () => Date.now() })
@@ -342,14 +344,17 @@ async function copyWithReadyImages() {
   }
   await failSaves()
   expect(session.getSnapshot().save?.unsaved).toBe(true)
-  // What a save would write now holds every image; the page is hidden, and the copy is written.
   expect(session.readSaved().fields.media).toHaveLength(2)
-  store.writeCopiesNow()
-  await drain()
+  if (hide) {
+    store.writeCopiesNow()
+    await drain()
+  } else {
+    await advance(COPY_WRITE_INTERVAL_MS)
+  }
 
   const [stored] = (await rawCopies(backend)) as Record<string, unknown>[]
   if (!stored) throw new Error('expected a copy')
-  return { backend, stored, uploadIds: [cover, first, second, inBody] }
+  return { backend, stored, fake, session, uploadIds: [cover, first, second, inBody] }
 }
 
 describe('what a copy holds once the uploads are ready (planted c4, c5)', () => {
@@ -395,7 +400,6 @@ describe('what a copy holds once the uploads are ready (planted c4, c5)', () => 
 
 /** A copy written by a page as it stored them: `fields` is what that page's code wrote */
 async function putEarlierCopy(backend: CopyBackend, fields: Record<string, unknown>) {
-  const { fields: newFields } = copyWrite(STORED)
   await putRawCopy(backend, {
     v: COPY_VERSION,
     userId: USER,
@@ -407,7 +411,6 @@ async function putEarlierCopy(backend: CopyBackend, fields: Record<string, unkno
     bodyJson: paragraphJson('From the copy'),
     pendingJson: null,
   })
-  return newFields
 }
 
 describe('the image fields at a restore (planted r5, r6, r9)', () => {
@@ -478,5 +481,81 @@ describe('a copy whose image fields fail their check is not restored (planted c1
     expect(store.takeRecovery(STORED, source)).toBe('none')
     expect(session.getSnapshot().draft.title).toBe('Stored')
     expect(await rawCopies(backend)).toEqual([])
+  })
+})
+
+describe('an upload that becomes ready writes the copy, as a change does (F1)', () => {
+  test('saves failing and no hide: the stored copy holds the ready cover, gallery and body image a second later', async () => {
+    const { stored } = await copyWithReadyImages({ hide: false })
+    expect(stored.fields).toMatchObject({ coverAssetId: minted(1), media: [minted(2), minted(3)] })
+    expect(JSON.parse(String(stored.bodyJson))).toContainEqual(
+      expect.objectContaining({ type: 'img', assetId: minted(4) }),
+    )
+  })
+
+  test('that write keeps the request in flight as it was: the frozen retry stays the copy’s pending', async () => {
+    const { stored, fake, session } = await copyWithReadyImages({ hide: false })
+    // The queue holds the request it sent last, to send again as it was.
+    const retried = session.saveQueue?.pendingRequest
+    if (!retried) throw new Error('expected a request to send again')
+    expect(retried).toEqual(fake.calls.at(-1)?.request)
+    expect(stored.pendingJson).toBe(JSON.stringify(retried))
+    expect(stored.fields).toMatchObject({ media: [minted(2), minted(3)] })
+  })
+
+  test('saves working: the upload finishes, its save is answered, and no copy is left', async () => {
+    const backend = memoryCopyBackend()
+    const uploads = controlledTransport()
+    const copies = createDraftCopies({ backend, userId: USER, now: () => Date.now() })
+    const store = new DraftStore({
+      copies,
+      images: sessionImagesFactory(mintingTransport(uploads)),
+    })
+    const fake = createFakeSaving()
+    store.enableSaving(fake.saving)
+    store.readRecovery(STORED)
+    await drain()
+    const session = store.open(STORED, serverCopy({ title: 'Stored' }, 3, listed()))
+    const uploadId = session.images?.add(imageFile('one.jpg'))
+    if (!uploadId) throw new Error('expected images')
+    session.updateDraft({ media: [{ uploadId }] })
+    await finish(uploads, 1)
+    for (let turn = 0; turn < 10; turn++) {
+      await advance(SAVE_DELAY_MS)
+      for (const call of fake.calls.splice(0)) await call.answer(fake.applied(call.request))
+      await drain()
+    }
+    await advance(COPY_WRITE_INTERVAL_MS * 3)
+    expect(session.getSnapshot().save?.unsaved).toBe(false)
+    expect(await rawCopies(backend)).toEqual([])
+  })
+
+  test('an upload the draft no longer shows when it finishes schedules no write', async () => {
+    const backend = memoryCopyBackend()
+    const uploads = controlledTransport()
+    const copies = createDraftCopies({ backend, userId: USER, now: () => Date.now() })
+    const store = new DraftStore({
+      copies,
+      images: sessionImagesFactory(mintingTransport(uploads)),
+    })
+    const fake = createFakeSaving()
+    store.enableSaving(fake.saving)
+    store.readRecovery(STORED)
+    await drain()
+    const session = store.open(STORED, serverCopy({ title: 'Stored' }, 3, listed()))
+    const uploadId = session.images?.add(imageFile('one.jpg'))
+    if (!uploadId) throw new Error('expected images')
+    session.updateDraft({ title: 'Typed', media: [{ uploadId }] })
+    session.updateDraft({ media: [] })
+    // The title's save goes and is answered: nothing is left to write.
+    await advance(SAVE_DELAY_MS)
+    for (const call of fake.calls.splice(0)) await call.answer(fake.applied(call.request))
+    await advance(COPY_WRITE_INTERVAL_MS * 2)
+    expect(session.getSnapshot().save?.unsaved).toBe(false)
+    const write = vi.spyOn(copies, 'write')
+
+    await finish(uploads, 1)
+    await advance(COPY_WRITE_INTERVAL_MS * 2)
+    expect(write).not.toHaveBeenCalled()
   })
 })
