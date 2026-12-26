@@ -769,7 +769,19 @@ real photograph is part of the check against the real bucket.
   their lifecycle rules.
 - **`aws4fetch` is quiet upstream** (last release 2024-08). It is used only to sign, so a
   replacement touches `r2.ts` alone.
-- **For #77 and #78:** publish must find every asset a post uses by walking the whole body, the
-  cover, and the media for asset ids, and pass them to `AssetRepository.attachToPost`. A body image
-  node must carry its asset id, not only its URL; #76 writes that id into the node. An image left
-  out of `attachToPost` is removed by the cleanup a day after its draft is deleted.
+- **Publish attaches every asset a post uses.** `post.publish` walks the whole body, the cover, and
+  the media for asset ids and passes them to `AssetRepository.attachToPost`
+  (`packages/trpc/src/usecases/post/publish.ts`). A body image node carries its asset id, not only
+  its URL. An image left out of `attachToPost` would be removed by the cleanup a day after its draft
+  is deleted.
+- **No alt text.** The editor has no field for it, and the post page draws every image with `alt=""`
+  (follow-up: “feat: alt text for a post's images”).
+- **One stored file per image, at the upload's own pixel size** (the encoder table above). The post
+  page draws the cover and a single body image with `next/image` and `unoptimized`, and a gallery
+  with a plain `img` (`compositions/card/PostMediaGallery.tsx`), so every reader downloads the
+  stored file whatever its size on screen. Width and height are recorded on each asset for that work
+  (follow-up: “feat: serve a post's images at the size they are shown”).
+- **Not yet checked against the real bucket:** an upload and a confirm from a deployed origin
+  (CORS), a real phone photograph, sharp on Vercel, and the worst cases timed there; see "Checks
+  against the real bucket" (follow-up: “chore: check uploads against the real Cloudflare bucket in a
+  deployed app”).

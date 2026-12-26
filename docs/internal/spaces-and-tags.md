@@ -152,7 +152,8 @@ Limit  (cost=0.41..89.72 rows=25 width=117)
         Filter: (deleted_at IS NULL)
 ```
 
-`INSERT ... ON CONFLICT (slug)` infers `uq_tags_slug`; a test upserts through it, as #78 will.
+`INSERT ... ON CONFLICT (slug)` infers `uq_tags_slug`; a test upserts through it, and publish's
+`TagRepository.ensure` inserts through it with `onConflictDoNothing`.
 
 ### The app
 

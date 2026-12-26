@@ -643,6 +643,8 @@ export class DraftSession {
     const queue = this.ensureQueue()
     if (!queue) return
     for (const field of fields) queue.markChanged(field)
+    // What a save writes changed: the copy follows a second later, as after any other change.
+    this.writer?.changed()
   }
 
   /**
