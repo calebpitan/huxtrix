@@ -158,12 +158,10 @@ every other node of the body.
 
 - An article switched to Post is refused at publish while its body holds more than the composer's
   one paragraph (`post-body-not-short`), and nothing is dropped. Posting that one paragraph, after a
-  confirmation that names what is left out, is deferred (follow-up: “feat: post one paragraph of a
-  longer draft as a short post”).
+  confirmation that names what is left out, is deferred (#124).
 - The top bar's Post/Article switch does not move a post's pictures into the article, as "Turn this
   into an article" does: they are hidden, and publish says how to bring them along
-  (`article-has-gallery`) (follow-up: “feat: the Post/Article switch brings a post's pictures into
-  the article”).
+  (`article-has-gallery`) (#125).
 - A post over 280 characters is saved like any draft and refused only at publish (`post-too-long`):
   the draft save does not check `POST_GRAPHEME_LIMIT`. Refusing it at save is the owner's question
-  (follow-up: “feat: refuse a short post over 280 characters when it is saved”).
+  (#110).

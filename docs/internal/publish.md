@@ -523,14 +523,11 @@ the form.
 - A retry costs three indexed reads: the lock, the own-draft check and the post.
 - **Scheduling is deferred.** The Schedule control keeps the chosen moment in this tab only, as a
   UTC instant (`schedule-field.tsx`), and nothing saves it. The rule is decided: store the local
-  date and time plus an IANA time zone name, and derive the UTC instant (follow-up: “feat: schedule
-  a post to publish at a chosen local time”).
+  date and time plus an IANA time zone name, and derive the UTC instant (#104).
 - **Rewards are deferred.** `rewards_enabled` is stored on drafts and posts from the Rewards switch,
-  and nothing reads it (follow-up: “feat: reward the author of a published post”).
+  and nothing reads it (#105).
 - While Publish waits for uploads, up to `PUBLISH_UPLOADS_TIMEOUT_MS` (30 s), the button says only
-  "Publishing…" (follow-up: “feat: say that publish is waiting for an image while it waits”).
-- The announcer keeps its last words after the message it repeated has gone (follow-up: “bug: the
-  publish announcer keeps saying what is no longer true”).
+  "Publishing…" (#126).
+- The announcer keeps its last words after the message it repeated has gone (#127).
 - The checklist ticks “Cover image (optional)” as soon as a cover is chosen, also while its upload
-  has failed or is unfinished: the row reads `draft.cover`, not the upload's state (follow-up: “bug:
-  the publish checklist ticks the cover while its upload has failed or is unfinished”).
+  has failed or is unfinished: the row reads `draft.cover`, not the upload's state (#129).

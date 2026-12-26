@@ -4,8 +4,7 @@
 
 A space is the community an article is published to. A tag helps people find an article beyond its
 space. Both are tables. The space chooser and the tag field read their choices from the server.
-Membership (join, leave, member counts) is not built (follow-up: “feat: join and leave a space, with
-member counts and members-only posts”).
+Membership (join, leave, member counts) is not built (#100).
 
 ## Implementation
 
@@ -225,8 +224,7 @@ States:
 - Membership, members-only visibility, a page per space, and creating, editing, or deleting a space
   from the app are not built. Spaces are a table and posts link to them. The members-only option is
   stored (`visibility` `space`), and until membership ships such a post opens only for its author;
-  everyone else gets the 403 page (`PostReadRule`, see [Posts](posts.md)) (follow-up: “feat: join
-  and leave a space, with member counts and members-only posts”).
+  everyone else gets the 403 page (`PostReadRule`, see [Posts](posts.md)) (#100).
 - The home page's Popular list
   ([`PopularSpacesSection`](../../apps/www/src/compositions/section/PopularSpacesSection.tsx), fed
   from `apps/www/src/app/page.tsx`) is fixed sample data, not `space.list`. It shows six spaces with

@@ -1425,11 +1425,10 @@ constraint's name.
 - A conflict asks the author (#72): no field is merged on its own. Keep both puts the saved copy in
   the new draft and leaves this version where the author is, so the page, its address and its editor
   stay. The copy drops its images, cover and gallery: an asset belongs to one draft, and copying it
-  on the server is deferred (follow-up: “feat: keep both copies the draft's images to the new
-  draft”).
+  on the server is deferred (#118).
 - A save of this tab's own that landed but whose answer was lost shows as a conflict too: telling it
-  apart (by save id) is deferred (follow-up: “feat: tell this browser's own late save from
-  another's”), and the dialog shows nothing to choose when the copy matches.
+  apart (by save id) is deferred (#117), and the dialog shows nothing to choose when the copy
+  matches.
 
 - The recovery copy (#73) is in IndexedDB, not `localStorage`: a body can be large, writes do not
   block the page, and a write and a removal are ordered transactions. The module uses the API
@@ -1501,8 +1500,7 @@ constraint's name.
 - A soft-deleted space is accepted at save (the foreign key holds) and refused at publish.
 - The per-author cap is soft: two first saves at 199 drafts in parallel can both pass. The overshoot
   is bounded by the author's own concurrency.
-- No rate limiter: one author can hold several pooled connections with parallel saves (follow-up:
-  “feat: limit how fast one author can save drafts”).
+- No rate limiter: one author can hold several pooled connections with parallel saves (#106).
 - The stored revision is an int4. It reaches its limit after 68 years of a save every second.
 - On Vercel the platform refuses a request over 4.5 MB itself, with a 413 that is not shaped as a
   tRPC answer.
@@ -1540,8 +1538,7 @@ constraint's name.
   holds for this browser's own late save after a reload when no copy is kept in the browser: the
   reload reads again at 0.4, 1.0 and 2.0 s and waits up to 1 s for the last answer
   (`saved-revisions.ts`), and a save answered after that is shown as the saved copy in the next
-  save's conflict. With a copy kept, the reloaded page shows the copy and nothing is seen
-  (follow-up: “feat: tell this browser's own late save from another's”).
+  save's conflict. With a copy kept, the reloaded page shows the copy and nothing is seen (#117).
 - Four foreign keys have no index on the referencing column: `drafts.space_id`, `posts.space_id`,
   `drafts.post_id`, and `post_tags.tag_id`. Deleting a space, a post, or a tag would scan the
   referencing table. Their parents are never hard-deleted today; index them with the feature that
@@ -1567,21 +1564,19 @@ constraint's name.
   sends one request at a time, so the flush has nothing new to send and the ordinary request would
   be cancelled. The refusal over the budget comes from the link before anything is sent, so the
   fallback costs no round trip.
-- A folded run of unchanged paragraphs in the conflict dialog cannot be opened to read it
-  (follow-up: “feat: open a folded run of unchanged paragraphs in the conflict comparison”).
+- A folded run of unchanged paragraphs in the conflict dialog cannot be opened to read it (#120).
 - The comparison shows an image as a labelled placeholder, and the cover and gallery in words only
-  (follow-up: “feat: show images in the conflict comparison”).
+  (#119).
 - Keep both makes the new draft without its images: no cover, no gallery, and the body's image nodes
-  dropped, because the server refuses a draft that names another draft's asset (follow-up: “feat:
-  keep both copies the draft's images to the new draft”).
+  dropped, because the server refuses a draft that names another draft's asset (#118).
 - After Use the saved copy, a failed read of the draft's pictures is tried three times, after 1, 2
   and 4 s (`relistImages` in `draft-store.ts`), and then not again until the draft is replaced or
   the page loads, so a picture added on another device can stay "can't be shown right now" for the
-  rest of the visit (follow-up: “feat: read a draft's pictures again after the first reads fail”).
+  rest of the visit (#121).
 - No tab is told live that another tab saved the draft: the conflict dialog shows at the second
-  tab's next save (follow-up: “feat: warn a tab live when the draft is saved in another”).
+  tab's next save (#115).
 - Nothing removes an account's browser copies at sign-out: `clearCopies(userId)` exists and no
-  control calls it (follow-up: “feat: signing out clears the drafts kept in this browser”).
+  control calls it (#122).
 - Keep both's step 1 sent, with no answer yet, and then another choice: the request may still land,
   and leave a "Copy of …" draft beside this one. Nothing of it is sent again, and the draft lists
   show it if it lands.
@@ -1614,12 +1609,10 @@ constraint's name.
   the address) has no record, and `/create` there opens an empty draft.
 - The leave prompt's words are chosen when it opens and do not follow what happens after: a save or
   an upload that finishes while it is open leaves it saying the changes or the image would be lost
-  (follow-up: “bug: the leave prompt keeps its words after what it warned about has saved or
-  uploaded”).
+  (#123).
 - Closing the tab while a save is on its way, with a change typed after it was sent, asks with the
   browser's prompt (`leaveRisk` in `draft-save-queue.ts`); the copy written on hide keeps that text
-  in this browser (follow-up: “feat: closing the tab with a save on its way sends the newer text
-  without asking”).
+  in this browser (#116).
 - Real-time collaboration is not a goal. It would need a different sync design.
 - In development the leave prompt does not open for link clicks (#53: `next-navigation-guard` 0.2.0
   sets its click listener up once and StrictMode's simulated unmount removes it). Production builds

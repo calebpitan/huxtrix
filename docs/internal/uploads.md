@@ -775,13 +775,12 @@ real photograph is part of the check against the real bucket.
   its URL. An image left out of `attachToPost` would be removed by the cleanup a day after its draft
   is deleted.
 - **No alt text.** The editor has no field for it, and the post page draws every image with `alt=""`
-  (follow-up: “feat: alt text for a post's images”).
+  (#112).
 - **One stored file per image, at the upload's own pixel size** (the encoder table above). The post
   page draws the cover and a single body image with `next/image` and `unoptimized`, and a gallery
   with a plain `img` (`compositions/card/PostMediaGallery.tsx`), so every reader downloads the
   stored file whatever its size on screen. Width and height are recorded on each asset for that work
-  (follow-up: “feat: serve a post's images at the size they are shown”).
+  (#113).
 - **Not yet checked against the real bucket:** an upload and a confirm from a deployed origin
   (CORS), a real phone photograph, sharp on Vercel, and the worst cases timed there; see "Checks
-  against the real bucket" (follow-up: “chore: check uploads against the real Cloudflare bucket in a
-  deployed app”).
+  against the real bucket" (#114).

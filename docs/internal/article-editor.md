@@ -474,16 +474,14 @@ panel is hidden below `xl`, and there is no bottom sheet. On `/create` the phone
 Next, or Cancel and Post, and leaves out the mode choice, the word count, Preview, and Save draft.
 On `/create/publish` it is Back and Publish. The format pill does not dock above the keyboard. The
 link box ignores an address without a scheme (`example.com`) and says nothing: Plate's default
-`isUrl` refuses it, and `link-kit.tsx` sets no `transformInput` (follow-up: “bug: the link box
-ignores an address without a scheme and says nothing”).
+`isUrl` refuses it, and `link-kit.tsx` sets no `transformInput` (#107).
 
 A pasted fragment from another editor keeps every node that is not an image as it came, with its
 type and properties (`keepableFragment` in `image-paste.ts`): a block the article editor does not
 register stays in the body, drawn as plain text or as an empty line, and publish refuses it
-(`body-unsupported-block`) (follow-up: “bug: a pasted fragment keeps blocks and properties the
-editor does not have”). On a long article (400 paragraphs), opening it and Use the saved copy were
-seen in Chrome to block the page for up to 1.5 s, and the first keystroke after for 0.75 s. No bound
-is set (follow-up: “chore: measure and bound the editor's long tasks on a long article”).
+(`body-unsupported-block`) (#128). On a long article (400 paragraphs), opening it and Use the saved
+copy were seen in Chrome to block the page for up to 1.5 s, and the first keystroke after for 0.75
+s. No bound is set (#130).
 
 The sign-in check runs when a request loads the page or a navigation enters `/create` from outside
 it. Next does not render a layout again when the visitor moves between the routes under it, so a
