@@ -89,10 +89,6 @@ function followUploads(view: PublishView, state: UploadState | null): PublishVie
   }
 }
 
-/** Whether nothing of the view is left to show */
-const isEmptyView = (view: PublishView) =>
-  view.problems.length === 0 && view.uploadFailed.length === 0 && view.notice === null
-
 /** What the confirmation says; kept from its opening until it has closed. */
 interface ConfirmWords {
   title: string
@@ -279,10 +275,9 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
           if (!view) return current
           const next = followUploads(view, session.uploadState())
           if (next === view) return current
-          const map = new Map(current)
-          if (isEmptyView(next)) map.delete(session)
-          else map.set(session, next)
-          return map
+          // A view emptied here holds what a missing one reads as (`EMPTY_VIEW`); it goes with
+          // its draft (`onDrop`).
+          return new Map(current).set(session, next)
         })
       }
       follow()
