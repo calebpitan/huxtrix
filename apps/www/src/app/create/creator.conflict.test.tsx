@@ -4,8 +4,9 @@ import { type ReactNode, useEffect } from 'react'
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 
+import { loadConflictDialog } from '@/compositions/drafts/conflict-dialog-loader'
 import { DraftScope } from '@/compositions/editor/DraftScope'
 import { TextEditorProvider, useTextEditor } from '@/compositions/editor/TextEditorProvider'
 import type { SavedCopy } from '@/compositions/editor/conflict-copy'
@@ -63,6 +64,13 @@ const loaded: LoadedDraft = {
   media: [],
   images: { images: [], complete: true },
 }
+
+// The dialog's code is a chunk of its own (`loadConflictDialog`). Fetched here, before any test,
+// so no test waits on how fast that import is: the first conflict of the file used to pay for it
+// inside a find's one second, on a slow runner.
+beforeAll(async () => {
+  await loadConflictDialog()
+})
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true })

@@ -900,6 +900,53 @@ test('N1: with saving stopped at a conflict, Post asks for the dialog again and 
   expect(publishCalls(trpc)).toHaveLength(0)
 })
 
+test('p3: with saving stopped for another reason, Post asks for no conflict dialog and says nothing of choosing a version', async () => {
+  const { fake, store } = renderPublish({ body: words('Hello') })
+  const session = store.get(ID)
+  if (!session) throw new Error('No session')
+  act(() => session.updateDraft({ title: 'Mine' }))
+  void session.flush()
+  await waitFor(() => expect(fake.calls).toHaveLength(1))
+  const save = fake.calls[0]
+  if (!save) throw new Error('No save')
+  await act(() => save.answer({ kind: 'refused', reason: 'draft-too-large' }))
+  expect(session.getSnapshot().save).toMatchObject({ phase: 'stopped', reason: 'draft-too-large' })
+
+  const wanted = vi.fn()
+  window.addEventListener('hux:conflict-dialog-wanted', wanted)
+  try {
+    fireEvent.click(pageButton())
+    // Publish goes on as it does: to its confirmation.
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm Post' }))
+    await act(() => vi.advanceTimersByTimeAsync(0))
+  } finally {
+    window.removeEventListener('hux:conflict-dialog-wanted', wanted)
+  }
+
+  expect(wanted).not.toHaveBeenCalled()
+  const conflict = publishNotice({ kind: 'not-saved', why: 'stopped', stop: 'conflict' })
+  expect(announcer()).not.toBe(conflict)
+  expect(document.body.textContent).not.toContain('Choose which version to keep')
+})
+
+test('p3: an open confirmation stays open when saving stops for another reason', async () => {
+  const { fake, store } = renderPublish({ body: words('Hello') })
+  const session = store.get(ID)
+  if (!session) throw new Error('No session')
+  fireEvent.click(pageButton())
+  await screen.findByRole('button', { name: 'Confirm Post' })
+
+  act(() => session.updateDraft({ title: 'Mine' }))
+  void session.flush()
+  await waitFor(() => expect(fake.calls).toHaveLength(1))
+  const save = fake.calls[0]
+  if (!save) throw new Error('No save')
+  await act(() => save.answer({ kind: 'refused', reason: 'draft-too-large' }))
+  expect(session.getSnapshot().save).toMatchObject({ phase: 'stopped', reason: 'draft-too-large' })
+
+  expect(screen.getByRole('button', { name: 'Confirm Post' })).toBeTruthy()
+})
+
 test('an article switched to Post and not typed in is refused beside the composer: no save, no request, its body unchanged', async () => {
   const article = [
     { type: 'h1', children: [{ text: 'The article it was' }] },

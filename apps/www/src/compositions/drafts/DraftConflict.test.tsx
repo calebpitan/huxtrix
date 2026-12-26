@@ -4,7 +4,7 @@ import { useEffect } from 'react'
 import { BODY_FORMAT } from '@hux/content'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { SaveAlert } from '@/app/create/SaveAlert'
 import { DraftScope } from '@/compositions/editor/DraftScope'
@@ -36,7 +36,7 @@ import { SERVER_SPACES, TECH_ID } from '../../../test/spaces'
 import { createTestTRPC } from '../../../test/trpc'
 import { controlledTransport, imageFile, stubPreviews } from '../../../test/uploads'
 import { DraftConflict } from './DraftConflict'
-import { wantConflictDialog } from './conflict-dialog-loader'
+import { loadConflictDialog, wantConflictDialog } from './conflict-dialog-loader'
 
 vi.mock('next/navigation', () => mockNextNavigation())
 const width = vi.hoisted(() => ({ breakpoint: 'md' }))
@@ -55,6 +55,13 @@ vi.mock('./conflict-dialog-loader', async (importOriginal) => {
       return Promise.reject(new Error('Loading chunk failed'))
     },
   }
+})
+
+// The dialog's code is a chunk of its own (`loadConflictDialog`). Fetched here, before any test,
+// so no test waits on how fast that import is: the first conflict of the file used to pay for it
+// inside a find's one second, on a slow runner.
+beforeAll(async () => {
+  await loadConflictDialog()
 })
 
 const ID = '01JF0000000000000000000000'
@@ -138,7 +145,7 @@ function renderConflict() {
     return { uploadId, ready }
   }
 
-  return { trpc, fake, held, session, meet, uploadCover }
+  return { trpc, fake, held, session, meet, uploadCover, heldStore }
 }
 
 const button = (dialog: HTMLElement, name: string) => within(dialog).getByRole('button', { name })
@@ -644,6 +651,41 @@ describe('D1: once a choice is decided, nothing in the dialog acts again', () =>
 
     expect(keepBoth.getAttribute('aria-disabled')).toBe('true')
     expect(document.activeElement).toBe(keepBoth)
+  })
+})
+
+describe('round 7: what the dialog says, pinned', () => {
+  test('d5: Keep both whose save here meets a newer copy says nothing of Keep both while that conflict is open', async () => {
+    const { fake, meet } = renderConflict()
+    const dialog = await meet(savedCopy(ID, { title: 'Saved title' }))
+
+    fireEvent.click(button(dialog, CONFLICT_COPY.keepBoth.label))
+    await waitFor(() => expect(fake.calls).toHaveLength(2))
+    const first = fake.calls[1]
+    await act(() => first?.answer(fake.applied(first.request)))
+    await waitFor(() => expect(status()).toBe(CONFLICT_COPY.done.keepBoth))
+    await waitFor(() => expect(fake.calls).toHaveLength(3))
+    const second = fake.calls[2]
+
+    // This version's save meets a copy saved elsewhere since: the dialog is up again.
+    await act(() =>
+      second?.answer(conflictWith(savedCopy(ID, { revision: 6, title: 'Changed again' }))),
+    )
+    await screen.findByRole('alertdialog')
+
+    expect(status()).toBe('')
+  })
+
+  test('g10: a choice whose save times out says it could not save, not that it did not work', async () => {
+    const { meet, heldStore } = renderConflict()
+    const dialog = await meet(savedCopy(ID, { title: 'Saved title' }))
+    vi.spyOn(heldStore(), 'keepBoth').mockResolvedValue({ ok: false, reason: 'timeout' })
+
+    fireEvent.click(button(dialog, CONFLICT_COPY.keepBoth.label))
+
+    await waitFor(() =>
+      expect(within(dialog).getByRole('alert').textContent).toBe(CONFLICT_COPY.failed.failed),
+    )
   })
 })
 
