@@ -472,7 +472,10 @@ pill. The short-post composer is documented in [Short post](short-post.md). The 
 documented in [Publish](publish.md). Space guidelines and Joined are not membership records. The
 panel is hidden below `xl`, and there is no bottom sheet. On `/create` the phone bar has Cancel and
 Next, or Cancel and Post, and leaves out the mode choice, the word count, Preview, and Save draft.
-On `/create/publish` it is Back and Publish. The format pill does not dock above the keyboard.
+On `/create/publish` it is Back and Publish. The format pill does not dock above the keyboard. The
+link box ignores an address without a scheme (`example.com`) and says nothing: Plate's default
+`isUrl` refuses it, and `link-kit.tsx` sets no `transformInput` (follow-up: “bug: the link box
+ignores an address without a scheme and says nothing”).
 
 The sign-in check runs when a request loads the page or a navigation enters `/create` from outside
 it. Next does not render a layout again when the visitor moves between the routes under it, so a
