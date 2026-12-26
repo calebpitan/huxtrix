@@ -28,12 +28,13 @@ import type { DraftSession } from '@/compositions/editor/draft-store'
 import type { PublishLocks } from '@/compositions/editor/publish-lock'
 
 import { conflictWith, savedCopy, storedBody } from '../../../test/draft-conflict'
-import { createFakeSaving } from '../../../test/draft-saving'
+import { createFakeSaving, settleTimers } from '../../../test/draft-saving'
 import { DraftProbe, createStoreProbe, draftCopy, readDraft } from '../../../test/editor'
 import { mockNextNavigation } from '../../../test/next-navigation'
 import { swipeSheetAway } from '../../../test/silk-sheet'
 import { SERVER_SPACES, TECH_ID } from '../../../test/spaces'
 import { createTestTRPC } from '../../../test/trpc'
+import { controlledTransport, imageFile, stubPreviews } from '../../../test/uploads'
 import { DraftConflict } from './DraftConflict'
 import { wantConflictDialog } from './conflict-dialog-loader'
 
@@ -86,10 +87,11 @@ function renderConflict() {
   const trpc = createTestTRPC()
   const fake = createFakeSaving()
   const { StoreProbe, heldStore } = createStoreProbe()
+  const uploads = controlledTransport()
   const held: Held = {}
   const initial = draftCopy({ type: 'article', title: 'Mine', body: words('My text') }, 4)
   render(
-    <TextEditorProvider>
+    <TextEditorProvider uploads={uploads.deps}>
       <StoreProbe />
       <DraftScope draftId={ID} initial={initial} page>
         <SaveAlert />
@@ -97,6 +99,7 @@ function renderConflict() {
           focusPage={() => screen.queryByRole('button', { name: 'The editor' })?.focus()}
         />
         <button type="button">The editor</button>
+        <button type="button">Another control</button>
         <DraftProbe />
         <SessionProbe onRender={(next) => Object.assign(held, next)} />
       </DraftScope>
@@ -119,7 +122,23 @@ function renderConflict() {
     return screen.findByRole('alertdialog')
   }
 
-  return { trpc, fake, held, session, meet }
+  /** This device's cover, uploading: `ready()` lets the upload finish (as `asset-1`) */
+  const uploadCover = () => {
+    const images = session().images
+    if (!images) throw new Error('expected images')
+    const uploadId = images.add(imageFile('cover.jpg'))
+    act(() => session().updateDraft({ cover: { uploadId, replaces: null } }))
+    const ready = async () => {
+      await act(() => settleTimers())
+      act(() => uploads.finishPut(1))
+      await act(() => settleTimers())
+      act(() => uploads.confirm(1))
+      await act(() => settleTimers())
+    }
+    return { uploadId, ready }
+  }
+
+  return { trpc, fake, held, session, meet, uploadCover }
 }
 
 const button = (dialog: HTMLElement, name: string) => within(dialog).getByRole('button', { name })
@@ -625,5 +644,85 @@ describe('D1: once a choice is decided, nothing in the dialog acts again', () =>
 
     expect(keepBoth.getAttribute('aria-disabled')).toBe('true')
     expect(document.activeElement).toBe(keepBoth)
+  })
+})
+
+describe('round 6: what the dialog shows and does, pinned', () => {
+  let previews: ReturnType<typeof stubPreviews>
+  beforeEach(() => {
+    previews = stubPreviews()
+  })
+  afterEach(() => {
+    previews.restore()
+  })
+
+  test('d1f: once Keep this version is decided, the buttons read unavailable while the sheet travels closed', async () => {
+    width.breakpoint = 'base'
+    try {
+      const { meet } = renderConflict()
+      const dialog = await meet(savedCopy(ID, { title: 'Saved title' }))
+
+      fireEvent.click(button(dialog, CONFLICT_COPY.keep.label))
+
+      // The sheet is still in the page: its travel has not ended.
+      expect(dialog.isConnected).toBe(true)
+      for (const label of [
+        CONFLICT_COPY.keep.label,
+        CONFLICT_COPY.useSaved.label,
+        CONFLICT_COPY.keepBoth.label,
+      ]) {
+        expect(button(dialog, label).getAttribute('aria-disabled')).toBe('true')
+      }
+    } finally {
+      width.breakpoint = 'md'
+    }
+  })
+
+  test('d2d: focus ends in the editor after a choice, not on the control focused before the dialog opened', async () => {
+    const { meet } = renderConflict()
+    screen.getByRole('button', { name: 'Another control' }).focus()
+    const dialog = await meet(savedCopy(ID, { title: 'Saved title' }))
+
+    fireEvent.click(button(dialog, CONFLICT_COPY.keep.label))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'The editor' }))
+  })
+
+  test('j1c: a Use the saved copy that fails asks for no picture list', async () => {
+    const { trpc, held, session, meet } = renderConflict()
+    const dialog = await meet(savedCopy(ID, { title: 'Saved title' }))
+
+    // The press starts the choice; the draft is locked for publishing before it takes the copy.
+    act(() => {
+      button(dialog, CONFLICT_COPY.useSaved.label).click()
+      held.locks?.lock(session())
+    })
+    await act(() => vi.advanceTimersByTimeAsync(0))
+
+    expect(readDraft(screen.getByTestId('draft')).title).toBe('Mine, edited')
+    expect(trpc.callsTo('asset.listForDraft')).toHaveLength(0)
+  })
+
+  test('j1k: with the dialog open, this device’s cover upload becoming ready changes what it says of the cover', async () => {
+    const { meet, uploadCover } = renderConflict()
+    const { ready } = uploadCover()
+    const dialog = await meet(savedCopy(ID, { title: 'Saved title', coverAssetId: null }))
+    // On its way: not this device's cover yet, so the cover does not differ.
+    expect(dialog.querySelector('[data-field="cover"]')).toBeNull()
+
+    await ready()
+
+    expect(dialog.querySelector('[data-field="cover"]')?.textContent).toBe('CoverCover changed')
+  })
+
+  test('j1m: a cover uploaded here and ready, which the saved copy already holds, is not shown as differing', async () => {
+    const { meet, uploadCover } = renderConflict()
+    const { ready } = uploadCover()
+    await ready()
+    const dialog = await meet(savedCopy(ID, { title: 'Saved title', coverAssetId: 'asset-1' }))
+
+    expect(dialog.querySelector('[data-field="cover"]')).toBeNull()
+    expect(dialog.querySelector('[data-field="title"]')).not.toBeNull()
   })
 })

@@ -8,7 +8,7 @@ import { controlledTransport, imageFile, storedImage, stubPreviews } from '../..
 import { keepBothOffer } from './conflict-copy'
 import { SAVE_DELAY_MS } from './draft-save-queue'
 import { type Draft, type DraftCopy, DraftStore, initialDraft } from './draft-store'
-import { copyFromSaved } from './loaded-draft'
+import { copyFromSaved, listingOf } from './loaded-draft'
 import { sessionImagesFactory } from './session-images'
 
 const ID = '01JF0000000000000000000000'
@@ -252,5 +252,78 @@ describe('J1d: Keep both makes a copy with no pictures', () => {
 
     await stepOne?.answer(applied(stepOne.request))
     await expect(result).resolves.toMatchObject({ ok: true })
+  })
+})
+
+describe('the listing and the session', () => {
+  test('j1l: a picture list the server cut is a listing that is not complete: an unlisted picture is unknown, never missing', async () => {
+    const { session, images, saved } = await conflicted({})
+    await session.replaceWithCopy(copyFromSaved(saved), saved.updatedAt)
+
+    const cut = {
+      images: [{ id: KNOWN, url: 'https://cdn/k', width: 1, height: 1 }],
+      complete: false,
+    }
+    await session.relistImages(() => Promise.resolve(listingOf(cut)))
+
+    expect(images.resolve({ assetId: KNOWN }).phase).toBe('stored')
+    expect(images.resolve({ assetId: OTHER_COVER }).phase).toBe('unknown')
+  })
+
+  test('r2g: a session dropped while its pictures are read takes no answer and makes no further try', async () => {
+    const { session, saved } = await conflicted({})
+    await session.replaceWithCopy(copyFromSaved(saved), saved.updatedAt)
+
+    const read = vi.fn(() => Promise.reject(new Error('offline')))
+    const done = session.relistImages(read)
+    await settleTimers()
+    expect(read).toHaveBeenCalledTimes(1)
+    session.drop()
+    await vi.advanceTimersByTimeAsync(60_000)
+    await done
+    expect(read).toHaveBeenCalledTimes(1)
+
+    let answer: (listing: { images: []; complete: true }) => void = () => undefined
+    const setListing = vi.spyOn(session, 'setImageListing')
+    const late = session.relistImages(() => new Promise((resolve) => (answer = resolve)))
+    answer({ images: [], complete: true })
+    await late
+    expect(setListing).not.toHaveBeenCalled()
+  })
+})
+
+describe('j1g: a conflict whose copy holds what this draft holds opens no dialog', () => {
+  test('a cover uploaded on this page and ready included: the draft is saved at the copy’s revision', async () => {
+    const uploads = controlledTransport()
+    const fake = createFakeSaving()
+    const store = new DraftStore({ images: sessionImagesFactory(() => uploads.deps()) })
+    store.enableSaving(fake.saving)
+    const session = store.open(ID, copy({ title: 'Mine', body: bodyOf('My text') }, 4))
+    const images = session.images
+    if (!images) throw new Error('expected images')
+    const uploadId = images.add(imageFile('cover.jpg'))
+    session.updateDraft({ cover: { uploadId, replaces: null } })
+    await finishUpload(uploads, 1)
+    session.updateDraft({ title: 'Mine, edited' })
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
+    const save = fake.calls.at(-1)
+    if (!save) throw new Error('No save was sent')
+
+    // Another tab saved the very same: this title, this text, and this page's cover.
+    await save.answer(
+      conflictWith(
+        savedCopy(ID, {
+          revision: 5,
+          title: 'Mine, edited',
+          body: storedBody('My text'),
+          coverAssetId: 'asset-1',
+          media: [],
+        }),
+      ),
+    )
+    await settleTimers()
+
+    expect(session.getSnapshot().save).toMatchObject({ phase: 'saved', unsaved: false })
+    expect(session.getSnapshot().revision).toBe(5)
   })
 })

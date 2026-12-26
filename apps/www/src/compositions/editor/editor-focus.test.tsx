@@ -86,3 +86,17 @@ test('a mounted editor takes the page’s request; none mounted, no one does', (
   unmount()
   expect(requestEditorFocus('kept')).toBe(false)
 })
+
+test('a request with a place the editor does not know is left alone: not taken, no focus', () => {
+  const { editor, focus } = fakeEditor()
+  const { unmount } = renderHook(() => {
+    useEditorFocusRequests(editor)
+  })
+  // The page's own event (`hux:editor-focus`), with a place that is not one of the three.
+  const event = new CustomEvent('hux:editor-focus', { cancelable: true, detail: 'middle' })
+  window.dispatchEvent(event)
+
+  expect(event.defaultPrevented).toBe(false)
+  expect(focus).not.toHaveBeenCalled()
+  unmount()
+})
