@@ -362,14 +362,16 @@ body. After any outcome that leaves something to read, focus goes to the first p
 the page, in the server's field order, or to the summary: a refusal with no field on the page, and
 every notice (nothing saved, no answer, a conflict). The summary is a `region` named “Why this
 wasn’t published”, so the move says what it is. Focus moves once per outcome: a later change of what
-is shown (the texts following the uploads, a view that leaves, another draft's) never moves it. An
-outcome that moves focus while the confirmation is closing keeps it: the confirmation's close then
-gives no focus back (`onCloseAutoFocus`), whichever of the two comes first. A problem is shown only
-while every value its check read is still the draft's: the view keeps a `ProblemBasis` (the type,
-and each checked field's value) taken when the refusal is shown, and `usePublishView()` filters with
-`liveProblems` ([`problem-basis.ts`](../../apps/www/src/app/create/publish/problem-basis.ts)). Every
-check reads the type, so a change of `type` removes every problem. Otherwise a problem reads its own
-field's value, except for these reasons, which read a second value (`valuesRead`):
+is shown (the texts following the uploads, a view that leaves, another draft's) never moves it. When
+an outcome asks for focus while the confirmation is closing, focus is on the outcome's target once
+the close has ended, in both forms: the float form's focus lands at once, a sheet holds focus while
+it travels out, and at its end (`onCloseAutoFocus`) the target is focused again; the close gives
+focus back as usual only when the target cannot take it. A problem is shown only while every value
+its check read is still the draft's: the view keeps a `ProblemBasis` (the type, and each checked
+field's value) taken when the refusal is shown, and `usePublishView()` filters with `liveProblems`
+([`problem-basis.ts`](../../apps/www/src/app/create/publish/problem-basis.ts)). Every check reads
+the type, so a change of `type` removes every problem. Otherwise a problem reads its own field's
+value, except for these reasons, which read a second value (`valuesRead`):
 
 | Reason                 | Type    | Values read   | Why                                                    |
 | ---------------------- | ------- | ------------- | ------------------------------------------------------ |
