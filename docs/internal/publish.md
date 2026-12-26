@@ -500,10 +500,10 @@ so a refusal is announced once.
 ## Limits
 
 The page schedules nothing. The cover and a short post's pictures upload to the draft and are
-published with it once stored (see [Image uploads](uploads.md)). A post of pictures alone passes the
-local check and is refused by the server as `body-empty`. The chosen time is not saved, and Publish
-publishes now. There is no highlights control. The local check does not know membership: the
-server's refusal shows. The phone bar is Back and Publish. Save draft, the saved marker, and the
+published with it once stored (see [Image uploads](uploads.md)). A post of pictures alone publishes
+with its pictures: the check drops `body-empty` for a post with media. The chosen time is not saved,
+and Publish publishes now. There is no highlights control. The local check does not know membership:
+the server's refusal shows. The phone bar is Back and Publish. Save draft, the saved marker, and the
 feed card are on the wide layout only. Below `xl` the aside is hidden and the checklist sits under
 the form.
 
@@ -513,6 +513,16 @@ the form.
 - A list made with the slash menu before the menus fix is indent-style and refused as
   `body-unsupported-block` `list`. The author deletes the list and makes it again from the toolbar
   or the slash menu, which now make the classic lists.
-- A pasted image arrives as an address, not an upload, and is refused as `image-not-usable`. A
-  pasted table is flattened into a paragraph.
+- A pasted image from a link is not added: the paste drops it and a note says "Images from links
+  can't be added. Upload the file instead." A pasted table is flattened into a paragraph.
 - A retry costs three indexed reads: the lock, the own-draft check and the post.
+- **Scheduling is deferred.** The Schedule control keeps the chosen moment in this tab only, as a
+  UTC instant (`schedule-field.tsx`), and nothing saves it. The rule is decided: store the local
+  date and time plus an IANA time zone name, and derive the UTC instant (follow-up: “feat: schedule
+  a post to publish at a chosen local time”).
+- **Rewards are deferred.** `rewards_enabled` is stored on drafts and posts from the Rewards switch,
+  and nothing reads it (follow-up: “feat: reward the author of a published post”).
+- While Publish waits for uploads, up to `PUBLISH_UPLOADS_TIMEOUT_MS` (30 s), the button says only
+  "Publishing…" (follow-up: “feat: say that publish is waiting for an image while it waits”).
+- The announcer keeps its last words after the message it repeated has gone (follow-up: “bug: the
+  publish announcer keeps saying what is no longer true”).
