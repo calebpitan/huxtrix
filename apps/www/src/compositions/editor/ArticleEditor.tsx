@@ -40,6 +40,7 @@ import { TitleEditor } from './TitleEditor'
 import { ArticlePreviewHeading } from './article-preview-heading'
 import { CoverChip } from './cover-chip'
 import { type DraftBody, draftBodyNodes } from './draft-body'
+import { useEditorFocusRequests } from './editor-focus'
 
 export interface ArticleEditorProps extends Omit<ComponentProps<'div'>, 'onChange'> {
   /**
@@ -95,6 +96,8 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
     value,
     plugins: ArticleEditorKit,
   })
+  // The page focuses the editor after a conflict's choice (`requestEditorFocus`).
+  useEditorFocusRequests(editor)
 
   // The editor's transforms (insert, drop, paste) read the draft's images from the plugin.
   const imageSession = useImageSession()
@@ -158,7 +161,7 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
         primary
       >
         {showToolbar ? (
-          <div className="bg-background sticky top-[var(--create-header-height,0px)] z-30 w-full shrink-0 px-2 pt-3.5 lg:px-8">
+          <div className="bg-background sticky top-0 z-30 w-full shrink-0 px-2 pt-3.5 lg:top-[var(--create-header-height,0px)] lg:px-8">
             <PlainEditorToolbar className="bg-muted/30 w-full justify-between" />
           </div>
         ) : null}

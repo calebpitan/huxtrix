@@ -161,10 +161,12 @@ with the title.
 [`PlainEditorToolbar`](../../apps/www/src/compositions/editor/PlainEditor.tsx) is the same Radix
 toolbar as before, drawn as a capsule. From `lg` the row is `px-8` and the capsule is `w-full`, with
 its groups spread so the last control sits at the right end. It renders only while `type` is
-`article` and `mode` is not `preview`. The row is a direct child of the article column, `sticky` at
-`--create-header-height`, which [`CreateHeader`](../../apps/www/src/app/create/create-header.tsx)
-writes onto their shared parent. The old 40px grid row is gone: a sticky box cannot leave its
-parent, and that row was only the toolbar tall.
+`article` and `mode` is not `preview`. The row is a direct child of the article column, `sticky`
+from `lg` at `--create-header-height` (at the top below `lg`), which
+[`CreateTop`](../../apps/www/src/app/create/CreateTop.tsx) writes onto their shared parent: the
+height of the header and the notices under it (the save alert, the conflict's lines), which stick
+together as one block. The old 40px grid row is gone: a sticky box cannot leave its parent, and that
+row was only the toolbar tall.
 
 The body has three menus, and each offers only blocks that `ArticleEditorKit` registers. The slash
 menu ([`slash-node.tsx`](../../apps/www/src/components/ui/slash-node.tsx), `slashMenuGroups`) offers

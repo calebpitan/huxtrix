@@ -10,6 +10,13 @@
  */
 import type { ImageListing, ImageRef, SessionImages } from '@/lib/uploads/images'
 
+import {
+  type KeptCopyFields,
+  type SavedCopy,
+  confirmedOfCopy,
+  copyMatches,
+  readSavedCopy,
+} from './conflict-copy'
 import { type DraftBody, draftBodiesEqual, draftBodyNodes } from './draft-body'
 import { type CopyRead, type DraftCopies, type RecoveryCopy, copyHolds } from './draft-copies'
 import { type CopyGate, type CopyGates, DraftCopyWriter } from './draft-copy-writer'
@@ -132,6 +139,12 @@ export interface DraftSessionSnapshot {
   /** The save queue's status, or `null` while the session has no queue (nothing changed yet). */
   readonly save: DraftSaveStatus | null
   /**
+   * Raised each time the session's draft is replaced by a copy (`replaceWithCopy`, `loadSilently`),
+   * and never on an edit. The editors read their value once, so they are keyed by it: a new value
+   * is a new editor.
+   */
+  readonly contentEpoch: number
+  /**
    * The browser holds the latest text the server does not: the recovery copy (#73) was written and
    * nothing changed since. `false` with no store, after a failed write, and once the server holds it.
    */
@@ -216,6 +229,7 @@ function snapshotFrom(draftId: string | null, copy: DraftCopy | undefined): Draf
       stored: NO_STORED_ASSETS,
       bodyIssue: null,
       save: null,
+      contentEpoch: 0,
       onDevice: false,
       awaitingRecovery: false,
     }
@@ -230,10 +244,17 @@ function snapshotFrom(draftId: string | null, copy: DraftCopy | undefined): Draf
     stored: copy.stored,
     bodyIssue: copy.bodyIssue,
     save: null,
+    contentEpoch: 0,
     onDevice: false,
     awaitingRecovery: false,
   }
 }
+
+/** How many times a failed read of the draft's images is tried again (`relistImages`) */
+const RELIST_RETRIES = 3
+
+/** The wait before try `failures + 1` of a read: React Query's default, 1, 2, 4 s */
+const relistDelayMs = (failures: number) => Math.min(1000 * 2 ** failures, 30_000)
 
 /** A new draft holds no stored image; a copy says what the server listed, or nothing is known. */
 function listingOf(copy: DraftCopy | undefined): ImageListing | null {
@@ -303,7 +324,11 @@ function bodyNodes(body: DraftBody, images: SessionImages | null): unknown {
   return savedBodyNodes(draftBodyNodes(body), images)
 }
 
-function savedFieldsOf(draft: Draft, images: SessionImages | null): Omit<SavedFields, 'body'> {
+/** The saved fields of a draft other than its body, as a save of this session would write them. */
+export function savedFieldsOf(
+  draft: Draft,
+  images: SessionImages | null,
+): Omit<SavedFields, 'body'> {
   return {
     type: draft.type,
     title: draft.title,
@@ -463,6 +488,12 @@ interface SessionHost {
   saving(): DraftSaving | null
   created(session: DraftSession, id: string): void
   saved(session: DraftSession, answer: SavedAnswer): void
+  /** The session now shows what the server holds at `event.revision`, with no save of its own */
+  replaced(event: DraftSavedEvent): void
+  /** This tab is publishing the session's draft: nothing of a conflict's choices may write */
+  isLocked(session: DraftSession): boolean
+  /** Another way out of the conflict was taken: the Keep both copy not stored yet goes */
+  abandonKeptCopy(session: DraftSession): void
   /** The recovery copy's writer for a session's queue, or `null` with no copies */
   copyWriter(session: DraftSession, id: string, minted: boolean): DraftCopyWriter | null
 }
@@ -471,6 +502,9 @@ const NO_HOST: SessionHost = {
   saving: () => null,
   created: () => undefined,
   saved: () => undefined,
+  replaced: () => undefined,
+  isLocked: () => false,
+  abandonKeptCopy: () => undefined,
   copyWriter: () => null,
 }
 
@@ -513,6 +547,13 @@ interface Restoring {
   started: boolean
 }
 
+/** What a choice in the conflict dialog answers: done, or why not, as a flush answers. */
+export type ConflictChoiceResult =
+  | { ok: true }
+  | Exclude<FlushResult, { ok: true }>
+  /** This tab is publishing the draft (`PublishLocks`): the choice wrote nothing */
+  | { ok: false; reason: 'publishing' }
+
 /**
  * One draft held in memory: an external store for `useSyncExternalStore`, with the writers the
  * editor uses. A write notifies the scopes reading it.
@@ -537,6 +578,8 @@ export class DraftSession {
 
   private host: SessionHost
   private queue: DraftSaveQueue | null = null
+  /** The conflict copy last compared with the draft (`settleMatchingConflict`) */
+  private comparedConflict: unknown = undefined
   private writer: DraftCopyWriter | null = null
   /** The host whose `copyWriter` made `writer` */
   private writerHost: SessionHost | null = null
@@ -552,14 +595,19 @@ export class DraftSession {
     abort: () => void
   } | null = null
 
+  /** Saves only when asked (`DraftSaveQueueOptions.manual`): the Keep both copy's session */
+  private readonly manual: boolean
+
   constructor(
     key: DraftKey,
     copy: DraftCopy | undefined,
     host: SessionHost = NO_HOST,
     imagesFactory?: SessionImagesFactory,
+    options: { manual?: boolean } = {},
   ) {
     this.key = key
     this.host = host
+    this.manual = options.manual ?? false
     this.snapshot = snapshotFrom(key, copy)
     this.draftRef = { current: this.snapshot.draft }
     this.listing = listingOf(copy)
@@ -622,6 +670,33 @@ export class DraftSession {
   }
 
   /**
+   * Reads the draft's images again after a copy with no listing replaced the draft (a conflict's
+   * saved copy, #72). Until the answer, the page's own listing stands, marked not complete
+   * (`takeCopy`): an image it knew is drawn as before, and one it never knew (added on another
+   * device) is `unknown`, "can't be shown right now" with no Remove, never missing. A failed read is
+   * tried again, three times, after 1, 2 and 4 s, as the app's reads are (React Query's default).
+   * An answer for a draft replaced again meanwhile, or dropped, is not taken.
+   */
+  async relistImages(read: () => Promise<ImageListing | null>): Promise<void> {
+    const epoch = this.snapshot.contentEpoch
+    const current = () => !this.dropped && this.snapshot.contentEpoch === epoch
+    for (let failures = 0; ; failures += 1) {
+      let listing: ImageListing | null
+      try {
+        listing = await read()
+      } catch {
+        if (failures >= RELIST_RETRIES) return
+        await new Promise((resolve) => setTimeout(resolve, relistDelayMs(failures)))
+        if (!current()) return
+        continue
+      }
+      if (listing === null || !current()) return
+      this.setImageListing(listing)
+      return
+    }
+  }
+
+  /**
    * Stops every upload of the session and releases its previews: the create layout when it
    * unmounts, and the store when the draft is dropped (deleted or published).
    */
@@ -663,7 +738,7 @@ export class DraftSession {
     if (this.writerHost === this.host) return
     const id = this.snapshot.draftId ?? this.queue?.id ?? null
     if (!this.queue || id === null) return
-    const next = this.host.copyWriter(this, id, false)
+    const next = this.copyWriterFor(id, false)
     if (!next) return
     this.writer?.handOver(next)
     this.writer = next
@@ -928,6 +1003,16 @@ export class DraftSession {
     return this.restoring?.copy ?? null
   }
 
+  /**
+   * The recovery copy writer (#73) for this session's queue, from its host. The Keep both copy's
+   * session (a manual queue) has none, in `ensureQueue` and `bindWriter` alike: it holds the
+   * server's text, sent by its one press, and a copy of it would be restored as a draft that may
+   * never exist.
+   */
+  private copyWriterFor(id: string, minted: boolean): DraftCopyWriter | null {
+    return this.manual ? null : this.host.copyWriter(this, id, minted)
+  }
+
   private ensureQueue(): DraftSaveQueue | null {
     if (this.dropped || !isDraftOpenable(this.snapshot)) return null
     if (this.queue) return this.queue
@@ -969,12 +1054,13 @@ export class DraftSession {
       ...saving.limits,
       record: saving.record,
       onSaved: this.handleSaved,
+      manual: this.manual,
       ...(resend ? { resend } : {}),
     })
     if (this.paused) queue.pause()
     this.queue = queue
     this.unsubscribeQueue = queue.subscribe(this.handleQueueStatus)
-    this.writer = this.host.copyWriter(this, id, draftId === null)
+    this.writer = this.copyWriterFor(id, draftId === null)
     this.writerHost = this.writer ? this.host : null
     if (draftId === null) saving.onMinted?.(this, id)
     return queue
@@ -991,10 +1077,100 @@ export class DraftSession {
     const queue = this.queue
     if (!queue) return
     const save = queue.getStatus()
+    if (this.settleMatchingConflict(queue, save)) return
     // Settled: what the editor holds is what the server holds, for every saved field.
     this.set(save.unsaved ? { save } : { save, savedDraft: snapshotDraft(this.draftRef.current) })
     if (!save.unsaved && this.restoring?.started) this.restoring = null
     this.writer?.statusChanged()
+  }
+
+  /**
+   * A conflict whose saved copy holds exactly what this draft holds (two tabs made the same change,
+   * or a recovered copy that had landed) has nothing to choose between: the queue is rebased on the
+   * copy at once, the record reset, and no dialog shows. Answers whether it did that.
+   */
+  private settleMatchingConflict(queue: DraftSaveQueue, save: DraftSaveStatus): boolean {
+    if (save.phase !== 'stopped' || save.reason !== 'conflict') return false
+    if (save.conflict === this.comparedConflict) return false
+    this.comparedConflict = save.conflict
+    const copy = readSavedCopy(save.conflict)
+    const saving = this.host.saving()
+    if (!copy || !saving) return false
+    const draft = this.draftRef.current
+    const limits = saving.limits.bodyLimits
+    const images = this.liveImages
+    if (!copyMatches(savedFieldsOf(draft, images), bodyNodes(draft.body, images), copy, limits)) {
+      return false
+    }
+    this.rebaseNow(queue, copy, saving)
+    // Nothing differs: the flush finds nothing to send, and marks the draft saved.
+    void queue.flush()
+    return true
+  }
+
+  /** Makes `copy` what the queue builds on; the next save sends what differs, on its revision. */
+  private rebaseNow(queue: DraftSaveQueue, copy: SavedCopy, saving: DraftSaving) {
+    queue.rebase({
+      revision: copy.revision,
+      confirmed: confirmedOfCopy(copy, saving.limits.bodyLimits),
+    })
+    saving.record?.reset(copy.id, copy.revision)
+    this.set({ revision: copy.revision })
+  }
+
+  /**
+   * "Keep this version" (#72): the saved copy becomes what the queue builds on, and what this draft
+   * holds is saved over it, as an ordinary save: only what differs, on the copy's revision. Waits
+   * for a request in flight first. Answers as the flush does: a second conflict stops the queue
+   * again, with the newer copy.
+   */
+  async keepThisVersion(copy: SavedCopy): Promise<ConflictChoiceResult> {
+    if (this.host.isLocked(this)) return { ok: false, reason: 'publishing' }
+    this.host.abandonKeptCopy(this)
+    const queue = this.saveQueue
+    const saving = this.host.saving()
+    if (!queue || !saving) return { ok: false, reason: 'disposed' }
+    await queue.whenIdle()
+    if (this.queue !== queue) return { ok: false, reason: 'disposed' }
+    // Once rebased (a first try that failed) or saved past the copy, this is a plain flush: a
+    // second rebase would take back what the server confirmed since.
+    if (queue.revision < copy.revision) this.rebaseNow(queue, copy, saving)
+    const result = await queue.flush()
+    return result.ok ? { ok: true } : result
+  }
+
+  /**
+   * "Use the saved copy" (#72): the session's draft becomes `copy`, as a fresh load of it would be
+   * (a body this editor cannot open gives the unreadable notice, and nothing saves over it). The
+   * queue goes, as for `loadSilently`; the next change makes one based on the copy. Nothing is
+   * sent. The tab's record and the drafts lists learn the copy's revision.
+   */
+  async replaceWithCopy(copy: DraftCopy, savedAt: Date): Promise<ConflictChoiceResult> {
+    if (this.host.isLocked(this)) return { ok: false, reason: 'publishing' }
+    await this.whenIdle()
+    if (this.host.isLocked(this)) return { ok: false, reason: 'publishing' }
+    const { draftId } = this.snapshot
+    // This device's pictures the copy replaces: an upload on its way is canceled, so it never
+    // lands in the draft later; a ready one is simply no longer named.
+    const shown = shownUploads(this.draftRef.current)
+    // The recovery copy (#73) holds this device's text, just discarded: left there, the next load
+    // would restore it over the saved copy and stop on this conflict again. Removed before the
+    // copy is taken, while the session still has its writer (`takeCopy` disposes it).
+    this.discardRecoveryCopy()
+    this.takeCopy(copy)
+    for (const { uploadId } of shown) this.liveImages?.cancel(uploadId)
+    for (const listener of this.listeners) listener()
+    if (draftId === null) return { ok: true }
+    this.host.saving()?.record?.reset(draftId, copy.revision)
+    this.host.replaced({
+      id: draftId,
+      revision: copy.revision,
+      created: false,
+      title: copy.draft.title,
+      type: copy.draft.type,
+      savedAt,
+    })
+    return { ok: true }
   }
 
   readonly subscribe = (listener: () => void) => {
@@ -1070,22 +1246,57 @@ export class DraftSession {
   loadSilently(copy: DraftCopy) {
     // Only called while nothing is unsaved: the queue holds nothing, and the next change makes a
     // queue confirmed at the copy's revision.
+    this.takeCopy(copy)
+  }
+
+  /** The one way a session's draft is replaced by a copy: `contentEpoch` is raised. Notifies no one. */
+  private takeCopy(copy: DraftCopy) {
+    // Use the saved copy, or a newer load: a Keep both copy pending for the old one goes.
+    this.host.abandonKeptCopy(this)
     this.storing?.abort()
     this.unsubscribeQueue?.()
     this.unsubscribeQueue = undefined
     this.queue?.dispose()
     this.queue = null
+    this.comparedConflict = undefined
     this.writer?.dispose()
     this.writer = null
-    this.snapshot = snapshotFrom(this.snapshot.draftId, copy)
+    // No longer a restored session (#73): the next queue sends no request of the earlier page, and
+    // `restored` answers null. The store's `takeRecovery` answer for the id stays `restored` for
+    // the page load; with this cleared it only draws the session, and `startRestore` does nothing.
+    this.restoring = null
+    const contentEpoch = this.snapshot.contentEpoch + 1
+    this.snapshot = { ...snapshotFrom(this.snapshot.draftId, copy), contentEpoch }
     this.draftRef.current = this.snapshot.draft
-    this.setImageListing(listingOf(copy))
+    // A copy with no listing of its own (a conflict's saved copy) keeps what this page knows: a
+    // draft's ready image is never removed while the draft exists. Only its completeness is not
+    // trusted, so an image of the copy the page never listed is unknown, not missing.
+    const known = this.listing
+    this.setImageListing(
+      listingOf(copy) ?? (known === null ? null : { images: known.images, complete: false }),
+    )
   }
 
   private set(partial: Partial<DraftSessionSnapshot>) {
     this.snapshot = { ...this.snapshot, ...partial }
     for (const listener of this.listeners) listener()
   }
+}
+
+/**
+ * Stores `session` (its first save), answering as a flush does: once it is stored, or at once when
+ * the save failed, went offline or was refused. A failed save is left to the queue, which retries
+ * the same request; calling this again sends that request now.
+ */
+async function storeOrReport(
+  session: DraftSession,
+  timeoutMs: number,
+): Promise<ConflictChoiceResult> {
+  // Makes the queue and asks for the first save; the flush below reports how it went.
+  session.ensureStored().catch(() => undefined)
+  const result = await session.flush({ timeoutMs })
+  if (!result.ok) return result
+  return result.revision >= 1 ? { ok: true } : { ok: false, reason: 'disposed' }
 }
 
 /**
@@ -1112,17 +1323,25 @@ export class DraftStore {
    * builds each session's images (see {@link SessionImagesFactory}); without it no session has
    * images.
    */
+  /**
+   * `isLocked` tells whether this tab is publishing a session's draft (`PublishLocks.isLocked`):
+   * the conflict's choices write nothing while it is.
+   */
   constructor(
     options: {
       handover?: DraftHandover
       copies?: DraftCopies | null
       images?: SessionImagesFactory
+      isLocked?: (session: DraftSession) => boolean
     } = {},
   ) {
     this.handover = options.handover ?? new Map<string, HandedOverSession>()
     this.copies = options.copies ?? null
     this.imagesFactory = options.images
+    this.isLocked = options.isLocked ?? (() => false)
   }
+
+  private readonly isLocked: (session: DraftSession) => boolean
 
   /**
    * Starts this page's read of the recovery copy of `id`, once (later calls do nothing), and the
@@ -1251,15 +1470,21 @@ export class DraftStore {
       this.saving?.onCreated?.(session, id)
     },
     saved: (_session, answer) => {
-      const event: DraftSavedEvent = {
+      this.announceSaved({
         id: answer.id,
         revision: answer.revision,
         created: answer.created,
         title: answer.confirmed.title,
         type: answer.confirmed.type,
         savedAt: answer.savedAt,
-      }
-      for (const listener of [...this.savedListeners]) listener(event)
+      })
+    },
+    replaced: (event) => {
+      this.announceSaved(event)
+    },
+    isLocked: (session) => this.isLocked(session),
+    abandonKeptCopy: (session) => {
+      this.abandonKeptCopy(session)
     },
     copyWriter: (session, id, minted) => {
       const copies = this.copies
@@ -1358,6 +1583,116 @@ export class DraftStore {
     session.prepareRestore(copy, { ...draft, body: copy.bodyJson })
     this.setGate(id, 'free')
     return 'restored'
+  }
+
+  private announceSaved(event: DraftSavedEvent) {
+    for (const listener of [...this.savedListeners]) listener(event)
+  }
+
+  /**
+   * The copies "Keep both" has not stored yet, by the session whose conflict they answer. None is
+   * in `sessions`, so no flush of the store (`flushAll`, `disableSaving`), no leave check and no
+   * handover reaches one, and its queue is manual: only a press sends.
+   */
+  private readonly keptCopies = new Map<DraftSession, { revision: number; copy: DraftSession }>()
+
+  /** The copy Keep both made for a session's conflict, by the saved copy's revision: one only */
+  private readonly madeCopies = new WeakMap<DraftSession, { revision: number; copyId: string }>()
+
+  /** The Keep both copy's session pending for `session`'s conflict, if there is one */
+  keptCopyOf(session: DraftSession): DraftSession | null {
+    return this.keptCopies.get(session)?.copy ?? null
+  }
+
+  /**
+   * Drops the Keep both copy pending for `session`, if there is one: its queue is disposed, so
+   * nothing of it is sent again. A first save of it already sent may still land (and the copy then
+   * shows in the draft lists): its answer is not waited for.
+   */
+  abandonKeptCopy(session: DraftSession) {
+    const kept = this.keptCopies.get(session)
+    if (!kept) return
+    kept.copy.disposeQueue()
+    this.keptCopies.delete(session)
+  }
+
+  /**
+   * "Keep both" (#72): this draft keeps what this device holds, and the saved copy becomes a new
+   * draft. Step 1 is one first save of `fields` at a new id, through a session no scope shows and
+   * the store does not hold, with a manual queue: it is sent at the press and never again but by a
+   * press. A failed, offline or unanswered step 1 answers so; the next press sends the same request
+   * (the same save id). A refusal drops the copy: the next press is a new draft. Another choice, a
+   * newer copy (a call with another revision) or the session leaving the store abandons it
+   * (`abandonKeptCopy`). Once step 1 is saved, step 2 is `keepThisVersion`, started and not waited
+   * for: this draft's ordinary queue saves it, with its ordinary states and retries.
+   */
+  async keepBoth(
+    session: DraftSession,
+    copy: SavedCopy,
+    fields: KeptCopyFields,
+    options: { timeoutMs?: number } = {},
+  ): Promise<ConflictChoiceResult & { copyId?: string }> {
+    const saving = this.saving
+    if (!saving) return { ok: false, reason: 'disposed' }
+    if (this.isLocked(session)) return { ok: false, reason: 'publishing' }
+    // This conflict's copy is made already: a second call creates nothing.
+    const made = this.madeCopies.get(session)
+    if (made?.revision === copy.revision) return { ok: true, copyId: made.copyId }
+
+    let kept = this.keptCopies.get(session)
+    if (kept && kept.revision !== copy.revision) {
+      this.abandonKeptCopy(session)
+      kept = undefined
+    }
+    if (!kept) {
+      const id = saving.newDraftId()
+      // No picture of the saved copy goes with it: no cover, no gallery, and a body without its
+      // image nodes (`keepBothOffer`). The server refuses a draft naming another draft's asset.
+      const draft: Draft = {
+        ...initialDraft,
+        type: fields.type,
+        title: fields.title,
+        subtitle: fields.subtitle,
+        body: fields.body,
+        spaceId: fields.spaceId,
+        tags: [...fields.tags],
+        visibility: fields.visibility,
+        rewardsEnabled: fields.rewardsEnabled,
+        cover: null,
+        media: [],
+      }
+      // No images of its own either: nothing of it uploads, and nothing resolves against a listing.
+      const copySession = new DraftSession(
+        id,
+        { draft, revision: 0, stored: NO_STORED_ASSETS, bodyIssue: null, images: null },
+        this.host,
+        undefined,
+        { manual: true },
+      )
+      kept = { revision: copy.revision, copy: copySession }
+      this.keptCopies.set(session, kept)
+    }
+
+    const copyId = kept.copy.key ?? undefined
+    const first = await storeOrReport(kept.copy, options.timeoutMs ?? REQUEST_TIMEOUT_MS)
+    // A call made meanwhile shared this one's save, and the first to be answered took it in.
+    const madeMeanwhile = this.madeCopies.get(session)
+    if (madeMeanwhile?.revision === copy.revision) {
+      return { ok: true, copyId: madeMeanwhile.copyId }
+    }
+    // Abandoned while it was sent: the author is past this conflict, so nothing more of it.
+    if (this.keptCopies.get(session) !== kept) return { ok: false, reason: 'disposed' }
+    if (!first.ok) {
+      // Refused: nothing was applied, so the next press starts again with a new draft.
+      if (first.reason === 'stopped') this.abandonKeptCopy(session)
+      return first
+    }
+    this.keptCopies.delete(session)
+    kept.copy.disposeQueue()
+    if (copyId !== undefined) this.madeCopies.set(session, { revision: copy.revision, copyId })
+
+    void session.keepThisVersion(copy)
+    return { ok: true, copyId }
   }
 
   /**
@@ -1486,6 +1821,7 @@ export class DraftStore {
   }
 
   private dropSession(session: DraftSession) {
+    this.abandonKeptCopy(session)
     // Delete and publish both end here: the draft's uploads end with it, and nothing of it saves.
     session.drop()
     for (const [key, held] of [...this.sessions]) {
@@ -1516,6 +1852,8 @@ export class DraftStore {
    */
   disableSaving(retryForMs: number) {
     this.saving = null
+    // A Keep both copy is sent only by a press, and the author has left: none goes now.
+    for (const session of [...this.keptCopies.keys()]) this.abandonKeptCopy(session)
     for (const session of this.uniqueSessions()) {
       const queue = session.saveQueue
       if (!queue || queue.isSettled()) {

@@ -15,6 +15,7 @@ import type { PublishField, PublishProblem } from '@hux/trpc'
 import { useTRPC, useTRPCClient } from '@hux/trpc/react'
 import { useQueryClient } from '@tanstack/react-query'
 
+import { wantConflictDialog } from '@/compositions/drafts/conflict-dialog-loader'
 import { removeFromDraftList } from '@/compositions/drafts/draft-list'
 import { markDraftPublished } from '@/compositions/drafts/published-drafts'
 import {
@@ -26,6 +27,7 @@ import {
 } from '@/compositions/editor/TextEditorProvider'
 import type { DraftSession } from '@/compositions/editor/draft-store'
 import type { UploadState } from '@/compositions/editor/live-images'
+import { listingOf } from '@/compositions/editor/loaded-draft'
 import { type ImageField, usePublishUploads } from '@/compositions/editor/publish-uploads'
 import { useSpaces } from '@/compositions/editor/use-spaces'
 import { Links } from '@/lib/links'
@@ -33,8 +35,15 @@ import { Links } from '@/lib/links'
 import { ConfirmPostDialog } from '../confirm-post-dialog'
 import { localPublishProblems } from './local-check'
 import { type ProblemBasis, liveProblems, problemBasis } from './problem-basis'
+import { PUBLISH_CONFLICT_LOADED, showLatestAfterPublishConflict } from './publish-conflict'
 import { publishNotice } from './publish-notice'
 import { type PublishOutcome, runPublish } from './run-publish'
+
+/** Whether saving the session's draft stopped at a newer saved copy: the conflict dialog is up. */
+function isConflictStopped(session: DraftSession): boolean {
+  const save = session.getSnapshot().save
+  return save?.phase === 'stopped' && save.reason === 'conflict'
+}
 
 /** What one draft's last publish left for the page to show. */
 export interface PublishView {
@@ -325,8 +334,8 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
   }, [focusRequest, views])
 
   const show = useCallback(
-    (session: DraftSession, outcome: PublishOutcome) => {
-      const announced = publishNotice(outcome, session.draftRef.current.type) ?? ''
+    (session: DraftSession, outcome: PublishOutcome, notice?: string) => {
+      const announced = notice ?? publishNotice(outcome, session.draftRef.current.type) ?? ''
       setAnnouncement(announced)
       if (outcome.kind === 'published') {
         // The draft is gone: so is its view.
@@ -380,7 +389,20 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
         },
       }).then(
         (outcome) => {
-          if (outcome.kind !== 'busy') show(session, outcome)
+          if (outcome.kind === 'busy') return
+          if (outcome.kind !== 'conflict') {
+            show(session, outcome)
+            return
+          }
+          // After the lock is released (runPublish releases it before it answers): the saved copy
+          // replaces the session in place, which the lock would refuse.
+          void showLatestAfterPublishConflict(
+            session,
+            (id) => client.draft.get.query({ id }),
+            (id) => client.asset.listForDraft.query({ draftId: id }).then(listingOf),
+          ).then((shown) => {
+            show(session, outcome, shown ? PUBLISH_CONFLICT_LOADED : undefined)
+          })
         },
         (error: unknown) => {
           // A defect, not an answer: reported as an uncaught error would be, without the draft.
@@ -392,9 +414,25 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
     [client, locks, queryClient, show, spaces, state, store, trpc, uploads],
   )
 
+  // One modal at a time: a conflict met while the confirmation is open closes it, and the conflict
+  // dialog (#72) is the only one up.
+  useEffect(() => {
+    if (!confirm) return
+    return confirm.subscribe(() => {
+      if (isConflictStopped(confirm)) setConfirm(null)
+    })
+  }, [confirm])
+
   const requestPublish = useCallback(() => {
     const session = activeRef.current
     if (!session || locks.isLocked(session)) return
+    // Saving stopped at a newer saved copy: the conflict is answered first. Never silent: the
+    // dialog is asked for again (its code may have failed to load), and the notice says why.
+    if (isConflictStopped(session)) {
+      wantConflictDialog()
+      show(session, { kind: 'not-saved', why: 'stopped', stop: 'conflict' })
+      return
+    }
     const problems = localPublishProblems(session.draftRef.current, {
       spaces,
       spacesState: state,

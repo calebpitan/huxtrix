@@ -20,6 +20,7 @@ import { type PublishUploads, PublishUploadsContext } from '@/compositions/edito
 import type { ImageUploadDeps } from '@/compositions/editor/session-images'
 import { UploadCallError } from '@/lib/uploads/session'
 
+import { conflictWith, savedCopy } from '../../../../test/draft-conflict'
 import { createFakeSaving } from '../../../../test/draft-saving'
 import { DRAFT_LIST_KEY } from '../../../../test/drafts-key'
 import { DraftProbe, createStoreProbe, draftCopy, readDraft } from '../../../../test/editor'
@@ -34,6 +35,8 @@ import { PostComposerPlate } from '../post-composer/plate'
 import { PublishProblemSummary } from './PublishProblemSummary'
 import { PublishSpaceField } from './PublishSpaceField'
 import { IMAGE_UPLOADING_TEXT, UPLOAD_FAILED_TEXT, uploadFailedText } from './problem-copy'
+import { PUBLISH_CONFLICT_LOADED } from './publish-conflict'
+import { publishNotice } from './publish-notice'
 import {
   CONFIRM_SCHEDULED_TEXT,
   CONFIRM_TEXT,
@@ -337,6 +340,10 @@ test('a refusal of the body shows under the composer, tied to it, and focus goes
   expect(editable?.getAttribute('aria-invalid')).toBe('true')
   expect(editable?.getAttribute('aria-describedby')).toBe(text.parentElement?.id)
   await waitFor(() => expect(editable?.contains(document.activeElement)).toBe(true))
+  // After the text, where the author goes on writing (`edge: 'endEditor'`).
+  const editor = composer.editor
+  if (!editor) throw new Error('No composer')
+  expect(editor.selection?.anchor).toEqual(editor.api.end([]))
   // The publish let go: the post can be fixed and published again.
   expect(pageButton().textContent).toBe('Post')
   expect(screen.getByTestId('edit').getAttribute('data-read-only')).toBe('false')
@@ -721,6 +728,118 @@ test('on the publish step, every field is disabled while the draft is being publ
   expect(screen.getByLabelText('Add a tag').matches(':disabled')).toBe(true)
 })
 
+describe('a publish that meets a newer saved copy', () => {
+  const latest = () =>
+    savedCopy(ID, { revision: 3, type: 'post', title: '', body: words('Saved elsewhere') })
+
+  async function publishIntoConflict() {
+    const rendered = renderPublish({ body: words('Hello') })
+    await confirmFrom(pageButton())
+    await waitFor(() => expect(publishCalls(rendered.trpc)).toHaveLength(1))
+    act(() => publishCalls(rendered.trpc)[0]?.reject('conflict', { reason: 'publish-conflict' }))
+    await waitFor(() => expect(rendered.trpc.callsTo('draft.get')).toHaveLength(1))
+    return rendered
+  }
+
+  test('with nothing unsaved, the saved copy is shown in place, and the next publish is at its revision', async () => {
+    const { trpc } = await publishIntoConflict()
+    expect(trpc.callsTo('draft.get')[0]?.input).toEqual({ id: ID })
+
+    act(() => trpc.callsTo('draft.get')[0]?.resolve({ status: 'draft', draft: latest() }))
+
+    await waitFor(() => expect(announcer()).toBe(PUBLISH_CONFLICT_LOADED))
+    expect(JSON.parse(String(draftShown().body))).toEqual(words('Saved elsewhere'))
+    // J1a: the copy came without its images' listing, so the page reads them again.
+    await waitFor(() => expect(trpc.callsTo('asset.listForDraft')).toHaveLength(1))
+    expect(trpc.callsTo('asset.listForDraft')[0]?.input).toEqual({ draftId: ID })
+    expect(
+      document.querySelector('[data-component="publish-problem-summary"]')?.textContent,
+    ).toContain(PUBLISH_CONFLICT_LOADED)
+    expect(pageButton().textContent).toBe('Post')
+
+    await confirmFrom(pageButton())
+    await waitFor(() => expect(publishCalls(trpc)).toHaveLength(2))
+    expect(publishCalls(trpc)[1]?.input).toEqual({ draftId: ID, revision: 3 })
+  })
+
+  test('text typed while the saved copy is read is kept: the copy is not shown over it', async () => {
+    const { trpc } = await publishIntoConflict()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Type' }))
+    act(() => trpc.callsTo('draft.get')[0]?.resolve({ status: 'draft', draft: latest() }))
+
+    await waitFor(() => expect(announcer()).toBe(publishNotice({ kind: 'conflict' })))
+    expect(draftShown().body).toEqual(words('Just typed'))
+  })
+
+  test('a copy of another draft is not shown', async () => {
+    const { trpc } = await publishIntoConflict()
+
+    const other = savedCopy('01JF000000000000000000000B', { revision: 3, body: words('Another') })
+    act(() => trpc.callsTo('draft.get')[0]?.resolve({ status: 'draft', draft: other }))
+
+    await waitFor(() => expect(announcer()).toBe(publishNotice({ kind: 'conflict' })))
+    expect(draftShown().body).toEqual(words('Hello'))
+  })
+
+  test('when the saved copy cannot be read, the draft stays as it was and the conflict is said', async () => {
+    const { trpc } = await publishIntoConflict()
+
+    act(() => trpc.callsTo('draft.get')[0]?.reject('Failed to fetch'))
+
+    await waitFor(() => expect(announcer()).toBe(publishNotice({ kind: 'conflict' })))
+    expect(draftShown().body).toEqual(words('Hello'))
+  })
+})
+
+test('a save that stops with a conflict during publish lets go of the lock before it answers', async () => {
+  const { fake } = renderPublish({ body: words('Hello') })
+  fireEvent.click(screen.getByRole('button', { name: 'Type' }))
+  await confirmFrom(pageButton())
+  await waitFor(() => expect(fake.calls).toHaveLength(1))
+
+  const save = fake.calls[0]
+  if (!save) throw new Error('No save')
+  await act(() => save.answer(conflictWith(savedCopy(ID, { revision: 2, type: 'post' }))))
+
+  const said = publishNotice({ kind: 'not-saved', why: 'stopped', stop: 'conflict' })
+  await waitFor(() => expect(announcer()).toBe(said))
+  // The conflict's choices refuse under the lock: it is gone by the time the page says why.
+  expect(screen.getByTestId('edit').getAttribute('data-read-only')).toBe('false')
+  expect(pageButton().textContent).toBe('Post')
+})
+
+test('N1: with saving stopped at a conflict, Post asks for the dialog again and says why, never silent', async () => {
+  const { trpc, fake, store } = renderPublish({ body: words('Hello') })
+  const session = store.get(ID)
+  if (!session) throw new Error('No session')
+  act(() => session.updateDraft({ title: 'Mine' }))
+  void session.flush()
+  await waitFor(() => expect(fake.calls).toHaveLength(1))
+  const save = fake.calls[0]
+  if (!save) throw new Error('No save')
+  await act(() => save.answer(conflictWith(savedCopy(ID, { revision: 2, type: 'post' }))))
+  expect(announcer()).toBe('')
+
+  const wanted = vi.fn()
+  window.addEventListener('hux:conflict-dialog-wanted', wanted)
+  try {
+    fireEvent.click(pageButton())
+    fireEvent.click(barButton())
+  } finally {
+    window.removeEventListener('hux:conflict-dialog-wanted', wanted)
+  }
+
+  expect(wanted).toHaveBeenCalledTimes(2)
+  const said = publishNotice({ kind: 'not-saved', why: 'stopped', stop: 'conflict' })
+  expect(said).toBe('Nothing was published. Choose which version to keep, then publish.')
+  await waitFor(() => expect(announcer()).toBe(said))
+  // Where publish notices show, once: the summary beside the page holds it.
+  expect(summary()?.textContent).toContain(said)
+  expect(screen.queryByRole('button', { name: 'Confirm Post' })).toBeNull()
+  expect(publishCalls(trpc)).toHaveLength(0)
+})
+
 test('an article switched to Post and not typed in is refused beside the composer: no save, no request, its body unchanged', async () => {
   const article = [
     { type: 'h1', children: [{ text: 'The article it was' }] },
@@ -776,12 +895,14 @@ test('with a time set in Schedule, the confirmation says scheduling is not avail
   expect(description).toMatch(/publishes now, not at the time you set/)
 })
 
-test('a publish conflict says nothing was published and to reload, and focus goes to it', async () => {
+test('a publish conflict whose copy cannot be read says nothing was published and to reload, and focus goes to it', async () => {
   const { trpc } = renderPublish({ body: words('Hello') })
   await confirmFrom(pageButton())
   await waitFor(() => expect(publishCalls(trpc)).toHaveLength(1))
 
   act(() => publishCalls(trpc)[0]?.reject('conflict', { reason: 'publish-conflict' }))
+  await waitFor(() => expect(trpc.callsTo('draft.get')).toHaveLength(1))
+  act(() => trpc.callsTo('draft.get')[0]?.reject('Failed to fetch'))
 
   await waitFor(() => expect(summary()?.textContent).toMatch(/Nothing was published/))
   expect(summary()?.textContent).toMatch(/Reload the page to see the latest version, then publish/)
@@ -1013,6 +1134,9 @@ test('a notice that is not about saving stays after a later save of the draft', 
   await confirmFrom(pageButton())
   await waitFor(() => expect(publishCalls(trpc)).toHaveLength(1))
   act(() => publishCalls(trpc)[0]?.reject('conflict', { reason: 'publish-conflict' }))
+  // The saved copy cannot be read, so the notice says to reload (#72 loads it in place otherwise).
+  await waitFor(() => expect(trpc.callsTo('draft.get')).toHaveLength(1))
+  act(() => trpc.callsTo('draft.get')[0]?.reject('Failed to fetch'))
   await waitFor(() => expect(summary()?.textContent).toMatch(/Nothing was published/))
 
   press('Type')

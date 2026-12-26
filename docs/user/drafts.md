@@ -47,7 +47,48 @@ and each retry, say nothing.
 
 When a save finds the draft deleted, or already published, the editor becomes read-only: the text
 stays, and you can still select and copy it, but nothing you type changes it. The notice says what
-happened. A draft changed in another tab stays editable; the notice says so.
+happened.
+
+## A draft changed somewhere else
+
+When this draft was saved in another tab or on another device after this page last saved, saving
+here stops so nothing is overwritten, and a dialog asks what to keep. It shows when the saved copy
+last changed, each detail that differs (this device's and the saved copy's), and the text as one
+document: text only on this device is underlined, text only in the saved copy is struck through, and
+a screen reader hears which side each is on. In a long draft, paragraphs that are the same on both
+sides are folded into one line, such as "12 unchanged paragraphs", with one paragraph shown on each
+side of a change. Nothing is lost until you choose:
+
+- **Keep this version** saves what this device has over the saved copy. The dialog closes at once,
+  and the draft saves as it always does; the line under the header says "Kept this version." once it
+  is saved.
+- **Use the saved copy** shows the saved copy here; what only this device had is discarded. Its
+  pictures (the cover, the gallery and the images in the text) are kept, including ones added on the
+  other device. A picture this page was already showing stays as it was; one added on the other
+  device may say it can't be shown right now until the page has fetched it. Pictures you added here
+  that the saved copy doesn't have are dropped, and an upload still on its way is stopped.
+- **Keep both as two drafts** keeps this version here and saves the saved copy as a separate draft,
+  titled "Copy of …". Its images, cover and gallery are not copied. This version keeps its own
+  pictures.
+
+If this browser kept changes that never got saved, and the draft was then changed in another tab or
+on another device, opening the draft here brings your changes back and shows this same dialog. Use
+the saved copy also removes the changes this browser kept, so they don't come back the next time.
+
+The pictures you added here are part of "this version": Keep this version saves them. The dialog
+says when the cover or the gallery differs, in words ("Cover changed", how many images each side
+has).
+
+The dialog can't be dismissed without a choice, and its choices wait while the draft is being
+published. Nothing is sent while it is open until you press a choice. If Keep both can't save the
+copy (you're offline, say), the dialog stays open and says why; press it again to retry, or choose
+another way. If you were signed out, choose Keep this version: the notice under the header then
+offers Sign in. A copy that was already on its way when you chose another way may still appear in
+your drafts. If the dialog can't load, a notice says to copy what you need; Try again loads it. If
+the saved copy is identical to what you have, there is nothing to choose and no dialog shows.
+
+If publishing finds that the draft changed elsewhere and nothing here was unsaved, the page shows
+the latest version in place and asks you to review it, then publish.
 
 ## Leaving
 

@@ -29,7 +29,7 @@ export function PublishHeader() {
       : PUBLISH_STATUS_TEXT[status.phase]
 
   return (
-    <header className="bg-background sticky top-0 z-40 hidden w-full shrink-0 px-2 lg:block lg:px-0">
+    <header className="bg-background hidden w-full shrink-0 px-2 lg:block lg:px-0">
       <div className="flex w-full items-center gap-3 py-2">
         <Button
           type="button"

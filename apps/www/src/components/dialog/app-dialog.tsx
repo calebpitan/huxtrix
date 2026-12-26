@@ -1,6 +1,6 @@
 'use client'
 
-import { ComponentProps, ReactElement, ReactNode } from 'react'
+import { ComponentProps, ReactElement, ReactNode, useRef } from 'react'
 
 import { Sheet } from '@silk-hq/components'
 
@@ -37,6 +37,16 @@ interface AppDialogBaseProps {
    * the control may be gone. The same for both forms.
    */
   onCloseAutoFocus?: (event: Event) => void
+  /**
+   * Called as the dialog opens, before focus moves into it. Prevent the event's default to move
+   * focus yourself, to a heading say. The same for both forms.
+   */
+  onOpenAutoFocus?: (event: Event) => void
+  /**
+   * An alert dialog: the author must answer it. Escape, a press outside and a swipe do not close
+   * it, the float form shows no close button, and the role is `alertdialog`.
+   */
+  alert?: boolean
 }
 
 interface AppSwipeDialogProps
@@ -45,6 +55,8 @@ interface AppSwipeDialogProps
   children: ReactNode
   Trigger?: ReactElement<ComponentProps<typeof Sheet.Trigger>>
   SwipeContentProps?: ComponentProps<typeof Sheet.Content>
+  /** Drawn below the scrolling content, so it stays in view however long the content is */
+  Footer?: ReactElement<ComponentProps<typeof DialogFooter>>
 }
 
 interface AppFloatDialogProps
@@ -74,11 +86,18 @@ export type AppDialogTriggerProps<T extends DialogType> = {
 
 export function AppDialogRoot<T extends DialogType>(props: AppDialogProps<T>) {
   if (props.type === 'float') {
-    const { type: _, Trigger, ...rest } = props
+    const { type: _, Trigger, ...withSwipe } = props
+    const { SwipeContentProps: __, ...rest } = withSwipe as typeof withSwipe & {
+      SwipeContentProps?: unknown
+    }
     return <AppFloatDialog Trigger={Trigger as AppFloatDialogProps['Trigger']} {...rest} />
   }
 
-  const { type: _, Trigger, ...rest } = props
+  // A caller that draws either form may give both forms' content props: each form takes its own.
+  const { type: _, Trigger, ...withFloat } = props
+  const { FloatContentProps: __, ...rest } = withFloat as typeof withFloat & {
+    FloatContentProps?: unknown
+  }
   return <AppSwipeDialog Trigger={Trigger as AppSwipeDialogProps['Trigger']} {...rest} />
 }
 
@@ -146,6 +165,9 @@ function AppSwipeDialog({
   Trigger: trigger,
   SwipeContentProps: { className: contentClassName, ...contentProps } = {},
   onCloseAutoFocus,
+  onOpenAutoFocus,
+  alert = false,
+  Footer: footer,
   ...rest
 }: AppSwipeDialogProps) {
   const titleElement =
@@ -166,13 +188,40 @@ function AppSwipeDialog({
     if (event.defaultPrevented) custom.changeDefault({ focus: false })
   }
 
+  const handlePresentedChange = (presented: boolean) => {
+    if (alert) return
+    onOpenChange?.(presented)
+  }
+
+  const handlePresentAutoFocus = (custom: { changeDefault: (o: { focus: boolean }) => void }) => {
+    if (!onOpenAutoFocus) return
+    const event = new Event('openautofocus', { cancelable: true })
+    onOpenAutoFocus(event)
+    if (event.defaultPrevented) custom.changeDefault({ focus: false })
+  }
+
+  const content = (
+    <div data-component="content" className="flex w-full flex-col gap-4 p-4">
+      {(titleElement !== undefined || descriptionElement !== undefined) && (
+        <div data-component="header" className="block flex-1 space-y-3">
+          {titleElement}
+          {descriptionElement}
+        </div>
+      )}
+      {children}
+    </div>
+  )
+
   return (
     <Sheet.Root
       className="Sheet-root"
       license="commercial"
-      sheetRole="dialog"
+      // Silk's alert dialog cannot be swiped away, and ignores Escape and a press outside.
+      sheetRole={alert ? 'alertdialog' : 'dialog'}
       presented={open}
-      onPresentedChange={onOpenChange}
+      // Silk follows `presented` only with a setter beside it. An alert sheet changes only by its
+      // `open`: nothing of Silk's own closes it.
+      onPresentedChange={open === undefined ? onOpenChange : handlePresentedChange}
       {...rest}
     >
       {trigger}
@@ -182,6 +231,7 @@ function AppSwipeDialog({
           nativeFocusScrollPrevention={false}
           aria-modal="true"
           onDismissAutoFocus={handleDismissAutoFocus}
+          onPresentAutoFocus={onOpenAutoFocus ? handlePresentAutoFocus : undefined}
         >
           <Sheet.Backdrop className="Sheet-backdrop dark:bg-muted" />
           <Sheet.Content
@@ -194,17 +244,20 @@ function AppSwipeDialog({
             <Sheet.BleedingBackground className="Sheet-bleedingBackground bg-background rounded-t-4xl" />
             <Sheet.Handle className="Sheet-handle dark:bg-muted mt-2 rounded-full" />
 
-            <div className="mt-12 flex h-fit max-h-dvh flex-col overflow-auto">
-              <div data-component="content" className="flex flex-col gap-4 p-4">
-                {(titleElement !== undefined || descriptionElement !== undefined) && (
-                  <div data-component="header" className="block flex-1 space-y-3">
-                    {titleElement}
-                    {descriptionElement}
-                  </div>
-                )}
-                {children}
+            {footer === undefined ? (
+              <div className="mt-12 flex h-fit max-h-dvh w-full flex-col overflow-auto">
+                {content}
               </div>
-            </div>
+            ) : (
+              <div className="mt-12 flex max-h-[calc(100dvh-3rem)] w-full flex-col">
+                <div data-component="scroll" className="min-h-0 flex-1 overflow-auto">
+                  {content}
+                </div>
+                <div data-component="footer" className="shrink-0 border-t p-4">
+                  {footer}
+                </div>
+              </div>
+            )}
           </Sheet.Content>
         </Sheet.View>
       </Sheet.Portal>
@@ -220,6 +273,8 @@ function AppFloatDialog({
   Trigger: trigger,
   FloatContentProps: { className: contentClassName, ...contentProps } = {},
   onCloseAutoFocus,
+  onOpenAutoFocus,
+  alert = false,
   ...rest
 }: AppFloatDialogProps) {
   const titleElement = typeof title === 'string' ? <DialogTitle>{title}</DialogTitle> : title
@@ -230,13 +285,46 @@ function AppFloatDialog({
       description
     )
 
+  const preventClose = (event: Event) => {
+    event.preventDefault()
+  }
+
+  // Radix's modal dialog gives focus back to its trigger only. One opened by state has none, so
+  // focus would fall to the page's body: it goes back to what had it when the dialog opened.
+  const returnFocusRef = useRef<Element | null>(null)
+  const handleOpenAutoFocus = (event: Event) => {
+    returnFocusRef.current = document.activeElement
+    onOpenAutoFocus?.(event)
+  }
+  const handleCloseAutoFocus = (event: Event) => {
+    onCloseAutoFocus?.(event)
+    const previous = returnFocusRef.current
+    returnFocusRef.current = null
+    if (event.defaultPrevented || trigger !== undefined) return
+    if (previous instanceof HTMLElement && previous.isConnected && previous !== document.body) {
+      event.preventDefault()
+      previous.focus()
+    }
+  }
+  const alertProps = alert
+    ? {
+        role: 'alertdialog',
+        showCloseButton: false,
+        onEscapeKeyDown: preventClose,
+        onPointerDownOutside: preventClose,
+        onInteractOutside: preventClose,
+      }
+    : {}
+
   return (
     <Dialog {...rest}>
       {trigger}
       <DialogContent
         className={cn('rounded-4xl gap-6', contentClassName)}
-        onCloseAutoFocus={onCloseAutoFocus}
+        onCloseAutoFocus={handleCloseAutoFocus}
+        onOpenAutoFocus={handleOpenAutoFocus}
         {...contentProps}
+        {...alertProps}
       >
         {(titleElement !== undefined || descriptionElement !== undefined) && (
           <DialogHeader>
