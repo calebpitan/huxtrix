@@ -9,7 +9,6 @@
  *
  * Every reader goes through the helpers below, so neither form is parsed or serialised per render.
  */
-import { platePlainText } from './draft-text'
 import { isEmptyBody } from './saved-body'
 
 export type DraftBody = string | readonly unknown[]
@@ -27,12 +26,6 @@ export function draftBodyNodes(body: DraftBody): readonly unknown[] | undefined 
   } catch {
     return undefined
   }
-}
-
-/** The body's plain text, block by block, for the counts and the excerpt. */
-export function draftBodyText(body: DraftBody): string {
-  const nodes = draftBodyNodes(body)
-  return nodes ? platePlainText(nodes) : ''
 }
 
 /**

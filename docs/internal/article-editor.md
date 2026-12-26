@@ -43,7 +43,7 @@ publish step sending a short post back) goes to `createPaths(scopeKey)` from the
 stored one, so a stored draft never lands on the new draft's routes.
 
 Readers above every scope (the navigation guard, the publish request and its dialog) use
-`useEditorController()` and `useActiveDraftRef()`: the draft of the page's scope, read in a handler.
+`useDraftStore()` and `useActiveSessionRef()`: the session of the page's scope, read in a handler.
 Only the scope marked `page` (the one around the route's page) sets it, and clears it when it
 unmounts; an app bar or sidebar scope that remounts on its own never moves it. Publish's last
 refusal is held per session (see [Publish](publish.md), "Publishing from the app"). The Plate
