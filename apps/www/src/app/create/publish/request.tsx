@@ -238,6 +238,8 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
   })
   const [announcement, setAnnouncement] = useState('')
   const [focusRequest, setFocusRequest] = useState<{ session: DraftSession } | null>(null)
+  /** The focus request already served: a request moves focus once */
+  const servedFocusRef = useRef<{ session: DraftSession } | null>(null)
   // Weak: a session the store dropped leaves with its registrations.
   const fieldsRef = useRef(new WeakMap<DraftSession, Map<PublishFocusTarget, Set<() => void>>>())
 
@@ -308,9 +310,12 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
   )
 
   // After an outcome that leaves something to read: the first field with a problem that this page
-  // shows takes focus, or the summary (a notice, or a field the page has no control for).
+  // shows takes focus, or the summary (a notice, or a field the page has no control for). Once per
+  // outcome: each outcome makes a new request, served once, so a later change of the views (the
+  // texts following the uploads, a view forgotten, another draft's) never moves focus.
   useEffect(() => {
-    if (!focusRequest) return
+    if (!focusRequest || servedFocusRef.current === focusRequest) return
+    servedFocusRef.current = focusRequest
     const { session } = focusRequest
     const view = views.get(session) ?? EMPTY_VIEW
     const byField = fieldsRef.current.get(session)
