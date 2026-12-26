@@ -4,8 +4,10 @@ import { useLayoutEffect } from 'react'
 
 import { useRouter } from 'next/navigation'
 
+import { DraftConflict } from '@/compositions/drafts/DraftConflict'
 import { useDraftReadOnly, useTextEditor } from '@/compositions/editor/TextEditorProvider'
 
+import { CreateTop } from '../CreateTop'
 import { useDraftOpenable } from '../DraftBodyUnreadable'
 import { SaveAlert } from '../SaveAlert'
 import { SaveAnnouncer } from '../SaveAnnouncer'
@@ -25,6 +27,11 @@ import { PublishVisibilityField } from './visibility-field'
 
 /** What the step has no control for: the author, and what is written in the editor. */
 const STEP_SUMMARY_FIELDS = ['author', 'title', 'body', 'media'] as const
+
+/** After a conflict's choice, focus goes to the step's heading: the step has no editor. */
+const focusStepHeading = () => {
+  document.querySelector<HTMLElement>('[data-component="publish-heading"]')?.focus()
+}
 
 export function PublishStep() {
   const router = useRouter()
@@ -46,8 +53,11 @@ export function PublishStep() {
 
   return (
     <div className="mx-auto flex h-full min-h-0 w-full max-w-4xl flex-col overflow-y-auto xl:h-auto xl:overflow-visible">
-      <PublishHeader />
-      <SaveAlert />
+      <CreateTop>
+        <PublishHeader />
+        <SaveAlert />
+        <DraftConflict focusPage={focusStepHeading} />
+      </CreateTop>
       <SaveAnnouncer />
       <PublishProblemSummary fields={STEP_SUMMARY_FIELDS} />
       {/* While publishing, and once published until the page has left, nothing here changes. */}

@@ -25,6 +25,8 @@ export function SaveAlert() {
   const status = useSaveStatus()
   const onDevice = useOnDevice()
   if (!status?.trouble) return null
+  // A conflict is the conflict dialog's (`DraftConflict`): one place says it, not two.
+  if (status.trouble === 'stopped' && status.reason === 'conflict') return null
   const copy = saveAlertCopy(status.trouble, status.reason, { onDevice })
   if (!copy) return null
 

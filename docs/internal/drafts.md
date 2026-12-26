@@ -447,9 +447,10 @@ others render again. A `loaded` copy is turned into the editor's form only when 
 so its body is serialised once, not once per scope.
 
 A session a scope shows, or one with unsaved changes, never takes a copy: a refresh, a revalidation,
-or a back or forward navigation leaves it as it is. Only `replaceDraft` will replace it, added when
-the conflict view (#72) needs it. So a save never fights a re-render. When an idle session does take
-a newer copy, its save queue is dropped, and the next change makes one based on the copy.
+or a back or forward navigation leaves it as it is. Only the author's choice in the conflict dialog
+(Use the saved copy, `replaceWithCopy`; see "Conflicts") replaces it. So a save never fights a
+re-render. When an idle session does take a newer copy, its save queue is dropped, and the next
+change makes one based on the copy. Both raise the session's `contentEpoch`.
 
 The Plate editors' ids come from the key the scope was opened with, not from the session's current
 id. When the first save gives the new draft an id, the address changes with
@@ -653,7 +654,10 @@ the page inert. Silk focuses the first focusable control once the opening travel
 end of the closing travel gives focus back to what was focused when it opened, if focus was still
 inside. Both forms take `onCloseAutoFocus`: prevent its default to put focus somewhere else (the
 sheet's is Silk's `onDismissAutoFocus`). Every sheet in the app gets this: the Post confirmation,
-the navigation guard, and the profile setup.
+the navigation guard, and the profile setup. Radix gives focus back to a dialog's trigger only, so
+the float form opened by state (no `trigger`) remembers what had focus as it opened and gives focus
+back there as it closes, unless `onCloseAutoFocus` prevented that (`app-dialog.test.tsx`). The
+sheet's content fills the sheet's width, however short it is.
 
 The leave prompt ([`navigation-guard.tsx`](../../apps/www/src/app/create/navigation-guard.tsx)) has
 no trigger, and by the time it draws, focus has left the link the author followed. So the guard
@@ -993,9 +997,9 @@ Try again lifts is lifted). To follow a draft that is not stored yet, a caller r
 status: `phase`, and `reason` when stopped; `null` until the session has a queue), and listens with
 `session.subscribe`.
 
-**Stops before the conflict view.** A deleted draft (`draft-not-found`), a published one
-(`draft-published`), and a conflict stop the queue with the copy in `STOP_REASON_COPY`. The editor
-keeps the text, nothing is recreated, and leaving asks. The conflict view is #72's. After
+**Stops.** A deleted draft (`draft-not-found`), a published one (`draft-published`), and a conflict
+stop the queue. The first two show their copy in `STOP_REASON_COPY`; a conflict shows the conflict
+dialog (see "Conflicts"). The editor keeps the text, nothing is recreated, and leaving asks. After
 `draft-published` or `draft-not-found` both editors are read-only (`useDraftReadOnly()`: Plate's
 `readOnly`, the title and subtitle `readOnly`, no toolbar); selecting and copying still work. A
 conflict stays editable.
@@ -1027,6 +1031,206 @@ within the 60 s), `save-status.test.tsx` (the header words, the alert, the addre
 `draft-save.real.test.ts`, which runs the store against the route handler and Postgres: a new draft
 created at its minted id, a draft with a cover and a gallery keeping both, and the stops for a
 deleted and a published draft.
+
+### Conflicts (#72)
+
+A save whose base revision is older than the stored row's is refused with the stored copy
+(`{ status: 'conflict', draft }`). The queue stops (`reason: 'conflict'`, the copy in
+`save.conflict`), sends nothing more, and keeps the change unsaved. The editor stays editable.
+
+**Nothing to choose.** When the copy holds exactly this draft's saved fields and body (`copyMatches`
+in `conflict-copy.ts`: two tabs made the same change, or a recovered copy had landed), the session
+rebases on it at once (`queue.rebase`, `record.reset`), the flush finds nothing to send, and no
+dialog shows. The comparison runs once per copy (`comparedConflict`).
+
+**The dialog.** `DraftConflict` (`compositions/drafts/`) sits beside `SaveAlert` on the editor page
+and the publish step. `SaveAlert` says nothing about a conflict, so one place says it. Both are in
+[`CreateTop`](../../apps/www/src/app/create/CreateTop.tsx) with the page's header: one block that
+sticks at the top from `lg` up, where the document scrolls, so the conflict's lines and the save
+alert stay in view wherever the page is scrolled. The dialog's code is a chunk of its own
+(`conflict-dialog-loader.ts`), fetched the first time a conflict needs it; `@platejs/diff`, which it
+uses, is in the editor's code already through `@platejs/suggestion`. When the chunk cannot be
+fetched, the warning of before #72 (`STOP_REASON_COPY.conflict`: copy your text; reloading shows the
+saved copy) shows in its place with Try again, which fetches it again. There is no Reload button.
+Publish or Post pressed while saving is stopped at the conflict asks for the dialog again
+(`wantConflictDialog()`, a window event `DraftConflict` answers as Try again does) and shows the
+publish notice "Nothing was published. Choose which version to keep, then publish."; it is never
+silent.
+
+`DraftConflictDialog` is an `AppDialog` with `alert`: role `alertdialog`, no close button, and
+Escape, a press outside and a swipe do not close it. The float form shows from `sm`, the sheet
+below, with the three buttons in a footer that stays in view. Focus goes to the title as it opens;
+like the publish step's heading, the title draws no focus ring (`focus:outline-none`). What differs
+scrolls in a region named "What differs" (`tabIndex` 0), so the keyboard can scroll it. It shows:
+
+- "Saved copy last changed" and the copy's `updatedAt` in local time.
+- Each saved field that differs (`differingFields`, in `SAVED_FIELDS` order), as a pair, "This
+  device" and "Saved copy", one renderer per field in `ConflictField.tsx` and a plain default. A
+  space shows its name. A different cover reads "Cover changed"; the gallery reads by its count.
+  This device's side of both is what its next save would write
+  (`savedFieldsOf(draft, session.images)`: a ready upload as its asset, one on its way not yet), not
+  what the page loaded; the dialog re-renders as the uploads change (`useImagesVersion`). The cover
+  and the gallery are only said in words, never as ids or thumbnails.
+- The body as one document marked by side (`DraftBodyDiff`): `computeDiff(saved, device)` from
+  `@platejs/diff`, with Plate's ids ignored, run after the dialog is drawn ("Comparing…" until then,
+  a role `status`), its marks widened to whole words (`widenToWords`). Text only on this device is
+  an `ins`, underlined; text only in the saved copy a `del`, struck through; each starts with a
+  visually hidden "Only on this device:" or "Only in the saved copy:". Neither side is "before".
+  Links are not followed (`DiffLink` draws a `span`), and a link only on one side shows its address,
+  so two links that differ only by address show both. Equations show their TeX, images a labelled
+  placeholder. A block only on one side that holds no text reads "An empty line" inside its mark. A
+  comparison that throws shows each side's word count instead. `draft-diff-kit.tsx` is the static
+  plugin set; it shares `BodyStaticPlugins` (`components/editor/static/`) with the post reader. As
+  drawn, each run of top-level blocks neither side changed is folded to one line, "N unchanged
+  paragraphs", keeping one block of context on each side of a change; a run of one block is shown
+  (`collapseUnchanged`, used by `DraftBodyDiff` only: `compareBodies` still answers every block).
+  400 paragraphs with one change are compared and drawn in about 140 ms in jsdom.
+- For a copy this editor cannot open (a newer `bodyFormat`): a line that a newer editor wrote it, in
+  place of the body.
+
+Each button has one visible line under it saying what it does, tied with `aria-describedby`. While
+this tab publishes the draft (`useDraftPublishing()`), every button is disabled with a line saying
+why, and the session methods refuse too (`{ ok: false, reason: 'publishing' }`): the choices call
+the session and the store directly, past the scope's lock check.
+
+**A choice is decided at the press.** While the dialog is open, nothing is sent but by a press: no
+timer, no backoff and no `online` event sends anything.
+
+- Keep this version closes the dialog at the press. This draft's ordinary queue then saves it, with
+  the save alert's ordinary states: a failure retries with the backoff, offline waits for `online`,
+  and a stop shows in the save alert with its action (signed out offers Sign in). Only a newer saved
+  copy opens the dialog again, saying "The saved copy changed again", with focus on the title.
+- Keep both's step 1 (the copy's first save) is sent by the press alone. When it fails, is offline
+  or gets no answer, nothing sends it again: the dialog stays open with a role `alert` line saying
+  why (offline has its own words), and the next press sends the same request, with the same save id.
+  The buttons are disabled while it is in flight, never past the request's own timeout
+  (`REQUEST_TIMEOUT_MS`): then they come back with the failed line. A refusal says what the save
+  alert would, `STOP_REASON_COPY[stop].message`, so no line offers a "Try again" that cannot work.
+  Signed out is reached through Keep this version: the dialog closes, and the save alert offers Sign
+  in. Once step 1 is saved, the dialog closes and this version goes on as Keep this version does.
+- A failure line belongs to the copy it was met with: a newer copy does not show it.
+- From the deciding press until the dialog is gone (it travels closed; the sheet stays in the page
+  about 3.5 s), no button acts again, the same one or another: the copy a choice was taken for is
+  held in a ref, so a second press before the next render is refused too. While a choice runs and
+  once one is decided, the buttons are `aria-disabled`, not `disabled`, so focus stays on the
+  pressed button instead of falling to the page's body. The store makes one copy per conflict:
+  `keepBoth` for a revision whose copy was made answers that copy's id and creates nothing
+  (`madeCopies`), and calls made at once share one save.
+
+After a choice one polite `status` line says only what is true when it says it: nothing at the press
+of Keep this version, then "Kept this version." once this draft's save is confirmed; "Now showing
+the saved copy."; and for Keep both "The saved copy is now a separate draft." at once, then "The
+saved copy is now a separate draft, and this version is kept here." once this draft's save is
+confirmed. A line clears at the next edit or the next save. On the publish step focus goes to the
+"Ready to publish?" heading. On the editor page it goes into the editor: the page sends
+`requestEditorFocus(place)` (`compositions/editor/editor-focus.ts`, a window event), which the
+mounted editor, the article's or the short post's, answers through `useEditorFocusRequests`:
+
+- after Keep this version and Keep both (`kept`), the editor's own selection is restored
+  (`editor.tf.focus()`, which Slate keeps through a blur), with `preventScroll`, so the page does
+  not jump;
+- after Use the saved copy, a new editor: the short post's caret goes after its text
+  (`edge: 'endEditor'`; `edge: 'end'` does nothing on an editor with no selection), and the
+  article's to its top (`at: editor.api.start([])`; Plate's `edge: 'startEditor'` lands at the end).
+  Plate focuses without scrolling, so for the article the page goes to its top too: each scroller
+  holding the editable (`overflow-y` `auto` or `scroll`: the inner one below `lg`) and the window
+  are scrolled to 0, once at once and once a frame later, past the editor's own selection handling.
+  Without it the caret sat at the top of a long article with the page left where it was, out of
+  sight.
+
+When no editor answers, the editable itself is focused.
+
+**The choices**, in `draft-store.ts`:
+
+- **Keep this version**, `session.keepThisVersion(copy)`: abandons a pending Keep both copy, waits
+  for the queue to be idle, rebases it on the copy (`queue.rebase({ revision, confirmed })`, once:
+  not again when it is already there), resets the revision record, and flushes. The save sends what
+  differs from the copy, at its revision, as an ordinary save; this device's pictures are written by
+  the save's own projection (`saved-images.ts`: a ready upload as its asset). It answers
+  `ConflictChoiceResult`: `{ ok: true }`, a `FlushResult` failure, or `publishing`; the dialog does
+  not wait for it.
+- **Use the saved copy**, `session.replaceWithCopy(copy, savedAt)`: drops the queue, takes the copy
+  as a fresh load would (`takeCopy`, which `loadSilently` uses too), resets the record, and
+  announces a saved event (`host.replaced`). Nothing is sent. `takeCopy` abandons a pending Keep
+  both copy (so does a newer load taken the same way). A copy the editor cannot open ends like a
+  fresh load of it: the #70 notice, and no queue. Its pictures (#76):
+  - The copy's cover, gallery and body images are shown and kept (a save writes a stored id as it
+    is, `saved-images.ts`). The copy comes with no listing of the draft's images (`copyFromSaved`,
+    `images: null`), so `takeCopy` keeps the listing the session has, marked not complete: a ready
+    image of a draft is never removed while the draft exists, so every id it holds is still drawn,
+    at once and with no placeholder; only its `complete` is not trusted. An id of the copy it does
+    not hold is `unknown` (drawn as "can't be shown right now", with no Remove), never `missing`: a
+    picture added on another device does not read "This image is no longer available." with a Remove
+    that would take it out of the draft. The page then reads the draft's images again
+    (`session.relistImages`, from `asset.listForDraft`) and hands the listing to the session, which
+    draws them. A failed read is tried again three times, after 1, 2 and 4 s (React Query's default,
+    which the app's reads use); after that the unknown ones stay unknown until the next load. An
+    answer, or a retry, for a draft replaced again meanwhile (`contentEpoch`) or dropped is not
+    taken. Publish's own `publish-conflict` reload does the same.
+  - The recovery copy (#73) is removed (`session.discardRecoveryCopy()`, before `takeCopy` disposes
+    the writer): it holds the text just discarded, and left in place the next load would restore it
+    and stop on this conflict again. The writer stays ready, so the next change that cannot be saved
+    writes a copy again. Publish's reload goes through `replaceWithCopy` too.
+  - This device's own pictures the copy does not have are discarded: each upload the replaced draft
+    showed is canceled (`images.cancel`), so one on its way never lands in the draft later; a ready
+    one is no longer named.
+- **Keep both as two drafts**, `store.keepBoth(session, copy, fields)`: this version stays in this
+  draft and the saved copy becomes a new draft. Step 1 is one first save at a minted id with the
+  copy's type, title, subtitle, body with its image nodes dropped, space, tags, visibility and
+  rewards; no cover and no gallery (`keepBothOffer` sets `coverAssetId: null` and `media: []`, and
+  the copy's session draft has `cover: null`, `media: []`, and no images of its own): the server
+  refuses a draft that names another draft's asset (`draft-image-not-usable`). An article with a
+  title is titled "Copy of …", cut to the title limit. The copy's session has a manual queue
+  (`DraftSaveQueueOptions.manual`: it sends on `flush`, `retry` and `requestStored` only; no send
+  timer, no backoff, no `online` listener) and is held in `keptCopies`, never in `sessions`: no
+  store-wide path reaches it (`flushAll` on pagehide and on the tab going to the background,
+  `leaveRisk`, `hasUnsavedWork`, the handover). It keeps one save id across presses, fires the
+  store's `created` event on success (so the draft lists show it), and leaves nothing in the store.
+  `abandonKeptCopy(session)` disposes a pending copy's queue: called by Keep this version, by
+  `takeCopy`, by a press of Keep both for a newer copy (another revision), by `dropSession`, and by
+  `disableSaving` (leaving the create routes sends nothing of it). Once step 1 is saved, `keepBoth`
+  answers `{ ok: true, copyId }` and starts step 2, `keepThisVersion`, without waiting for it: this
+  draft's ordinary queue saves and retries it. A refusal of step 1 (the draft limit, say) keeps the
+  dialog open with its text, drops the copy (the next press is a new draft), and nothing of the
+  original was written. Keep both is not offered, with a reason line, when the copy cannot be opened
+  or holds no text once its images are dropped; when the copy holds an image, its line says the copy
+  is saved without its images.
+
+**`contentEpoch`.** The session's snapshot carries `contentEpoch`, which changes exactly when the
+draft is replaced by a copy (`takeCopy`: Use the saved copy, or an idle session taking a newer
+load), never on an edit. The editors are keyed by it (`creator.tsx`), so a replaced draft is a new
+Plate editor with the copy's value, and an edit never remounts one. Once #76 holds the draft's
+images in the session, `takeCopy` is where it hands them the saved copy's image listing, as a load
+does.
+
+**A reload with the dialog open** loses this tab's unsaved changes until the recovery copy (#73).
+
+**Publish.** A save that stops with `conflict` during a publish's flush ends the publish
+(`not-saved`, `stopped`, `conflict`) and releases the lock before the outcome is shown, so the
+dialog's choices work at once; the publish notice then says only "Nothing was published. Choose
+which version to keep, then publish." When `post.publish` itself refuses the revision
+(`publish-conflict`), this tab had nothing unsaved, so there is nothing to choose: `request.tsx`
+reads the draft with `draft.get` and replaces the session with it (`showLatestAfterPublishConflict`
+in `publish-conflict.ts`, then `replaceWithCopy`), and says "This draft was changed in another tab
+or on another device. The latest version is shown now. Review it, then publish." The next Publish is
+at the copy's revision. This runs in `publish().then`, after `runPublish` answered, because
+`runPublish` holds the lock until then and the lock refuses `replaceWithCopy`. When the read fails,
+or the author changed something meanwhile, the draft is left as it is and the notice says to reload.
+
+One modal at a time: a conflict met while "Publish this?" is open closes the confirmation, and
+Publish does not open it while the save is stopped by a conflict (`request.tsx`,
+`creator.conflict.test.tsx`).
+
+**Tests.** `draft-store.conflict.test.ts` (the stop, nothing to choose, each choice, the lock),
+`conflict-copy.test.ts`, `draft-compare.test.ts` (the word widening, with a property test over
+seeded samples, and the folding), `DraftBodyDiff.test.tsx` (the marks, an empty line, 400
+paragraphs), `draft-save-queue.test.ts` (the manual queue: only `flush` sends),
+`DraftConflict.test.tsx` (the dialog on a real store: what it shows, each choice, a failure, only a
+press sending, the lock, a second conflict, the chunk failing, the sheet below `sm`),
+`creator.conflict.test.tsx` (focus after the remount, on both pages), `publish.test.tsx` (a publish
+conflict shown in place, and the lock released first), and `draft-conflict.real.test.ts`, which runs
+two stores (two tabs) against the route handler and Postgres for each choice, a retry of Keep both,
+and Keep both at the draft limit.
 
 ### Recovery copy
 
@@ -1117,19 +1321,19 @@ after two awaited IndexedDB steps (open, then get; one where the page has opened
 already). With a copy restored, the scope is drawn again with the copy's text. `/create/<id>` with
 no row is handled by the same scope, with `loaded` undefined.
 
-| #   | The browser holds                                                 | The server holds       | Result                                                                                                |
-| --- | ----------------------------------------------------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------- |
-| 1   | no usable copy (none, invalid, another account's, past the bound) | anything               | as without copies (the record and its wait)                                                           |
-| 2   | a copy at base B, nothing pending                                 | the row at B           | restored and saved at B                                                                               |
-| 3   | a copy at B with a request R                                      | the row at B           | R is sent again first, with its save id                                                               |
-| 4   | a copy at B with R                                                | B+1, written by R      | the resend is answered `saved` (a repeated save id); no conflict                                      |
-| 5   | a copy at B                                                       | moved on by others     | the save stops on a conflict; #72's dialog; its "use the saved version" calls `discardRecoveryCopy()` |
-| 6   | a copy holding the server's text                                  | anything               | the copy is removed, the server's copy loads, the record resets                                       |
-| 7   | a copy at base 0                                                  | no row                 | restored as a new draft at that id                                                                    |
-| 8   | a copy at base 1 or more                                          | no row                 | deleted elsewhere: the copy is removed                                                                |
-| 9   | anything                                                          | published              | the server redirects to the post                                                                      |
-| 10  | dropped in this tab                                               | (deleted or published) | the copy is removed at `drop()`                                                                       |
-| 11  | a session in memory with changes of its own                       | anything               | drawn at once; another page's copy is left as it is, this page load's is superseded                   |
+| #   | The browser holds                                                 | The server holds       | Result                                                                                       |
+| --- | ----------------------------------------------------------------- | ---------------------- | -------------------------------------------------------------------------------------------- |
+| 1   | no usable copy (none, invalid, another account's, past the bound) | anything               | as without copies (the record and its wait)                                                  |
+| 2   | a copy at base B, nothing pending                                 | the row at B           | restored and saved at B                                                                      |
+| 3   | a copy at B with a request R                                      | the row at B           | R is sent again first, with its save id                                                      |
+| 4   | a copy at B with R                                                | B+1, written by R      | the resend is answered `saved` (a repeated save id); no conflict                             |
+| 5   | a copy at B                                                       | moved on by others     | the save stops on a conflict; #72's dialog; Use the saved copy calls `discardRecoveryCopy()` |
+| 6   | a copy holding the server's text                                  | anything               | the copy is removed, the server's copy loads, the record resets                              |
+| 7   | a copy at base 0                                                  | no row                 | restored as a new draft at that id                                                           |
+| 8   | a copy at base 1 or more                                          | no row                 | deleted elsewhere: the copy is removed                                                       |
+| 9   | anything                                                          | published              | the server redirects to the post                                                             |
+| 10  | dropped in this tab                                               | (deleted or published) | the copy is removed at `drop()`                                                              |
+| 11  | a session in memory with changes of its own                       | anything               | drawn at once; another page's copy is left as it is, this page load's is superseded          |
 
 **Row 11 and the page load.** Copies carry their writer: one name per page load (`PAGE_WRITER`,
 module scope, as the handover is). A session holding changes of its own wins over a copy. If this
@@ -1143,12 +1347,22 @@ a change never waits with no writer while the header says "Saved on this device"
 queue is disposed has no writer and the word goes.
 
 **Row 5 and the saved version.** A copy on an older base than the server's restores on every load
-and stops on the conflict again, until the author settles it in #72's dialog. When they choose the
-saved version, the session takes the server's text and the status goes to saved; `removeIfHolds`
-would then leave the copy, which holds other text, for the next load to restore. So that choice
-calls `session.discardRecoveryCopy()`: through the writer and the gate it removes the copy whatever
-it holds, turns `onDevice` off, and leaves the writer ready, so the next change writes a copy again.
-Nothing calls it before #72 is in.
+and stops on the conflict again, until the author settles it in #72's dialog, where "this version"
+is the restored copy's text and pictures. Use the saved copy (and publish's reload, both through
+`replaceWithCopy`): the session takes the server's text and the status goes to saved;
+`removeIfHolds` would then leave the copy, which holds other text, for the next load to restore. So
+`replaceWithCopy` calls `session.discardRecoveryCopy()`: through the writer and the gate it removes
+the copy whatever it holds, turns `onDevice` off, and leaves the writer ready, so the next change
+writes a copy again. The session is then no longer a restored one (`takeCopy` clears `restoring`):
+`restored` answers null, and the next queue sends no request of the earlier page, so the next change
+is an ordinary save on the server's revision with a new save id. The store's `takeRecovery` answer
+for the id stays `restored` for the page load; it is not cleared, since deciding again on the same
+read would restore the copy over the saved one, and with `restoring` gone it only draws the session
+(`startRestore` does nothing). Keep this version saves the restored text at the server's revision,
+and the copy goes once that is saved, by the ordinary rule. Keep both saves the server's text as the
+new draft, whose session (a manual queue) has no copy writer, so no copy of it is ever written; then
+this version is saved, and its copy goes the same way. `draft-store.conflict-recovery.test.ts` runs
+each choice through the real store and copies.
 
 **The restore** (`DraftStore.takeRecovery`, then `DraftSession.prepareRestore` and `startRestore`).
 In render, the session takes the copy's fields over the server's and the copy's body, on the copy's
@@ -1204,6 +1418,13 @@ constraint's name.
 - `repositories/scope.test.ts`, `post.test.ts`, `asset.test.ts`, and `entities/*.test.ts`.
 
 ## Decisions
+
+- A conflict asks the author (#72): no field is merged on its own. Keep both puts the saved copy in
+  the new draft and leaves this version where the author is, so the page, its address and its editor
+  stay. The copy drops its images, cover and gallery: an asset belongs to one draft, and copying it
+  on the server is a follow-up.
+- A save of this tab's own that landed but whose answer was lost shows as a conflict too: telling it
+  apart (by save id) is a follow-up, and the dialog shows nothing to choose when the copy matches.
 
 - The recovery copy (#73) is in IndexedDB, not `localStorage`: a body can be large, writes do not
   block the page, and a write and a removal are ordered transactions. The module uses the API
@@ -1335,6 +1556,11 @@ constraint's name.
   sends one request at a time, so the flush has nothing new to send and the ordinary request would
   be cancelled. The refusal over the budget comes from the link before anything is sent, so the
   fallback costs no round trip.
+- A folded run of unchanged paragraphs in the conflict dialog cannot be opened to read it. A
+  follow-up.
+- Keep both's step 1 sent, with no answer yet, and then another choice: the request may still land,
+  and leave a "Copy of …" draft beside this one. Nothing of it is sent again, and the draft lists
+  show it if it lands.
 - Choosing Post on an article and typing in the composer replaces the article's body; it is not kept
   aside.
 - A draft whose body could not be opened is never saved, and the page offers no control that edits

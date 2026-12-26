@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 
-import { type Mock, afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { type Mock, afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 
 import type { DraftListItem } from '@/compositions/drafts/draft-list'
 
@@ -70,6 +70,28 @@ test('never lists the open draft: the next three instead', () => {
   renderPanel(id(2))
 
   expect(rowTitles()).toEqual(['Draft 1', 'Draft 3', 'Draft 4'])
+})
+
+test('a draft made on this page is not listed once its first save gives it an id', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+  const fake = createFakeSaving()
+  const minted = '01JFNEW0000000000000000001'
+  list.drafts = [{ ...row(1), id: minted, title: 'Open' }, row(2)]
+  renderPanel()
+  heldStore().enableSaving(fake.saving)
+  const session = heldStore().get(null)
+  act(() => {
+    session?.updateDraft({ title: 'Open, now saved' })
+  })
+  void session?.flush()
+  await act(() => fake.calls[0]?.answer(fake.applied(fake.calls[0].request)) ?? Promise.resolve())
+
+  expect(session?.getSnapshot().draftId).toBe(minted)
+  expect(rowTitles()).toEqual(['Draft 2'])
+  session?.disposeQueue()
 })
 
 test('with no drafts at all: "No drafts yet", and no "View all" to an empty page', () => {

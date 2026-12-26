@@ -13,9 +13,8 @@ const SAVING_STOPPED =
  * stop itself; this says what it meant for the publish.
  */
 const STOPPED: Record<StopReason, string> = {
-  // The save alert above says what to do about the conflict itself.
-  conflict:
-    'Your latest changes couldn’t be saved because this draft changed somewhere else, so nothing was published.',
+  // The conflict dialog is open beside this: it says what happened, this what it meant here.
+  conflict: 'Nothing was published. Choose which version to keep, then publish.',
   'signed-out': 'You’re signed out, so nothing was published. Sign in, then publish.',
   'bad-input': NOT_SAVED,
   'draft-published': 'This draft was already published.',
@@ -32,8 +31,9 @@ const STOPPED: Record<StopReason, string> = {
 
 /**
  * `post.publish` answered that the draft is at another revision than this tab's: another tab or
- * device saved it since. Nothing here is unsaved, so nothing on the page shows the change; a reload
- * loads the newer copy (until #72 loads it in place).
+ * device saved it since. Nothing here was unsaved, so request.tsx loads the newer copy in place
+ * (#72) and says so; this is what shows when it could not (the read failed, or the author changed
+ * something meanwhile): a reload loads the newer copy.
  */
 const PUBLISH_CONFLICT =
   'Nothing was published: this draft was changed in another tab or on another device. Reload the page to see the latest version, then publish.'
@@ -83,6 +83,8 @@ export function publishNotice(outcome: PublishOutcome, type?: Draft['type']): st
     case 'nothing':
       return 'There’s nothing to publish yet.'
     case 'conflict':
+      // `post.publish` refused the revision and the saved copy could not be shown in place
+      // (`showLatestAfterPublishConflict`); with the copy shown, request.tsx says so instead.
       return PUBLISH_CONFLICT
     case 'not-found':
       return STOPPED['draft-not-found']

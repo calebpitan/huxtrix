@@ -189,6 +189,82 @@ export const LEAVE_DIALOG_COPY = {
 } as const
 
 /**
+ * The conflict dialog (#72). The final words are an open question of the ticket: rewording them is
+ * a change here alone. Neither side is "before", so the marks are named by side.
+ */
+export const CONFLICT_COPY = {
+  title: 'This draft changed somewhere else',
+  description:
+    'It was saved in another tab or on another device after this one last saved. Nothing has been overwritten. Choose what to keep.',
+  /** Followed by the copy's local date and time */
+  savedAt: 'Saved copy last changed',
+  newerEditor:
+    'The saved copy was written by a newer version of the editor, so this page can’t show it.',
+  device: 'This device',
+  saved: 'Saved copy',
+  onlyDevice: 'Only on this device',
+  onlySaved: 'Only in the saved copy',
+  legend: 'Marked text is only on one side:',
+  /** The name of the region that holds what differs */
+  compared: 'What differs',
+  /** A block only on one side that holds no text */
+  emptyBlock: 'An empty line',
+  body: 'Text',
+  comparing: 'Comparing…',
+  cannotCompare: 'The text can’t be compared here.',
+  words: (count: number) => (count === 1 ? '1 word' : `${count.toLocaleString('en')} words`),
+  sameBody: 'The text is the same on both.',
+  /** A run of blocks both sides hold as they are, folded */
+  unchanged: (count: number) =>
+    count === 1 ? '1 unchanged paragraph' : `${count.toLocaleString('en')} unchanged paragraphs`,
+  keep: {
+    label: 'Keep this version',
+    line: 'Saves what this device has over the saved copy.',
+  },
+  useSaved: {
+    label: 'Use the saved copy',
+    line: 'Shows the saved copy here. What this device has that it doesn’t is discarded.',
+    unopenable: 'Shows the saved copy’s notice here, and nothing here is saved.',
+  },
+  keepBoth: {
+    label: 'Keep both as two drafts',
+    line: 'Keeps this version here and saves the saved copy as a separate draft.',
+    withoutImages:
+      'Keeps this version here and saves the saved copy as a separate draft, without its images.',
+    unopenable: 'Not available: this page can’t open the saved copy to copy it.',
+    noText: 'Not available: the saved copy holds no text to keep.',
+  },
+  publishing: 'This draft is being published. Wait for it to finish, then choose.',
+  changedAgain: 'The saved copy changed again. This is the newest one.',
+  failed: {
+    offline: 'You’re offline, so nothing was saved. Try again once you’re back online.',
+    failed: 'Couldn’t save. Check your connection and try again.',
+    publishing: 'This draft is being published, so nothing was changed. Try again in a moment.',
+    /** Saving is paused or the draft was closed: pressing again cannot help */
+    other: 'That didn’t work, and nothing was changed.',
+  },
+  done: {
+    keep: 'Kept this version.',
+    useSaved: 'Now showing the saved copy.',
+    keepBoth: 'The saved copy is now a separate draft.',
+    keepBothSaved: 'The saved copy is now a separate draft, and this version is kept here.',
+  },
+} as const
+
+/** The labels of the compared fields, by saved field; a field with none shows its name. */
+export const CONFLICT_FIELD_LABELS: Readonly<Record<string, string>> = {
+  type: 'Kind',
+  title: 'Title',
+  subtitle: 'Subtitle',
+  spaceId: 'Space',
+  tags: 'Tags',
+  visibility: 'Who can see it',
+  rewardsEnabled: 'Rewards',
+  coverAssetId: 'Cover',
+  media: 'Images',
+}
+
+/**
  * The same dialog when every draft at risk has its recovery copy written (#73): only the save is
  * at risk. The owner may change the words.
  */

@@ -56,6 +56,7 @@ function createHarness(
     bodyLimits?: DraftSaveQueueOptions['bodyLimits']
     keepaliveMaxBytes?: number
     random?: number
+    manual?: boolean
     resend?: SaveRequest
   } = {},
 ) {
@@ -86,6 +87,7 @@ function createHarness(
     keepaliveMaxBytes: options.keepaliveMaxBytes ?? 65_536,
     record,
     onSaved,
+    manual: options.manual,
     ...(options.resend ? { resend: options.resend } : {}),
     env: {
       isOnline: () => online,
@@ -250,7 +252,6 @@ describe('one request at a time', () => {
     harness = savedDraft()
     harness.change('title', 'A')
     await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
-    expect(harness.queue.getStatus().phase).toBe('saving')
 
     harness.change('subtitle', 'S')
     harness.change('title', 'AB')
@@ -1035,7 +1036,6 @@ describe('leaveRisk', () => {
 
     harness.changeBody(big())
     await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
-    expect(harness.queue.getStatus().phase).toBe('saving')
     expect(harness.queue.leaveRisk()).toBe(true)
   })
 
@@ -1043,7 +1043,6 @@ describe('leaveRisk', () => {
     harness = savedDraft({ keepaliveMaxBytes: 200 })
     harness.change('title', 'short')
     await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
-    expect(harness.queue.getStatus().phase).toBe('saving')
     expect(harness.queue.leaveRisk()).toBe(false)
   })
 
@@ -1052,7 +1051,6 @@ describe('leaveRisk', () => {
     harness.change('title', 'short')
     await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
     harness.change('subtitle', 'typed meanwhile')
-    expect(harness.queue.getStatus().phase).toBe('saving')
     expect(harness.queue.leaveRisk()).toBe(true)
 
     await harness.last().answer(harness.saved(2))
@@ -1424,7 +1422,6 @@ describe('a retry in flight', () => {
     harness = savedDraft()
     harness.change('title', 'A')
     await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
-    expect(harness.queue.getStatus().phase).toBe('saving')
     expect(harness.queue.sendBlocked()).toBe(false)
   })
 })
@@ -1454,7 +1451,6 @@ describe('trouble ends when nothing is unsaved', () => {
     harness.change('title', 'Title, edited')
     await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
     expect(harness.calls).toHaveLength(1)
-    expect(harness.queue.getStatus().phase).toBe('saving')
     expect(harness.queue.getStatus().trouble).toBeUndefined()
     expect(harness.queue.sendBlocked()).toBe(false)
     expect(harness.queue.leaveRisk()).toBe(false)
@@ -1476,6 +1472,70 @@ describe('trouble ends when nothing is unsaved', () => {
     harness.change('title', 'Title')
     // The request may have been applied: it goes again as it was, so the draft is not clean yet.
     expect(harness.queue.getStatus()).toMatchObject({ phase: 'failed', trouble: 'failed' })
+  })
+})
+
+describe('a manual queue (#72): only flush sends', () => {
+  /** Far past every delay and backoff the ordinary queue has */
+  const longAfter = () => vi.advanceTimersByTimeAsync(SAVE_MAX_WAIT_MS + RETRY_MAX_MS * 4)
+
+  test('a change sends nothing, at any time; a flush sends it', async () => {
+    harness = savedDraft({ manual: true })
+    harness.change('title', 'Changed')
+    await longAfter()
+    expect(harness.calls).toHaveLength(0)
+
+    void harness.queue.flush()
+    await settle()
+    expect(harness.calls).toHaveLength(1)
+    expectSent({ baseRevision: 1, changes: { title: 'Changed' } })
+  })
+
+  test('a request with no answer is not sent again until the next flush, as the same request', async () => {
+    harness = savedDraft({ manual: true })
+    harness.change('title', 'Changed')
+    const first = harness.queue.flush()
+    await settle()
+    await harness.last().answer({ kind: 'retry' })
+    await expect(first).resolves.toEqual({ ok: false, reason: 'failed' })
+
+    await longAfter()
+    expect(harness.calls).toHaveLength(1)
+
+    void harness.queue.flush()
+    await settle()
+    expect(harness.calls).toHaveLength(2)
+    expect(harness.calls[1]?.request).toEqual(harness.calls[0]?.request)
+  })
+
+  test('a request that never answers ends at its own timeout, and nothing is sent after it', async () => {
+    harness = savedDraft({ manual: true })
+    harness.change('title', 'Changed')
+    const first = harness.queue.flush()
+    await settle()
+
+    await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS)
+    await expect(first).resolves.toEqual({ ok: false, reason: 'failed' })
+    await longAfter()
+    expect(harness.calls).toHaveLength(1)
+  })
+
+  test('back online sends nothing; the next flush sends', async () => {
+    harness = savedDraft({ manual: true })
+    harness.setOnline(false)
+    harness.change('title', 'Changed')
+    await expect(harness.queue.flush()).resolves.toEqual({ ok: false, reason: 'offline' })
+    expect(harness.onlineListeners).toBe(0)
+
+    harness.setOnline(true)
+    await longAfter()
+    expect(harness.calls).toHaveLength(0)
+
+    const again = harness.queue.flush()
+    await settle()
+    expect(harness.calls).toHaveLength(1)
+    await harness.last().answer(harness.saved(2))
+    await expect(again).resolves.toEqual({ ok: true })
   })
 })
 

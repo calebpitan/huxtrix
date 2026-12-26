@@ -2,6 +2,7 @@ import { BODY_FORMAT, isOpenableBody } from '@hux/content'
 
 import type { ImageListing } from '@/lib/uploads/images'
 
+import type { SavedCopy } from './conflict-copy'
 import { type DraftBodyIssue, type DraftCopy, initialDraft } from './draft-store'
 import { serializePlateBody } from './draft-text'
 
@@ -80,5 +81,26 @@ export function copyFromLoaded(loaded: LoadedDraft): DraftCopy {
     stored: { coverAssetId: loaded.coverAssetId, media: [...loaded.media] },
     bodyIssue: issue,
     images: loaded.images,
+  }
+}
+
+/**
+ * The session copy of a saved copy a conflict handed back (#72): it comes with no listing of the
+ * draft's images. The session then keeps the listing it has, as not complete, so an image it knew
+ * is drawn as before and one it never knew is `unknown` (never drawn as `missing`, with a Remove)
+ * until the page reads them again (`DraftSession.relistImages`).
+ */
+export function copyFromSaved(copy: SavedCopy): DraftCopy {
+  return copyFromLoaded({ ...copy, images: null })
+}
+
+/** What `asset.listForDraft` answers, as the listing a session's images resolve against */
+export function listingOf(answer: {
+  images: readonly { id: string; url: string; width: number; height: number }[]
+  complete: boolean
+}): LoadedImages {
+  return {
+    images: answer.images.map(({ id, url, width, height }) => ({ id, url, width, height })),
+    complete: answer.complete,
   }
 }
