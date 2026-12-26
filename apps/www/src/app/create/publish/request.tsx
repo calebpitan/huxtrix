@@ -240,6 +240,11 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
   const [focusRequest, setFocusRequest] = useState<{ session: DraftSession } | null>(null)
   /** The focus request already served: a request moves focus once */
   const servedFocusRef = useRef<{ session: DraftSession } | null>(null)
+  /**
+   * The confirmation is closing (`closing`), and an outcome has moved focus since (`moved`): its
+   * close then gives no focus back, whichever of the two comes first.
+   */
+  const confirmCloseRef = useRef<'closing' | 'moved' | null>(null)
   // Weak: a session the store dropped leaves with its registrations.
   const fieldsRef = useRef(new WeakMap<DraftSession, Map<PublishFocusTarget, Set<() => void>>>())
 
@@ -328,6 +333,7 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
       const [focus] = byField?.get(target) ?? []
       if (focus) {
         focus()
+        if (confirmCloseRef.current === 'closing') confirmCloseRef.current = 'moved'
         return
       }
     }
@@ -454,11 +460,19 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
   }, [activeRef, locks, setView, show, spaces, state])
 
   const handleConfirmOpenChange = (open: boolean) => {
-    if (!open) setConfirm(null)
+    if (open) return
+    confirmCloseRef.current = 'closing'
+    setConfirm(null)
+  }
+
+  const handleConfirmCloseAutoFocus = (event: Event) => {
+    if (confirmCloseRef.current === 'moved') event.preventDefault()
+    confirmCloseRef.current = null
   }
 
   const handleConfirm = () => {
     const session = confirm
+    confirmCloseRef.current = 'closing'
     setConfirm(null)
     if (session) publish(session)
   }
@@ -475,6 +489,7 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
         open={confirm !== null}
         onOpenChange={handleConfirmOpenChange}
         onConfirm={handleConfirm}
+        onCloseAutoFocus={handleConfirmCloseAutoFocus}
         {...confirmWords}
       />
       <div role="status" className="sr-only" data-component="publish-announcer">

@@ -11,6 +11,8 @@ interface ConfirmPostDialogProps {
   onOpenChange: (open: boolean) => void
   /** The author confirmed: publish. The dialog closes itself. */
   onConfirm: () => void
+  /** As the dialog has closed: prevent the default to keep focus where it is now */
+  onCloseAutoFocus?: (event: Event) => void
   title?: string
   description?: string
   confirmLabel?: string
@@ -20,6 +22,7 @@ export function ConfirmPostDialog({
   open,
   onOpenChange,
   onConfirm,
+  onCloseAutoFocus,
   title = 'Post this?',
   description = 'Cancel leaves the draft as it is.',
   confirmLabel = 'Post',
@@ -41,6 +44,7 @@ export function ConfirmPostDialog({
       title={title}
       description={description}
       onOpenChange={onOpenChange}
+      onCloseAutoFocus={onCloseAutoFocus}
       SwipeContentProps={{ className: 'rounded-t-4xl' }}
       activeDetent={0.5}
     >
