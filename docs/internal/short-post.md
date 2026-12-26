@@ -155,3 +155,15 @@ images. URLs are not shortened. The composer has no headings, lists, or code blo
 mount the article toolbar. The aside, including Preview, is hidden below `xl`. The phone bar is
 Cancel and Post. An article's images do not move into a post's gallery; editing the paragraph keeps
 every other node of the body.
+
+- An article switched to Post is refused at publish while its body holds more than the composer's
+  one paragraph (`post-body-not-short`), and nothing is dropped. Posting that one paragraph, after a
+  confirmation that names what is left out, is deferred (follow-up: “feat: post one paragraph of a
+  longer draft as a short post”).
+- The top bar's Post/Article switch does not move a post's pictures into the article, as "Turn this
+  into an article" does: they are hidden, and publish says how to bring them along
+  (`article-has-gallery`) (follow-up: “feat: the Post/Article switch brings a post's pictures into
+  the article”).
+- A post over 280 characters is saved like any draft and refused only at publish (`post-too-long`):
+  the draft save does not check `POST_GRAPHEME_LIMIT`. Refusing it at save is the owner's question
+  (follow-up: “feat: refuse a short post over 280 characters when it is saved”).
