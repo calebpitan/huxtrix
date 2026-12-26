@@ -2,8 +2,8 @@
 
 ## Purpose
 
-Every pull request and every push to `main` is typechecked, linted, and built before it can be
-trusted. Before this workflow existed, nothing checked a pull request: package lint was a silent
+Every pull request and every push to `main` is typechecked, linted, tested, and built before it can
+be trusted. Before this workflow existed, nothing checked a pull request: package lint was a silent
 no-op for months, and turbo replayed those empty lint results from its cache after the script was
 fixed.
 
@@ -34,7 +34,15 @@ The job has a 20 minute timeout. The workflow token is read-only (`permissions: 
    writes `next-env.d.ts` and `.next/types`. Without them a fresh clone fails on the `*.svg`
    imports.
 8. `yarn lint`: every workspace, through turbo.
-9. `yarn workspace @hux/www build`: the Next production build with Turbopack.
+9. `yarn test`: every workspace's Vitest tests, through turbo: `@hux/testing`, `@hux/logger`,
+   `@hux/auth`, `@hux/datasource`, `@hux/trpc` and `@hux/www`. Backend tests start Postgres in a
+   container on the runner's Docker; see [Testing](testing.md). `@hux/logger`'s tests need no
+   database; `@hux/auth`'s start their own container, as each workspace with the database does. The
+   step sets `TESTCONTAINERS_RYUK_DISABLED`, because the runner is discarded after the job and needs
+   no reaper container.
+10. `yarn workspace @hux/www build`: the Next production build with Turbopack.
+11. Check the browser bundle: fails when `apps/www/.next/static` holds a marker of `sharp` or
+    `aws4fetch`. See [The browser bundle](#the-browser-bundle).
 
 Each command exits non-zero on failure, and the job stops at the first failing step. Lint warnings
 do not fail the job. `@hux/www` has two today; see [Known warnings](#known-warnings).
@@ -87,7 +95,25 @@ have no default. Every route is dynamic, so the build connects to neither of the
 | `SERVER_EMAIL_ADDRESS` | `ci@example.com`                     | Required string. No email is sent at build time.                   |
 
 `NODE_ENV` is set to `production` by `next build`. `BASE_URL` has a default. The auth variables in
-`apps/www/.env.example` are read only when a request is handled. The workflow holds no secrets.
+`apps/www/.env.example` and `CRON_SECRET` are read only when a request is handled. The object
+storage variables (`R2_*`, `IMAGES_BASE_URL`) are read at build time and need none: with none set,
+the app builds and runs, and uploads answer `storage-unavailable`; a partial set fails the build
+(see [Image uploads](uploads.md#configuration)). CI sets none. The workflow holds no secrets, and
+the S3 gateway image the storage tests use pulls anonymously.
+
+### The browser bundle
+
+`sharp` and `aws4fetch` are server-only. After the www build, the step "Check the browser bundle"
+runs
+
+```sh
+grep -rlE 'aws4fetch|@img/sharp|libvips|VipsForeignLoad|sharp\.(block|unblock|concurrency)' apps/www/.next/static
+```
+
+and fails the job, listing the files, when it finds anything. Each marker is found under
+`apps/www/.next/server`, so the pattern does match the code it guards against. The step also fails
+when `apps/www/.next/static` is missing, so a build output that moved cannot make the check pass
+with nothing read.
 
 ### Running the same checks locally
 
@@ -98,6 +124,7 @@ yarn install --immutable
 yarn build
 yarn typecheck
 yarn lint
+yarn test
 yarn workspace @hux/www build
 ```
 
@@ -157,11 +184,19 @@ DATABASE_URL=postgres://ci:ci@localhost:5432/ci SERVER_EMAIL_ADDRESS=ci@example.
   typechecks, and builds from scratch. A stale cache cannot make CI green.
 - **The Yarn cache goes through `actions/cache`, not `setup-node`'s `cache: yarn`.** `setup-node`
   looks up the cache folder before the corepack step runs, when no Yarn 4 is on the path yet.
+- **`typecheck` depends on `^build`.** The app and the packages typecheck against each other's
+  `dist`, so a type guard that spans them, such as the save queue's check that every reason
+  `draft.save` can refuse with has a message, only fires on a fresh build. CI builds before it
+  typechecks, so its time does not change.
 - **`@hux/www` typecheck runs `next typegen`.** `next-env.d.ts` is generated and ignored by git, so
   a fresh clone has no declarations for image imports until Next writes it. `next typegen` writes it
   without a build and needs no environment values.
 - **Placeholders over making routes dynamic.** The routes are already dynamic. Only module-level
   config validation needs the values, so placeholders are enough and no app code changed.
+- **No `services:` block for Postgres.** The Test step uses Testcontainers on the runner's Docker,
+  the same code path as a local run, so the way CI provides the database is the way every laptop
+  does. No secret is read, so pull requests from forks run it. The job name is unchanged, because a
+  required check may be bound to it.
 - **Actions pinned to a major version.** `checkout@v7`, `setup-node@v7`, and `cache@v6` were the
   current majors when the workflow was written.
 
@@ -169,7 +204,6 @@ DATABASE_URL=postgres://ci:ci@localhost:5432/ci SERVER_EMAIL_ADDRESS=ci@example.
 
 - Requiring the check before merging is a branch protection setting. The repository owner turns it
   on in GitHub; this workflow does not.
-- There is no test step. The repository has no test suite yet.
 - The job runs on Linux only.
 - `eslint-plugin-unused-imports` is imported by `devtools/eslint/base.js` but declared in the root
   `package.json`, not in `devtools/eslint/package.json`.

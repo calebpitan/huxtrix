@@ -6,6 +6,7 @@ import { KEYS, NodeApi, type TElement, type Value } from 'platejs'
 import { useEditorRef, useSelectionVersion, useValueVersion } from 'platejs/react'
 
 import { Button } from '@/components/ui/button'
+import { useDraftEditorId } from '@/compositions/editor/TextEditorProvider'
 import { useDebounce } from '@/hooks/use-debounce'
 import { cn } from '@/lib/utils'
 
@@ -72,11 +73,14 @@ function scrollHeadingIntoView(node: HTMLElement) {
 }
 
 export function ArticleOutline() {
-  const editor = useEditorRef()
+  // This draft's own editor, by id: never another draft's editor that is still registered. Until
+  // it registers, Plate hands back an empty fallback editor.
+  const editorId = useDraftEditorId('article')
+  const editor = useEditorRef(editorId)
   // These versions re-render the list. Reading children or the selection through
-  // Plate's tracked selectors throws until the primary editor has registered.
-  const valueVersion = useValueVersion()
-  const selectionVersion = useSelectionVersion()
+  // Plate's tracked selectors throws until the editor has registered.
+  const valueVersion = useValueVersion(editorId)
+  const selectionVersion = useSelectionVersion(editorId)
   const debouncedVersion = useDebounce(valueVersion, 200)
   const headings = useMemo(() => {
     if (typeof debouncedVersion !== 'number') return []
@@ -111,7 +115,10 @@ export function ArticleOutline() {
         <p className="text-muted-foreground mt-4 text-sm">No headings yet</p>
       ) : (
         <div className="relative mt-3 flex flex-col">
-          <div aria-hidden className="bg-foreground/15 pointer-events-none absolute inset-y-0 left-0 w-0.5" />
+          <div
+            aria-hidden
+            className="bg-foreground/15 pointer-events-none absolute inset-y-0 left-0 w-0.5"
+          />
           {headings.map((heading, index) => {
             const active = index === activeIndex
             const label = heading.text || 'Untitled'
@@ -125,7 +132,7 @@ export function ArticleOutline() {
                 aria-current={active ? 'true' : undefined}
                 className={cn(
                   'relative w-full min-w-0 justify-start pl-5 text-left font-normal',
-                  active ? 'font-semibold text-foreground' : 'text-muted-foreground',
+                  active ? 'text-foreground font-semibold' : 'text-muted-foreground',
                 )}
                 onClick={() => focusHeading(heading.path)}
               >

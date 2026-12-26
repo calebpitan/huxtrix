@@ -3,6 +3,12 @@
  */
 
 export * from './account'
+export * from './asset'
 export * from './base'
+export * from './draft'
+export * from './post'
+export * from './postTag'
 export * from './session'
+export * from './space'
+export * from './tag'
 export * from './user'

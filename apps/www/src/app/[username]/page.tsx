@@ -6,8 +6,9 @@ import { latestHacks } from '@/compositions/data/latest-hacks'
 import { PageAppBar, PageLayout } from '@/compositions/layout'
 import { AnimatedProfileProvider } from '@/compositions/profile/AnimatedProvider'
 import { LatestHacksSection } from '@/compositions/section/LatestHacks'
-import { getUserByUsername } from '@/lib/datasource/user'
 import { isReservedPath } from '@/lib/reserved-paths'
+
+import { readProfile } from './profile-route'
 
 interface Params {
   username: string
@@ -21,7 +22,7 @@ export async function generateMetadata({
   params: paramsPromise,
 }: ProfilePageProps): Promise<Metadata> {
   const params = await paramsPromise
-  const profile = await getUserByUsername(params.username)
+  const profile = await readProfile(params.username)
 
   if (!profile) {
     // not-found.tsx renders the page 404 for the app's own paths, so the title says the same.
@@ -40,7 +41,7 @@ export async function generateMetadata({
 
 export default async function ProfilePage({ params: paramsPromise }: ProfilePageProps) {
   const params = await paramsPromise
-  const user = await getUserByUsername(params.username)
+  const user = await readProfile(params.username)
 
   // Called before anything renders, so the response status is 404.
   if (!user) notFound()

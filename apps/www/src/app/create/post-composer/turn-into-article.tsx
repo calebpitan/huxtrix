@@ -3,7 +3,7 @@
 import { ArrowRight, FileText } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
-import { useTextEditor } from '@/compositions/editor'
+import { useTextEditor } from '@/compositions/editor/TextEditorProvider'
 
 import { articleBodyFromPost } from './body'
 

@@ -3,7 +3,7 @@
 import { Check, CircleDashed } from 'lucide-react'
 
 import { useTextEditor } from '@/compositions/editor'
-import { channelChoice } from '@/compositions/editor/channel-menu'
+import { useChosenSpace } from '@/compositions/editor/use-spaces'
 import { cn } from '@/lib/utils'
 
 interface ChecklistMarkProps {
@@ -37,7 +37,8 @@ interface PublishChecklistProps {
 
 export function PublishChecklist({ className }: PublishChecklistProps) {
   const { draft } = useTextEditor()
-  const channel = channelChoice(draft.channelId)
+  const chosen = useChosenSpace()
+  const space = chosen.kind === 'chosen' ? chosen.space : undefined
   const rows = [
     {
       id: 'title',
@@ -45,9 +46,9 @@ export function PublishChecklist({ className }: PublishChecklistProps) {
       label: 'Title and subtitle added',
     },
     {
-      id: 'channel',
-      done: channel !== undefined,
-      label: channel ? `Channel: ${channel.name}` : 'Channel',
+      id: 'space',
+      done: space !== undefined,
+      label: space ? `Space: ${space.name}` : 'Space',
     },
     {
       id: 'tags',
@@ -56,7 +57,7 @@ export function PublishChecklist({ className }: PublishChecklistProps) {
     },
     {
       id: 'cover',
-      done: draft.coverUrl !== null,
+      done: draft.cover !== null,
       label: 'Cover image (optional)',
     },
   ]

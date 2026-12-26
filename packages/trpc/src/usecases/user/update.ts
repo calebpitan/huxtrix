@@ -1,3 +1,4 @@
+import { USERNAME_NOT_AVAILABLE, isReservedPath, isValidUsername } from '@hux/content'
 import { SocialsVObject } from '@hux/datasource'
 
 import { Effect, pipe } from 'effect'
@@ -7,7 +8,14 @@ import { UserReadEntityMapper } from '../../entities/user'
 import { UserExistsError } from '../../server/errors/user'
 import { UserRepositoryDep } from '../../services/injection'
 
-const UsernameInput = z.string().regex(/^[A-Za-z]+(?:[_.]?[A-Za-z0-9]+)*$/)
+/**
+ * The username rule from `@hux/content`: the length first, then a pattern that never backtracks,
+ * and never one of the app's own paths, in any case (no lookup would ever find it).
+ */
+const UsernameInput = z
+  .string()
+  .refine(isValidUsername, { error: 'Invalid username' })
+  .refine((value) => !isReservedPath(value), { error: USERNAME_NOT_AVAILABLE })
 
 const checkIfUsernameTaken = (username: string) => {
   return pipe(

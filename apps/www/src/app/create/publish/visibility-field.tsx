@@ -12,7 +12,7 @@ import { PublishOptionRow } from './option-row'
 
 const options: { value: DraftVisibility; label: string }[] = [
   { value: 'everyone', label: 'Everyone' },
-  { value: 'channel', label: 'Channel members' },
+  { value: 'space', label: 'Space members' },
 ]
 
 export function PublishVisibilityField() {

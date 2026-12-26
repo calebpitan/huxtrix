@@ -1,5 +1,10 @@
+import { DraftRouteScope } from '../../DraftRouteScope'
 import { PublishAside } from '../../publish/aside'
 
 export default function PublishSidebarPage() {
-  return <PublishAside />
+  return (
+    <DraftRouteScope draftId={null}>
+      <PublishAside />
+    </DraftRouteScope>
+  )
 }

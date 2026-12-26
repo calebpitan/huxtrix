@@ -55,6 +55,14 @@ jobs:
       - name: Lint
         run: yarn lint
 
+      # Testcontainers starts Postgres on the runner's Docker; no services block and no secrets.
+      # See docs/internal/testing.md.
+      - name: Test
+        run: yarn test
+        env:
+          # The runner is discarded after the job, so the reaper container is not needed.
+          TESTCONTAINERS_RYUK_DISABLED: 'true'
+
       # Placeholders, not secrets. apps/www/src/lib/config/server.ts validates these when
       # `next build` collects page data; nothing connects to them. See docs/internal/ci.md.
       - name: Build www
@@ -62,3 +70,16 @@ jobs:
         env:
           DATABASE_URL: postgres://ci:ci@localhost:5432/ci
           SERVER_EMAIL_ADDRESS: ci@example.com
+
+      # sharp and aws4fetch are server-only. A marker of either in the browser bundle fails the job.
+      # See docs/internal/ci.md.
+      - name: Check the browser bundle
+        run: |
+          if [ ! -d apps/www/.next/static ]; then
+            echo "::error::No browser bundle at apps/www/.next/static, so there is nothing to check."
+            exit 1
+          fi
+          if grep -rlE 'aws4fetch|@img/sharp|libvips|VipsForeignLoad|sharp\.(block|unblock|concurrency)' apps/www/.next/static; then
+            echo "::error::Server-only code (sharp or aws4fetch) is in the browser bundle; the files are listed above."
+            exit 1
+          fi

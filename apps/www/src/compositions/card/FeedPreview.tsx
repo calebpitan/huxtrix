@@ -20,7 +20,7 @@ export interface FeedPreviewCardProps extends HTMLAttributes<HTMLDivElement> {
   }
   title: string
   summary: string
-  channel?: string | null
+  space?: string | null
   coverUrl?: string | null
   media?: string[]
   className?: string
@@ -30,13 +30,13 @@ export const FeedPreviewCard = ({
   author,
   title,
   summary,
-  channel,
+  space,
   coverUrl,
   media,
   className,
   ...props
 }: FeedPreviewCardProps) => {
-  const channelLabel = channel?.trim() ? channel.trim() : null
+  const spaceLabel = space?.trim() ? space.trim() : null
   const titled = title.trim().length > 0
   const authorName = author.name.trim()
 
@@ -56,10 +56,10 @@ export const FeedPreviewCard = ({
           </Avatar>
           <span className="min-w-0 truncate text-sm">
             {authorName ? <span className="font-semibold">{author.name}</span> : null}
-            {channelLabel ? (
+            {spaceLabel ? (
               <span className="text-muted-foreground">
                 {authorName ? ' · ' : ''}
-                {channelLabel}
+                {spaceLabel}
               </span>
             ) : null}
           </span>

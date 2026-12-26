@@ -6,26 +6,35 @@
   "exports": {
     ".": {
       "browser": {
+        "@hux/source": "./src/browser.ts",
         "types": "./dist/browser.d.ts",
         "default": "./dist/browser.js"
       },
       "default": {
+        "@hux/source": "./src/node.ts",
         "types": "./dist/node.d.ts",
         "default": "./dist/node.js"
       }
     },
     "./effect": {
+      "@hux/source": "./src/effect.ts",
       "types": "./dist/effect.d.ts",
       "default": "./dist/effect.js"
+    },
+    "./failure": {
+      "@hux/source": "./src/failure.ts",
+      "types": "./dist/failure.d.ts",
+      "default": "./dist/failure.js"
     }
   },
   "scripts": {
-    "dev": "yarn p:dev",
+    "dev": "yarn build:watch",
     "brl": "yarn p:brl",
-    "build": "yarn p:build",
-    "build:watch": "yarn p:build:watch",
+    "build": "yarn p:build -p tsconfig.build.json",
+    "build:watch": "yarn p:build:watch -p tsconfig.build.json",
     "lint": "yarn p:lint",
     "lint:fix": "yarn p:lint:fix",
+    "test": "yarn p:test",
     "typecheck": "yarn p:typecheck"
   },
   "dependencies": {
@@ -34,7 +43,9 @@
   },
   "devDependencies": {
     "@hux/eslint": "workspace:^",
+    "@hux/testing": "workspace:^",
     "@hux/tsconfig": "workspace:^",
-    "pino-pretty": "^13.0.0"
+    "pino-pretty": "^13.0.0",
+    "vitest": "^5.1.2"
   }
 }

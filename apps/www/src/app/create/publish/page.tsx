@@ -1,12 +1,16 @@
-import type { Metadata } from 'next'
-
+import { DraftRouteScope } from '../DraftRouteScope'
+import { publishMetadata } from '../draft-route'
+import { signedInMetadata } from '../sign-in'
 import { PublishStep } from './step'
 
-export const metadata: Metadata = {
-  title: 'Publish — Huxtrix',
-  description: 'Choose where your article appears',
+export function generateMetadata() {
+  return signedInMetadata(publishMetadata)
 }
 
 export default function CreatePublishPage() {
-  return <PublishStep />
+  return (
+    <DraftRouteScope draftId={null} page>
+      <PublishStep />
+    </DraftRouteScope>
+  )
 }

@@ -5,7 +5,7 @@ import { useTextEditor } from '@/compositions/editor'
 export function PublishFeedNote() {
   const { draft } = useTextEditor()
   const missingSubtitle = draft.subtitle.trim().length === 0
-  const missingCover = draft.coverUrl === null
+  const missingCover = draft.cover === null
   if (!missingSubtitle && !missingCover) return null
 
   return (

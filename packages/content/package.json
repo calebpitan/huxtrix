@@ -1,0 +1,28 @@
+{
+  "name": "@hux/content",
+  "private": true,
+  "packageManager": "yarn@4.6.0",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "@hux/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "dev": "yarn build:watch",
+    "brl": "yarn p:brl",
+    "build": "yarn p:build -p tsconfig.build.json",
+    "build:watch": "yarn p:build:watch -p tsconfig.build.json",
+    "lint": "yarn p:lint",
+    "lint:fix": "yarn p:lint:fix",
+    "test": "yarn p:test",
+    "typecheck": "yarn p:typecheck"
+  },
+  "devDependencies": {
+    "@hux/eslint": "workspace:^",
+    "@hux/testing": "workspace:^",
+    "@hux/tsconfig": "workspace:^"
+  }
+}

@@ -1,10 +1,19 @@
 'use client'
 
-import { ChangeEvent, ComponentProps, useCallback, useEffect, useMemo, useRef } from 'react'
+import { ChangeEvent, ComponentProps, useCallback, useEffect, useRef, useState } from 'react'
 
-import { KEYS, TrailingBlockPlugin, Value } from 'platejs'
+import { SUBTITLE_MAX_LENGTH, TITLE_MAX_LENGTH } from '@hux/content'
+
+import { TrailingBlockPlugin, Value } from 'platejs'
 import { Plate, TPlateEditor, usePlateEditor } from 'platejs/react'
 
+import { ArticleImageNotes } from '@/components/editor/ArticleImageNotes'
+import {
+  type PlacedUpload,
+  cancelUploadsLeft,
+  placedUploadsIn,
+  uploadIdsIn,
+} from '@/components/editor/image-uploads-in'
 import { AutoformatKit } from '@/components/editor/plugins/autoformat-classic-kit'
 import { BasicNodesKit } from '@/components/editor/plugins/basic-nodes-kit'
 import { BlockPlaceholderKit } from '@/components/editor/plugins/block-placeholder-kit'
@@ -13,53 +22,42 @@ import { CodeBlockKit } from '@/components/editor/plugins/code-block-kit'
 import { DndKit } from '@/components/editor/plugins/dnd-kit'
 import { ExitBreakKit } from '@/components/editor/plugins/exit-break-kit'
 import { ImageKit } from '@/components/editor/plugins/image-kit'
+import { ImageSessionPlugin } from '@/components/editor/plugins/image-session-kit'
 import { LinkKit } from '@/components/editor/plugins/link-kit'
 import { ListKit } from '@/components/editor/plugins/list-classic-kit'
 import { MathKit } from '@/components/editor/plugins/math-kit'
 import { SlashKit } from '@/components/editor/plugins/slash-kit'
 import { SuggestionKit } from '@/components/editor/plugins/suggestion-kit'
+import { useImageSession } from '@/components/images/image-session'
 import { EditorContainer } from '@/components/ui/editor'
 import { useBreakpoint } from '@/hooks/use-breakpoint'
 import { cn } from '@/lib/utils'
 
 import { PlainEditor, PlainEditorToolbar } from './PlainEditor'
-import { useTextEditor } from './TextEditorProvider'
+import { SpaceChip } from './SpaceChip'
+import { useDraftEditorId, useDraftReadOnly, useTextEditor } from './TextEditorProvider'
 import { TitleEditor } from './TitleEditor'
 import { ArticlePreviewHeading } from './article-preview-heading'
-import { ChannelChip } from './channel-chip'
 import { CoverChip } from './cover-chip'
-import { platePlainText } from './draft-text'
+import { type DraftBody, draftBodyNodes } from './draft-body'
+import { useEditorFocusRequests } from './editor-focus'
 
 export interface ArticleEditorProps extends Omit<ComponentProps<'div'>, 'onChange'> {
-  onChange?: (value: string) => void
+  /**
+   * The editor's value, on a change of the text only (Plate's `onValueChange`): a cursor move or a
+   * selection calls nothing. Passed by reference, never serialised here.
+   */
+  onChange?: (value: Value) => void
 }
 
 export type ArticleEditor = TPlateEditor<Value, (typeof ArticleEditorKit)[number]>
 
 const EMPTY_PLATE_VALUE: Value = [{ type: 'p', children: [{ text: '' }] }]
 
-function plateValueFromBody(body: string): Value {
-  if (!body) return EMPTY_PLATE_VALUE
-  try {
-    const parsed: unknown = JSON.parse(body)
-    if (Array.isArray(parsed) && parsed.length > 0) return parsed as Value
-  } catch {
-    return EMPTY_PLATE_VALUE
-  }
+function plateValueFromBody(body: DraftBody): Value {
+  const nodes = draftBodyNodes(body)
+  if (nodes && nodes.length > 0) return nodes as Value
   return EMPTY_PLATE_VALUE
-}
-
-function containsImage(node: unknown): boolean {
-  if (Array.isArray(node)) return node.some(containsImage)
-  if (typeof node !== 'object' || node === null) return false
-  if ('type' in node && node.type === KEYS.img) return true
-  if ('children' in node && Array.isArray(node.children)) return containsImage(node.children)
-  return false
-}
-
-function serializePlateBody(value: Value): string {
-  if (platePlainText(value).trim().length === 0 && !containsImage(value)) return ''
-  return JSON.stringify(value)
 }
 
 export const ArticleEditorKit = [
@@ -86,19 +84,50 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
 
   const ctx = useTextEditor()
   const previewing = ctx.state.mode === 'preview' && ctx.draft.type === 'article'
-  const showToolbar = ctx.draft.type === 'article' && ctx.state.mode !== 'preview'
-  const value = useMemo<Value>(() => plateValueFromBody(ctx.draft.body), [ctx.draft.body])
+  // Published or deleted elsewhere: nothing typed here could be saved.
+  const readOnly = useDraftReadOnly()
+  const showToolbar = ctx.draft.type === 'article' && ctx.state.mode !== 'preview' && !readOnly
+  // Read once, for the editor's first value: later bodies come from the editor itself.
+  const [value] = useState<Value>(() => plateValueFromBody(ctx.draft.body))
 
+  const editorId = useDraftEditorId('article')
   const editor: ArticleEditor = usePlateEditor({
+    id: editorId,
     value,
     plugins: ArticleEditorKit,
   })
+  // The page focuses the editor after a conflict's choice (`requestEditorFocus`).
+  useEditorFocusRequests(editor)
 
-  const handleChange = useCallback<NonNullable<ComponentProps<typeof Plate>['onChange']>>(
+  // The editor's transforms (insert, drop, paste) read the draft's images from the plugin.
+  const imageSession = useImageSession()
+  useEffect(() => {
+    editor.setOption(ImageSessionPlugin, 'session', imageSession)
+  }, [editor, imageSession])
+
+  // The uploads the document shows: one that leaves it, by any edit, is canceled.
+  const shownUploadsRef = useRef<Set<string> | null>(null)
+  shownUploadsRef.current ??= uploadIdsIn(value)
+  // The same with their places, for the announcer: set only when the uploads shown or their
+  // places change, not on every keystroke.
+  const [bodyUploads, setBodyUploads] = useState<readonly PlacedUpload[]>(() =>
+    placedUploadsIn(value),
+  )
+
+  // A change of the value only (a cursor move calls nothing): the walks for the uploads run here,
+  // and the body goes to the draft as nodes, by reference.
+  const handleValueChange = useCallback<NonNullable<ComponentProps<typeof Plate>['onValueChange']>>(
     ({ value }) => {
-      onChange?.(serializePlateBody(value))
+      const shown = uploadIdsIn(value)
+      if (imageSession.images && shownUploadsRef.current) {
+        cancelUploadsLeft(shownUploadsRef.current, shown, imageSession.images)
+      }
+      const placed = placedUploadsIn(value)
+      setBodyUploads((before) => (samePlaces(before, placed) ? before : placed))
+      shownUploadsRef.current = shown
+      onChange?.(value)
     },
-    [onChange],
+    [imageSession.images, onChange],
   )
 
   const handleTitleChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
@@ -125,9 +154,14 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
 
   return (
     <div className={cn('flex h-full min-h-0 flex-col', className)} {...rest}>
-      <Plate editor={editor} onChange={handleChange} readOnly={previewing} primary>
+      <Plate
+        editor={editor}
+        onValueChange={handleValueChange}
+        readOnly={previewing || readOnly}
+        primary
+      >
         {showToolbar ? (
-          <div className="bg-background sticky top-[var(--create-header-height,0px)] z-30 w-full shrink-0 px-2 pt-3.5 lg:px-8">
+          <div className="bg-background sticky top-0 z-30 w-full shrink-0 px-2 pt-3.5 lg:top-[var(--create-header-height,0px)] lg:px-8">
             <PlainEditorToolbar className="bg-muted/30 w-full justify-between" />
           </div>
         ) : null}
@@ -140,7 +174,7 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
             <div className="flex flex-col gap-6 ps-6 lg:ps-0">
               {previewing ? null : (
                 <div className="flex items-center gap-2">
-                  <ChannelChip />
+                  <SpaceChip />
                   <CoverChip />
                 </div>
               )}
@@ -153,7 +187,8 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
                       id="title-editor"
                       className="py-2 text-5xl font-extrabold tracking-tighter"
                       placeholder="Title"
-                      maxLength={192}
+                      maxLength={TITLE_MAX_LENGTH}
+                      readOnly={readOnly}
                       value={ctx.draft.title}
                       onChange={handleTitleChange}
                     />
@@ -161,7 +196,8 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
                       id="subtitle-editor"
                       className="text-foreground/70 py-1 text-lg font-medium"
                       placeholder="Subtitle if you like..."
-                      maxLength={128}
+                      maxLength={SUBTITLE_MAX_LENGTH}
+                      readOnly={readOnly}
                       value={ctx.draft.subtitle}
                       onChange={handleSubtitleChange}
                     />
@@ -178,9 +214,19 @@ export function ArticleEditor({ className, onChange, ...rest }: ArticleEditorPro
               }
               data-editor-root={true}
             />
+            <ArticleImageNotes uploads={bodyUploads} />
           </div>
         </EditorContainer>
       </Plate>
     </div>
+  )
+}
+
+function samePlaces(a: readonly PlacedUpload[], b: readonly PlacedUpload[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every(
+      (upload, index) => upload.uploadId === b[index]?.uploadId && upload.place === b[index].place,
+    )
   )
 }
