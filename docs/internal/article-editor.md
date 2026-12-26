@@ -479,11 +479,11 @@ ignores an address without a scheme and says nothing”).
 
 A pasted fragment from another editor keeps every node that is not an image as it came, with its
 type and properties (`keepableFragment` in `image-paste.ts`): a block the article editor does not
-register stays in the body unseen, and publish refuses it (`body-unsupported-block`) (follow-up:
-“bug: a pasted fragment keeps blocks and properties the editor does not have”). On a long article
-(400 paragraphs), opening it and Use the saved copy were seen in Chrome to block the page for up to
-1.5 s, and the first keystroke after for 0.75 s. No bound is set (follow-up: “chore: measure and
-bound the editor's long tasks on a long article”).
+register stays in the body, drawn as plain text or as an empty line, and publish refuses it
+(`body-unsupported-block`) (follow-up: “bug: a pasted fragment keeps blocks and properties the
+editor does not have”). On a long article (400 paragraphs), opening it and Use the saved copy were
+seen in Chrome to block the page for up to 1.5 s, and the first keystroke after for 0.75 s. No bound
+is set (follow-up: “chore: measure and bound the editor's long tasks on a long article”).
 
 The sign-in check runs when a request loads the page or a navigation enters `/create` from outside
 it. Next does not render a layout again when the visitor moves between the routes under it, so a
