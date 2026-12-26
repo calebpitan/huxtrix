@@ -559,3 +559,61 @@ describe('an upload that becomes ready writes the copy, as a change does (F1)', 
     expect(write).not.toHaveBeenCalled()
   })
 })
+
+describe('each kind of upload alone writes the copy when it becomes ready (planted u3, u4)', () => {
+  type Kind = 'cover' | 'gallery' | 'body'
+  const shows = (session: ReturnType<DraftStore['open']>, kind: Kind, uploadId: string) => {
+    if (kind === 'cover') session.updateDraft({ cover: { uploadId, replaces: null } })
+    if (kind === 'gallery') session.updateDraft({ media: [{ uploadId }] })
+    if (kind === 'body') {
+      session.setContent([
+        { type: 'p', children: [{ text: 'Typed words' }] },
+        { type: 'img', id: 'node-1', uploadId, children: [{ text: '' }] },
+      ])
+    }
+  }
+  const holds = (stored: Record<string, unknown>, kind: Kind) => {
+    if (kind === 'cover') expect(stored.fields).toMatchObject({ coverAssetId: minted(1) })
+    if (kind === 'gallery') expect(stored.fields).toMatchObject({ media: [minted(1)] })
+    if (kind === 'body') {
+      expect(JSON.parse(String(stored.bodyJson))).toContainEqual(
+        expect.objectContaining({ type: 'img', assetId: minted(1) }),
+      )
+    }
+  }
+
+  test.for<Kind>(['cover', 'gallery', 'body'])(
+    'only a %s image uploading, saves failing, no hide: a second after it is ready the copy holds it',
+    async (kind) => {
+      const backend = memoryCopyBackend()
+      const uploads = controlledTransport()
+      const copies = createDraftCopies({ backend, userId: USER, now: () => Date.now() })
+      const store = new DraftStore({
+        copies,
+        images: sessionImagesFactory(mintingTransport(uploads)),
+      })
+      const fake = createFakeSaving()
+      store.enableSaving(fake.saving)
+      store.readRecovery(STORED)
+      await drain()
+      const session = store.open(STORED, serverCopy({ title: 'Stored' }, 3, listed()))
+      const uploadId = session.images?.add(imageFile('one.jpg'))
+      if (!uploadId) throw new Error('expected images')
+      session.updateDraft({ title: 'Typed' })
+      shows(session, kind, uploadId)
+
+      // The save leaves and fails; the copy is written without the picture.
+      await advance(SAVE_DELAY_MS)
+      for (const call of fake.calls.splice(0)) await call.answer({ kind: 'retry' })
+      await advance(COPY_WRITE_INTERVAL_MS)
+      const [before] = (await rawCopies(backend)) as Record<string, unknown>[]
+      expect(JSON.stringify(before ?? null)).not.toContain(minted(1))
+
+      await finish(uploads, 1)
+      await advance(COPY_WRITE_INTERVAL_MS)
+      const [stored] = (await rawCopies(backend)) as Record<string, unknown>[]
+      if (!stored) throw new Error('expected a copy')
+      holds(stored, kind)
+    },
+  )
+})
