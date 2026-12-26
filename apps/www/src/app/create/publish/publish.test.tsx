@@ -548,6 +548,66 @@ describe('publish waits for the uploads, through the real provider', () => {
     await waitFor(() => expect(pageText(bodyText)).toHaveLength(0))
   })
 
+  test('a publish that could not save keeps its notice on a draft with images, none on its way', async () => {
+    const uploads = controlledTransport()
+    const { trpc, fake, store } = renderPublish(
+      { body: words('Hello'), media: [{ assetId: '01JFSTORED0000000000000000' }] },
+      { imageUploads: uploads.deps },
+    )
+    const session = store.get(ID)
+    const images = session?.images
+    if (!session || !images) throw new Error('expected the session and its images')
+    // The session's images are live (an upload added and canceled), and none is on its way.
+    act(() => images.cancel(images.add(imageFile())))
+    expect(session.uploadState()).toEqual({ onTheWay: false, unready: [] })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Type' }))
+    await confirmFrom(pageButton())
+    await waitFor(() => expect(fake.calls).toHaveLength(1))
+    const save = fake.calls[0]
+    if (!save) throw new Error('No save')
+    await act(() => save.answer({ kind: 'refused', reason: 'draft-too-large' }))
+    await waitFor(() => expect(summary()?.textContent).toMatch(/nothing was published/))
+
+    // The images change, and none is on its way: the notice is not about them, and stays.
+    act(() => images.cancel(images.add(imageFile())))
+    await act(() => vi.advanceTimersByTimeAsync(1_000))
+    expect(summary()?.textContent).toMatch(/nothing was published/)
+    expect(publishCalls(trpc)).toHaveLength(0)
+  })
+
+  test('an article whose only failed upload is in the body says so in the live region', async () => {
+    const uploads = controlledTransport()
+    const context = renderPublish(
+      {
+        type: 'article',
+        title: 'An article',
+        spaceId: '01JF0000000000000000SPACE1',
+        body: words('Hello'),
+      },
+      { imageUploads: uploads.deps },
+    )
+    const session = context.store.get(ID)
+    const images = session?.images
+    if (!session || !images) throw new Error('expected the session and its images')
+    const inBody = images.add(imageFile())
+    act(() =>
+      session.setContent([
+        ...words('Hello'),
+        { type: 'img', id: 'n1', uploadId: inBody, children: [{ text: '' }] },
+      ]),
+    )
+    await waitFor(() => expect(uploads.calls.put).toHaveBeenCalledTimes(1))
+    act(() => uploads.finishPut(1))
+    act(() => uploads.refuse(1, refusedFile()))
+    await act(() => Promise.resolve())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Request publish' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Confirm/ }))
+    await waitFor(() => expect(announcer()).toBe(uploadFailedText('body', 'article')))
+    expect(uploadFailedText('body', 'article')).not.toBe(UPLOAD_FAILED_TEXT)
+  })
+
   test('with a failed upload, it says so and sends nothing', async () => {
     const { trpc, uploads } = await withUpload()
     act(() => uploads.finishPut(1))
