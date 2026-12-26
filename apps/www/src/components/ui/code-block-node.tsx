@@ -130,10 +130,14 @@ function CopyButton({
 }: { value: (() => string) | string } & Omit<React.ComponentProps<typeof Button>, 'value'>) {
   const [hasCopied, setHasCopied] = React.useState(false)
 
+  // The check goes two seconds after a copy. The timer starts with the check and is cleared with
+  // it: one left running would fire after the block is gone.
   React.useEffect(() => {
-    setTimeout(() => {
+    if (!hasCopied) return
+    const timer = setTimeout(() => {
       setHasCopied(false)
     }, 2000)
+    return () => clearTimeout(timer)
   }, [hasCopied])
 
   return (

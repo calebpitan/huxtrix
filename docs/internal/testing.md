@@ -400,7 +400,11 @@ DOM after each test.
 - **Styles and assets.** CSS imports load as empty modules. `*.svg` imports become a stub component,
   and `*.svg?url` a stub URL (`apps/www/test/stubs/`), matching the SVGR rules in `next.config.ts`.
 - **Timers.** Use `vi.useFakeTimers()` instead of waiting, as `src/hooks/use-debounce.test.tsx`
-  does.
+  does. A timer that a component starts and never clears can fire after its test file has ended and
+  jsdom is gone. React then throws `ReferenceError: window is not defined`, and Vitest lists it
+  under "Unhandled Errors" and fails the run with every test passed, on some runs only. Clear the
+  timer in the effect's cleanup. `src/compositions/editor/editor-code-block.test.tsx` holds the code
+  block's Copy button to that by counting the timers still pending (`vi.getTimerCount()`).
 - **tRPC and React Query.** `createTestTRPC()` from `apps/www/test/trpc.tsx` returns a `wrapper`
   that renders under `QueryClientProvider` and `TRPCProvider` from `@hux/trpc/react`, as the app
   does, with a client whose only link hands each call to the test. Nothing reaches a network.

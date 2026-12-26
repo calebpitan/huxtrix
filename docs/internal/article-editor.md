@@ -336,7 +336,8 @@ inside the draft, so `/create/publish` does not ask.
 - **Code block chrome shares the panel grid.** The language control and the copy button occupy the
   same cell as the code, aligned to the top end. Safari drops `top` on an absolutely positioned
   control inside the editable and paints those controls under the panel. The overlay ignores pointer
-  events except on the two controls.
+  events except on the two controls. After a copy the button shows a check for two seconds; that
+  timer starts with the check and is cleared with it, so none is left running when the block goes.
 - **The community an article belongs to is a space.** The owner chose the name (#66). The rename
   came before the spaces table (#67), so the table, its `space_id` columns, and the `space` router
   never carry another name, and no migration renames a column. The draft lives only in React state,
