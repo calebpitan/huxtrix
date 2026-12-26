@@ -124,6 +124,13 @@ describe('keepBothOffer', () => {
     })
   })
 
+  test('the new draft it offers has no cover and an empty gallery, whatever the copy holds', () => {
+    const offer = keepBothOffer(savedCopy(ID, { coverAssetId: ID, media: [ID, ID] }))
+    if (!offer.offered) throw new Error('Keep both is not offered')
+    expect(offer.fields.coverAssetId).toBeNull()
+    expect(offer.fields.media).toEqual([])
+  })
+
   test.for<[string, Partial<SavedCopy>]>([
     ['a cover', { coverAssetId: ID }],
     ['a gallery', { media: [ID] }],
