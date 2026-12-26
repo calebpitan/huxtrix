@@ -89,6 +89,16 @@ function followUploads(view: PublishView, state: UploadState | null): PublishVie
   }
 }
 
+/** Whether focus is on the page: not on the body, and not in a dialog (the one closing) */
+function focusIsOnPage(): boolean {
+  const active = document.activeElement
+  return (
+    active instanceof HTMLElement &&
+    active !== document.body &&
+    active.closest('[role="dialog"], [role="alertdialog"]') === null
+  )
+}
+
 /** What the confirmation says; kept from its opening until it has closed. */
 interface ConfirmWords {
   title: string
@@ -241,10 +251,11 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
   /** The focus request already served: a request moves focus once */
   const servedFocusRef = useRef<{ session: DraftSession } | null>(null)
   /**
-   * The confirmation is closing (`closing`), and an outcome has moved focus since (`moved`): its
-   * close then gives no focus back, whichever of the two comes first.
+   * The confirmation's close under way, made as it begins and used up when it ends; `refocus` is the
+   * focus an outcome asked for during it. A sheet holds focus while it travels out, so that focus
+   * may not have landed: the close's end asks for it again.
    */
-  const confirmCloseRef = useRef<'closing' | 'moved' | null>(null)
+  const confirmCloseRef = useRef<{ refocus: (() => void) | null } | null>(null)
   // Weak: a session the store dropped leaves with its registrations.
   const fieldsRef = useRef(new WeakMap<DraftSession, Map<PublishFocusTarget, Set<() => void>>>())
 
@@ -333,7 +344,7 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
       const [focus] = byField?.get(target) ?? []
       if (focus) {
         focus()
-        if (confirmCloseRef.current === 'closing') confirmCloseRef.current = 'moved'
+        if (confirmCloseRef.current) confirmCloseRef.current.refocus = focus
         return
       }
     }
@@ -425,7 +436,10 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
   useEffect(() => {
     if (!confirm) return
     return confirm.subscribe(() => {
-      if (isConflictStopped(confirm)) setConfirm(null)
+      if (!isConflictStopped(confirm)) return
+      // A close as any other: it begins its own record, so nothing of an earlier one is used.
+      confirmCloseRef.current = { refocus: null }
+      setConfirm(null)
     })
   }, [confirm])
 
@@ -456,23 +470,31 @@ export function PublishRequestProvider({ children }: PublishRequestProviderProps
       description: draft.scheduledAt ? CONFIRM_SCHEDULED_TEXT : CONFIRM_TEXT,
       confirmLabel: article ? 'Publish' : 'Post',
     })
+    // A new confirmation: nothing of an earlier close is left over.
+    confirmCloseRef.current = null
     setConfirm(session)
   }, [activeRef, locks, setView, show, spaces, state])
 
   const handleConfirmOpenChange = (open: boolean) => {
     if (open) return
-    confirmCloseRef.current = 'closing'
+    confirmCloseRef.current = { refocus: null }
     setConfirm(null)
   }
 
+  // The close has ended, and an outcome asked for focus during it: focus stays on the page. Where
+  // the dialog held focus (a sheet travelling out), the outcome's focus is asked for again; the
+  // default return is prevented only when focus is then on the page, else the close gives it back.
   const handleConfirmCloseAutoFocus = (event: Event) => {
-    if (confirmCloseRef.current === 'moved') event.preventDefault()
+    const close = confirmCloseRef.current
     confirmCloseRef.current = null
+    if (!close?.refocus) return
+    if (!focusIsOnPage()) close.refocus()
+    if (focusIsOnPage()) event.preventDefault()
   }
 
   const handleConfirm = () => {
     const session = confirm
-    confirmCloseRef.current = 'closing'
+    confirmCloseRef.current = { refocus: null }
     setConfirm(null)
     if (session) publish(session)
   }

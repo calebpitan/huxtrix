@@ -25,6 +25,8 @@ import { createFakeSaving } from '../../../../test/draft-saving'
 import { DRAFT_LIST_KEY } from '../../../../test/drafts-key'
 import { DraftProbe, createStoreProbe, draftCopy, readDraft } from '../../../../test/editor'
 import { mockNextNavigation, router, setNavigation } from '../../../../test/next-navigation'
+import { SERVER_SPACES } from '../../../../test/spaces'
+import { SPACE_LIST_KEY } from '../../../../test/spaces-key'
 import { type TestTRPC, createTestTRPC } from '../../../../test/trpc'
 import { controlledTransport, imageFile, stubPreviews } from '../../../../test/uploads'
 import { CreatorAppBar } from '../CreatorAppBar'
@@ -49,11 +51,18 @@ import { PublishStep } from './step'
 vi.mock('next/navigation', () => mockNextNavigation())
 /** How long the stand-in's close takes before it gives focus back, as the real dialog's exit */
 const CONFIRM_EXIT_MS = 200
-// The real dialog is a Radix portal; what it says, that it asks, and how its close gives focus
-// back matter here. Like app-dialog, the stand-in gives focus back to what had it when it opened,
-// once its exit is over, unless `onCloseAutoFocus` prevents that.
+/** How long the swipe form's closed sheet stays in the page after its exit, as Silk's view does */
+const SHEET_LINGER_MS = 1_000
+/** Which form the stand-in takes: set per test, `float` by default */
+const confirmForm: { current: 'float' | 'swipe' } = vi.hoisted(() => ({ current: 'float' }))
+// The real dialog is a Radix portal or a Silk sheet; what it says, that it asks, and how its close
+// gives focus back matter here. Like app-dialog, the stand-in gives focus back to what had it when it
+// opened, once its exit is over, unless `onCloseAutoFocus` prevents that. In the float form a
+// focus() during the exit lands. In the swipe form the sheet holds focus while it travels out: it
+// takes focus as its close begins and takes it back from anything outside it, until the exit is
+// over; then it gives focus back, and stays in the page a while longer.
 vi.mock('../confirm-post-dialog', async () => {
-  const { useEffect, useLayoutEffect, useRef } = await import('react')
+  const { useEffect, useLayoutEffect, useRef, useState } = await import('react')
   return {
     ConfirmPostDialog: function ConfirmStandIn({
       open,
@@ -72,6 +81,10 @@ vi.mock('../confirm-post-dialog', async () => {
     }) {
       const returnToRef = useRef<Element | null>(null)
       const wasOpenRef = useRef(false)
+      const sheetRef = useRef<HTMLDivElement | null>(null)
+      /** Whether the sheet still holds focus: let go as its exit ends, before it gives focus back */
+      const holdingRef = useRef(false)
+      const [sheet, setSheet] = useState<'holding' | 'lingering' | null>(null)
       useLayoutEffect(() => {
         if (open && !wasOpenRef.current) returnToRef.current = document.activeElement
       }, [open])
@@ -84,7 +97,14 @@ vi.mock('../confirm-post-dialog', async () => {
         wasOpenRef.current = false
         const previous = returnToRef.current
         returnToRef.current = null
+        const swipe = confirmForm.current === 'swipe'
+        if (swipe) {
+          holdingRef.current = true
+          setSheet('holding')
+        }
         const exit = setTimeout(() => {
+          holdingRef.current = false
+          if (swipe) setSheet('lingering')
           const event = new Event('closeautofocus', { cancelable: true })
           onCloseAutoFocus?.(event)
           if (event.defaultPrevented) return
@@ -96,26 +116,47 @@ vi.mock('../confirm-post-dialog', async () => {
             previous.focus()
           }
         }, CONFIRM_EXIT_MS)
-        return () => clearTimeout(exit)
+        const linger = setTimeout(() => setSheet(null), CONFIRM_EXIT_MS + SHEET_LINGER_MS)
+        return () => {
+          clearTimeout(exit)
+          clearTimeout(linger)
+        }
         // Only a change of `open` starts the close.
         // eslint-disable-next-line react-hooks/exhaustive-deps
       }, [open])
-      return open ? (
-        <div>
-          <p data-testid="confirm-description">{description}</p>
-          <button type="button" onClick={() => onOpenChange(false)}>
-            Cancel the confirmation
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              onOpenChange(false)
-              onConfirm()
-            }}
-          >
-            Confirm {confirmLabel}
-          </button>
-        </div>
+      // The swipe form's hold: focus inside the sheet while it travels out.
+      useEffect(() => {
+        if (sheet !== 'holding') return
+        const element = sheetRef.current
+        element?.focus()
+        const hold = (event: FocusEvent) => {
+          if (!holdingRef.current) return
+          if (element && !element.contains(event.target as Node)) element.focus()
+        }
+        document.addEventListener('focusin', hold)
+        return () => document.removeEventListener('focusin', hold)
+      }, [sheet])
+      if (open) {
+        return (
+          <div>
+            <p data-testid="confirm-description">{description}</p>
+            <button type="button" onClick={() => onOpenChange(false)}>
+              Cancel the confirmation
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onOpenChange(false)
+                onConfirm()
+              }}
+            >
+              Confirm {confirmLabel}
+            </button>
+          </div>
+        )
+      }
+      return sheet ? (
+        <div ref={sheetRef} role="dialog" aria-label="The closing sheet" tabIndex={-1} />
       ) : null
     },
   }
@@ -134,6 +175,7 @@ const words = (text: string) => [{ type: 'p', children: [{ text }] }]
 
 let topbar: HTMLElement
 beforeEach(() => {
+  confirmForm.current = 'float'
   // The fake saving settles the queue's timers after each answer; time still runs for `waitFor`.
   vi.useFakeTimers({ shouldAdvanceTime: true })
   topbar = document.createElement('div')
@@ -255,11 +297,13 @@ function renderPublish(draft: Partial<Draft>, options: SetupOptions = {}) {
               <>
                 <CreatorAppBar />
                 <CreatePrimaryButton />
-                {/* As on the page: with the composer there, the body's problems show under it. */}
+                {/* As on the page: with the composer there, the body's problems show under it;
+                    with the space field there, the space's show beside it, as on the step. */}
                 <PublishProblemSummary
-                  fields={
-                    composer ? ['author', 'space', 'media'] : ['author', 'space', 'media', 'body']
-                  }
+                  fields={(composer
+                    ? (['author', 'space', 'media'] as const)
+                    : (['author', 'space', 'media', 'body'] as const)
+                  ).filter((field) => !(space && field === 'space'))}
                 />
                 <EditProbe />
                 {space ? <PublishSpaceField /> : null}
@@ -738,6 +782,49 @@ describe('publish waits for the uploads, through the real provider', () => {
     await waitFor(() => expect(document.activeElement).toBe(summary()))
     await act(() => vi.advanceTimersByTimeAsync(CONFIRM_EXIT_MS * 2))
     expect(document.activeElement).toBe(summary())
+  })
+
+  const closingSheet = () => screen.queryByRole('dialog', { name: 'The closing sheet' })
+
+  test('in the swipe form, an outcome inside the close has focus once the sheet has closed', async () => {
+    confirmForm.current = 'swipe'
+    const { uploads } = await withUpload()
+    act(() => uploads.finishPut(1))
+    act(() => uploads.refuse(1, refusedFile()))
+    await act(() => Promise.resolve())
+
+    const trigger = pageButton()
+    act(() => trigger.focus())
+    await confirmFrom(trigger)
+    // The outcome asks for focus while the sheet travels out: the sheet keeps it.
+    await waitFor(() => expect(pageText(UPLOAD_FAILED_TEXT)).toHaveLength(1))
+    expect(document.activeElement).toBe(closingSheet())
+
+    await act(() => vi.advanceTimersByTimeAsync(CONFIRM_EXIT_MS * 2))
+    expect(document.activeElement).toBe(summary())
+    // The sheet leaves the page later: focus stays.
+    await act(() => vi.advanceTimersByTimeAsync(SHEET_LINGER_MS))
+    expect(closingSheet()).toBeNull()
+    expect(document.activeElement).toBe(summary())
+  })
+
+  test('in the swipe form, a target gone by the close leaves the close to give focus back', async () => {
+    confirmForm.current = 'swipe'
+    const { uploads, store } = await withUpload()
+    act(() => uploads.finishPut(1))
+    act(() => uploads.refuse(1, refusedFile()))
+    await act(() => Promise.resolve())
+
+    const trigger = pageButton()
+    act(() => trigger.focus())
+    await confirmFrom(trigger)
+    await waitFor(() => expect(pageText(UPLOAD_FAILED_TEXT)).toHaveLength(1))
+    // The failed picture removed while the sheet travels out: the summary has nothing to show.
+    act(() => store.get(ID)?.updateDraft({ media: [] }))
+    await waitFor(() => expect(summary()).toBeNull())
+
+    await act(() => vi.advanceTimersByTimeAsync(CONFIRM_EXIT_MS * 2 + SHEET_LINGER_MS))
+    expect(document.activeElement).toBe(trigger)
   })
 
   test('with a failed upload, it says so and sends nothing', async () => {
@@ -1278,6 +1365,37 @@ test('a draft made on this page (its scope key is not its id) leaves for the pos
 
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
 const NO_SPACE = [{ field: 'space', reason: 'space-missing' }]
+
+test('a close that an outcome kept focus through leaves nothing for the next close', async () => {
+  const { trpc } = renderPublish({ body: words('Hello') }, { space: true })
+  // The spaces are loaded: the space field's control takes the refusal's focus, and still could later.
+  act(() => {
+    trpc.queryClient.setQueryData(SPACE_LIST_KEY, SERVER_SPACES)
+  })
+  await screen.findByRole('radio', { name: 'Tech' })
+  const trigger = pageButton()
+  act(() => trigger.focus())
+  await confirmFrom(trigger)
+  await waitFor(() => expect(publishCalls(trpc)).toHaveLength(1))
+  act(() =>
+    publishCalls(trpc)[0]?.reject('refused', {
+      reason: 'post-not-publishable',
+      problems: NO_SPACE,
+    }),
+  )
+  const group = await screen.findByRole('radiogroup', { name: 'Space' })
+  await waitFor(() => expect(group.contains(document.activeElement)).toBe(true))
+  const field = document.activeElement
+  await act(() => vi.advanceTimersByTimeAsync(CONFIRM_EXIT_MS * 2))
+  expect(document.activeElement).toBe(field)
+
+  // The next confirmation, opened and canceled: its close gives focus back to what had it.
+  act(() => trigger.focus())
+  fireEvent.click(trigger)
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel the confirmation' }))
+  await act(() => vi.advanceTimersByTimeAsync(CONFIRM_EXIT_MS * 2))
+  expect(document.activeElement).toBe(trigger)
+})
 
 test('choosing a space clears “Choose a space.” and the group’s aria-invalid', async () => {
   const { trpc } = renderPublish({ body: words('Hello') }, { space: true })
