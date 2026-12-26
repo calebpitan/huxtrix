@@ -786,7 +786,8 @@ test('a publish conflict says nothing was published and to reload, and focus goe
   await waitFor(() => expect(summary()?.textContent).toMatch(/Nothing was published/))
   expect(summary()?.textContent).toMatch(/Reload the page to see the latest version, then publish/)
   expect(summary()?.textContent).not.toMatch(/Review it/)
-  expect(document.activeElement).toBe(summary())
+  // Focus moves in an effect, which may run after the commit that showed the summary.
+  await waitFor(() => expect(document.activeElement).toBe(summary()))
 })
 
 test('no answer: focus goes to the summary, which is a named region', async () => {
@@ -797,7 +798,8 @@ test('no answer: focus goes to the summary, which is a named region', async () =
   act(() => publishCalls(trpc)[0]?.reject('Failed to fetch'))
 
   await waitFor(() => expect(summary()).not.toBeNull())
-  expect(document.activeElement).toBe(summary())
+  // Focus moves in an effect, which may run after the commit that showed the summary.
+  await waitFor(() => expect(document.activeElement).toBe(summary()))
 })
 
 test.for([
