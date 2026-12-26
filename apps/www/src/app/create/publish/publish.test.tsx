@@ -47,28 +47,79 @@ import { PUBLISH_UPLOADS_TIMEOUT_MS } from './run-publish'
 import { PublishStep } from './step'
 
 vi.mock('next/navigation', () => mockNextNavigation())
-// The real dialog is a Radix portal; only that it asks, and what it says, matter here.
-vi.mock('../confirm-post-dialog', () => ({
-  ConfirmPostDialog: ({
-    open,
-    onConfirm,
-    description,
-    confirmLabel,
-  }: {
-    open: boolean
-    onConfirm: () => void
-    description: string
-    confirmLabel: string
-  }) =>
-    open ? (
-      <div>
-        <p data-testid="confirm-description">{description}</p>
-        <button type="button" onClick={onConfirm}>
-          Confirm {confirmLabel}
-        </button>
-      </div>
-    ) : null,
-}))
+/** How long the stand-in's close takes before it gives focus back, as the real dialog's exit */
+const CONFIRM_EXIT_MS = 200
+// The real dialog is a Radix portal; what it says, that it asks, and how its close gives focus
+// back matter here. Like app-dialog, the stand-in gives focus back to what had it when it opened,
+// once its exit is over, unless `onCloseAutoFocus` prevents that.
+vi.mock('../confirm-post-dialog', async () => {
+  const { useEffect, useLayoutEffect, useRef } = await import('react')
+  return {
+    ConfirmPostDialog: function ConfirmStandIn({
+      open,
+      onOpenChange,
+      onConfirm,
+      onCloseAutoFocus,
+      description,
+      confirmLabel,
+    }: {
+      open: boolean
+      onOpenChange: (open: boolean) => void
+      onConfirm: () => void
+      onCloseAutoFocus?: (event: Event) => void
+      description: string
+      confirmLabel: string
+    }) {
+      const returnToRef = useRef<Element | null>(null)
+      const wasOpenRef = useRef(false)
+      useLayoutEffect(() => {
+        if (open && !wasOpenRef.current) returnToRef.current = document.activeElement
+      }, [open])
+      useEffect(() => {
+        if (open) {
+          wasOpenRef.current = true
+          return
+        }
+        if (!wasOpenRef.current) return
+        wasOpenRef.current = false
+        const previous = returnToRef.current
+        returnToRef.current = null
+        const exit = setTimeout(() => {
+          const event = new Event('closeautofocus', { cancelable: true })
+          onCloseAutoFocus?.(event)
+          if (event.defaultPrevented) return
+          if (
+            previous instanceof HTMLElement &&
+            previous.isConnected &&
+            previous !== document.body
+          ) {
+            previous.focus()
+          }
+        }, CONFIRM_EXIT_MS)
+        return () => clearTimeout(exit)
+        // Only a change of `open` starts the close.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, [open])
+      return open ? (
+        <div>
+          <p data-testid="confirm-description">{description}</p>
+          <button type="button" onClick={() => onOpenChange(false)}>
+            Cancel the confirmation
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onOpenChange(false)
+              onConfirm()
+            }}
+          >
+            Confirm {confirmLabel}
+          </button>
+        </div>
+      ) : null
+    },
+  }
+})
 
 const ID = '01JF000000000000000000000A'
 /** Another draft held in the same store, for what one draft's events must not do to another's view */
@@ -671,6 +722,22 @@ describe('publish waits for the uploads, through the real provider', () => {
     await act(() => vi.advanceTimersByTimeAsync(1_000))
     expect(pageText(uploadFailedText('body', 'article'))).toHaveLength(1)
     expect(document.activeElement).toBe(elsewhere)
+  })
+
+  test('an outcome inside the confirmation’s close keeps focus: the close gives none back', async () => {
+    const { uploads } = await withUpload()
+    act(() => uploads.finishPut(1))
+    act(() => uploads.refuse(1, refusedFile()))
+    await act(() => Promise.resolve())
+
+    // The author presses the page's Post: the confirmation will give focus back there.
+    const trigger = pageButton()
+    act(() => trigger.focus())
+    await confirmFrom(trigger)
+    // Decided here, before the close is over: the outcome moves focus first.
+    await waitFor(() => expect(document.activeElement).toBe(summary()))
+    await act(() => vi.advanceTimersByTimeAsync(CONFIRM_EXIT_MS * 2))
+    expect(document.activeElement).toBe(summary())
   })
 
   test('with a failed upload, it says so and sends nothing', async () => {
@@ -1372,6 +1439,31 @@ test('another draft’s view changing leaves focus where the author put it', asy
   await act(async () => (await store.pauseSaving(OTHER)).drop())
   expect(summary()?.textContent).toMatch(/it won’t publish twice/)
   expect(document.activeElement).toBe(elsewhere)
+})
+
+test('Cancel on the confirmation gives focus back to what had it', async () => {
+  renderPublish({ body: words('Hello') })
+  const trigger = pageButton()
+  act(() => trigger.focus())
+  fireEvent.click(trigger)
+  const elsewhere = screen.getByRole('button', { name: 'Change the title' })
+  act(() => elsewhere.focus())
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel the confirmation' }))
+  await act(() => vi.advanceTimersByTimeAsync(CONFIRM_EXIT_MS * 2))
+  expect(document.activeElement).toBe(trigger)
+})
+
+test('an outcome after the confirmation’s close moves focus after the close gave it back', async () => {
+  const { trpc } = renderPublish({ body: words('Hello') })
+  const trigger = pageButton()
+  act(() => trigger.focus())
+  await confirmFrom(trigger)
+  await waitFor(() => expect(publishCalls(trpc)).toHaveLength(1))
+  await act(() => vi.advanceTimersByTimeAsync(CONFIRM_EXIT_MS * 2))
+  expect(document.activeElement).toBe(trigger)
+
+  act(() => publishCalls(trpc)[0]?.reject('Failed to fetch'))
+  await waitFor(() => expect(document.activeElement).toBe(summary()))
 })
 
 test('dropping another draft leaves this draft’s problems and notice', async () => {
