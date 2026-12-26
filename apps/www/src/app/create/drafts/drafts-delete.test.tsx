@@ -87,7 +87,7 @@ test('the confirmation names the draft, keeps focus inside, and Cancel gives it 
 
   fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-  expect(document.activeElement).toBe(opener)
+  await waitFor(() => expect(document.activeElement).toBe(opener))
   expect(trpc.callsTo('draft.delete')).toHaveLength(0)
   expect(pause).not.toHaveBeenCalled()
 })
@@ -131,7 +131,9 @@ test.for([
   expect(isDraftDeleted(one.id)).toBe(true)
   expect(router.refresh).toHaveBeenCalledOnce()
   expect(trpc.queryClient.getQueryState(DRAFT_LIST_KEY)?.isInvalidated).toBe(true)
-  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Drafts' }))
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Drafts' })),
+  )
   expect(screen.getByRole('status').textContent).toBe('Deleted “On engines”.')
 })
 

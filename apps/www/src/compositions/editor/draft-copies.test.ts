@@ -1,3 +1,5 @@
+import { MEDIA_LIMIT } from '@hux/content'
+
 import { IDBFactory, IDBKeyRange, IDBObjectStore, IDBTransaction } from 'fake-indexeddb'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
@@ -35,6 +37,11 @@ function pending(): SaveRequest {
     saveId: SAVE,
     changes: { title: 'Sent', body: [{ type: 'p', children: [{ text: 'Sent text' }] }] },
   }
+}
+
+/** `count` asset ids as the server mints them, each its own */
+function assetIds(count: number): string[] {
+  return Array.from({ length: count }, (_, n) => `01JFA55ET${String(n).padStart(17, '0')}`)
 }
 
 /** A stored value as this version writes it, for editing into a broken one. */
@@ -147,6 +154,19 @@ describe('a copy that fails its check is removed, and the page goes on without i
     ['a negative revision', storedValue({ baseRevision: -1 })],
     ['a title over the bound', storedValue({ fields: { title: 'x'.repeat(10_000) } })],
     ['a field of the wrong type', storedValue({ fields: { rewardsEnabled: 'yes' } })],
+    // The image fields hold asset ids only, at most `MEDIA_LIMIT` of them (planted c1 to c3).
+    [
+      'a cover that is not an asset id',
+      storedValue({ fields: fieldsWith({ title: 'Raw', coverAssetId: 'asset-1' }) }),
+    ],
+    [
+      'a gallery holding one id that is not an asset id',
+      storedValue({ fields: fieldsWith({ title: 'Raw', media: [...assetIds(2), 'upload-3'] }) }),
+    ],
+    [
+      'a gallery longer than the server takes',
+      storedValue({ fields: fieldsWith({ title: 'Raw', media: assetIds(MEDIA_LIMIT + 1) }) }),
+    ],
     ['a body that is not JSON', storedValue({ bodyJson: '[{"type":' })],
     ['a body Plate would not open', storedValue({ bodyJson: '[{"type":"p"}]' })],
     [
@@ -164,12 +184,37 @@ describe('a copy that fails its check is removed, and the page goes on without i
     ],
   ]
 
+  /** Read a moment after `storedValue`'s `writtenAt`: each row is refused for its own fault, not its age. */
+  const soonAfter = () => 2_000
+
+  test('the value the rows are made from is read back (each row fails for its own fault)', async () => {
+    const backend = memoryCopyBackend()
+    await putRawCopy(backend, storedValue())
+    const read = await createDraftCopies({ backend, userId: A, now: soonAfter }).read(DRAFT)
+    expect(read.kind).toBe('copy')
+  })
+
   test.each(broken)('%s', async (_name, value) => {
     const backend = memoryCopyBackend()
     await putRawCopy(backend, value)
-    const copies = createDraftCopies({ backend, userId: A })
+    const copies = createDraftCopies({ backend, userId: A, now: soonAfter })
     expect(await copies.read(String(value.draftId))).toEqual({ kind: 'none' })
     expect(await rawCopies(backend)).toEqual([])
+  })
+
+  test('the image fields at their bounds are read back: a cover id and a full gallery', async () => {
+    const backend = memoryCopyBackend()
+    const [cover] = assetIds(1)
+    const media = assetIds(MEDIA_LIMIT)
+    await putRawCopy(
+      backend,
+      storedValue({
+        writtenAt: Date.now(),
+        fields: fieldsWith({ title: 'Raw', coverAssetId: cover, media }),
+      }),
+    )
+    const read = await createDraftCopies({ backend, userId: A }).read(DRAFT)
+    expect(read.kind === 'copy' && read.copy.fields).toMatchObject({ coverAssetId: cover, media })
   })
 
   test('a copy older than 30 days', async () => {
