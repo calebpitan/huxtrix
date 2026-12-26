@@ -199,8 +199,6 @@ export type UploadState =
     }
   | { readonly phase: 'canceled' }
 
-export type UploadPhase = UploadState['phase']
-
 export interface UploadActions {
   readonly retry: boolean
   readonly remove: boolean

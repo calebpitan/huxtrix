@@ -194,11 +194,6 @@ export function useDraftEditorId(kind: DraftEditorKind) {
   return draftEditorId(kind, useTextEditor().scopeKey)
 }
 
-/** The controller, for readers above every scope (the layout's dialogs). */
-export function useEditorController() {
-  return useTextEditorProvider().controller
-}
-
 /**
  * The draft the page's scope shows, for handlers above every scope. Read `current` in a handler,
  * never in render: it does not re-render the reader. Holds the empty draft while no page scope is

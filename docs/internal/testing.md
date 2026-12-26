@@ -593,10 +593,9 @@ Every package has tests now. For a new package:
   rollback-mode test can no longer write after its timeout. A database handle that refuses
   statements once its test is over would end it (follow-up: “chore: a timed-out commit-mode test
   cannot write rows its file's later tests see”).
-- Four dom tests still replace `@platejs/math` and the math kit with stand-ins
-  (`ArticleEditor.autosave.test.tsx`, `creator.load.test.tsx`, `outline.editor.test.tsx`,
-  `toolbar-menus-focus.test.tsx`). Their comments give KaTeX's stylesheet as the reason, but the dom
-  project now inlines the package (`inlineDeps` in `apps/www/vitest.config.ts`), so the real kit
-  could load (follow-up: “chore: load the real math kit in the editor tests that still mock it”).
+- Eight dom tests still replace `@platejs/math` and the math kit with stand-ins. Their comments give
+  KaTeX's stylesheet as the reason, but the dom project now inlines the package (`inlineDeps` in
+  `apps/www/vitest.config.ts`), so the real kit could load (follow-up: “chore: load the real math
+  kit in the editor tests that still mock it”).
 - The S3 gateway is not R2. The contract suite checks the rules both share; R2's own behaviour
   (lifecycle rules, CORS, the custom domain) is checked against a real bucket, by hand.

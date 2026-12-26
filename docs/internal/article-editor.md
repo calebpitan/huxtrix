@@ -43,7 +43,7 @@ publish step sending a short post back) goes to `createPaths(scopeKey)` from the
 stored one, so a stored draft never lands on the new draft's routes.
 
 Readers above every scope (the navigation guard, the publish request and its dialog) use
-`useEditorController()` and `useActiveDraftRef()`: the draft of the page's scope, read in a handler.
+`useDraftStore()` and `useActiveSessionRef()`: the session of the page's scope, read in a handler.
 Only the scope marked `page` (the one around the route's page) sets it, and clears it when it
 unmounts; an app bar or sidebar scope that remounts on its own never moves it. Publish's last
 refusal is held per session (see [Publish](publish.md), "Publishing from the app"). The Plate
@@ -472,7 +472,18 @@ pill. The short-post composer is documented in [Short post](short-post.md). The 
 documented in [Publish](publish.md). Space guidelines and Joined are not membership records. The
 panel is hidden below `xl`, and there is no bottom sheet. On `/create` the phone bar has Cancel and
 Next, or Cancel and Post, and leaves out the mode choice, the word count, Preview, and Save draft.
-On `/create/publish` it is Back and Publish. The format pill does not dock above the keyboard.
+On `/create/publish` it is Back and Publish. The format pill does not dock above the keyboard. The
+link box ignores an address without a scheme (`example.com`) and says nothing: Plate's default
+`isUrl` refuses it, and `link-kit.tsx` sets no `transformInput` (follow-up: “bug: the link box
+ignores an address without a scheme and says nothing”).
+
+A pasted fragment from another editor keeps every node that is not an image as it came, with its
+type and properties (`keepableFragment` in `image-paste.ts`): a block the article editor does not
+register stays in the body unseen, and publish refuses it (`body-unsupported-block`) (follow-up:
+“bug: a pasted fragment keeps blocks and properties the editor does not have”). On a long article
+(400 paragraphs), opening it and Use the saved copy were seen in Chrome to block the page for up to
+1.5 s, and the first keystroke after for 0.75 s. No bound is set (follow-up: “chore: measure and
+bound the editor's long tasks on a long article”).
 
 The sign-in check runs when a request loads the page or a navigation enters `/create` from outside
 it. Next does not render a layout again when the visitor moves between the routes under it, so a

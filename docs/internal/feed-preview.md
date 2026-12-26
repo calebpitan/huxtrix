@@ -70,3 +70,9 @@ characters of `author.name`.
 The card is mounted in the short-post aside and on the publish step. Nothing here removes the lorem
 paragraph from the home feed. The overflow menu does not share, copy, report, or open a post. Counts
 are not live.
+
+- A long word with no spaces runs out of the card: the title and text have no `overflow-wrap`
+  (follow-up: “bug: a long unbroken word runs out of the feed preview card”).
+- The short-post aside passes the draft's title whatever its type (`post-context/in-the-feed.tsx`),
+  so after an article is switched to Post the card still shows its title (follow-up: “bug: the feed
+  preview shows the article's title after a switch to Post”).
