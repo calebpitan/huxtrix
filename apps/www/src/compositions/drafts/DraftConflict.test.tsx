@@ -59,10 +59,11 @@ vi.mock('./conflict-dialog-loader', async (importOriginal) => {
 
 // The dialog's code is a chunk of its own (`loadConflictDialog`). Fetched here, before any test,
 // so no test waits on how fast that import is: the first conflict of the file used to pay for it
-// inside a find's one second, on a slow runner.
+// inside a find's one second, on a slow runner. The hook gets a minute, not its default ten
+// seconds: on that runner the test that paid for the import once ran past its five.
 beforeAll(async () => {
   await loadConflictDialog()
-})
+}, 60_000)
 
 const ID = '01JF0000000000000000000000'
 const words = (...texts: string[]) => storedBody(...texts)
